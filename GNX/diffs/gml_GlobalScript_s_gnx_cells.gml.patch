@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,3741 @@
+@@ -0,0 +1,4057 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -3727,6 +3727,322 @@
 +    return _t;
 +}
 +
++
++
++/// F37: a cell's "loop_variants" (arg0 = cell JSON, arg1 = the registered cell, arg2 = its sprites, arg3 = mod dir,
++/// arg4 = label, arg5 = h_type). Each variant is the cell again with other loop and ej art: its human_spr phase_2 /
++/// phase_3 tables and its monster_art loop / ej blocks go over the cell's own JSON, which the cell's own readers then
++/// read. Kept in arg1.gnx_loop_vars (weights in gnx_loop_w, [0] = the cell's own art); gnx_loop_var_roll picks one
++/// at each loop start.
++/// ponytail: a class_map variant naming another mod's class is read once at load (no deferred class_map pass).
++function gnx_cell_parse_loop_variants(arg0, arg1, arg2, arg3, arg4, arg5)
++{
++    var _who = arg4 + ": loop_variants";
++    var _lv = arg0.loop_variants;
++
++    if (!is_array(_lv))
++    {
++        gnx_report_mod_error(_who + " must be a list; ignored");
++        return;
++    }
++
++    var _hmode = arg1.human_spr.mode;
++    var _vars = [];
++    var _w = [max(0, gnx_json_num(gnx_opt(arg0, "loop_base_weight", 1), 1))];
++
++    for (var i = 0; i < array_length(_lv); i++)
++    {
++        var _v = _lv[i];
++        var _vw = _who + " entry " + string(i + 1);
++
++        if (!is_struct(_v))
++        {
++            gnx_report_mod_error(_vw + " must be an object; skipped");
++            continue;
++        }
++
++        var _hv = variable_struct_exists(_v, "human_spr");
++        var _mv = variable_struct_exists(_v, "monster_art");
++
++        if (!_hv && !_mv)
++        {
++            gnx_report_mod_error(_vw + " needs human_spr or monster_art; skipped");
++            continue;
++        }
++
++        if (_hv && _hmode != "fixed" && _hmode != "class_map")
++        {
++            gnx_report_mod_error(_vw + ": human_spr needs the cell's human_spr mode fixed or class_map; skipped");
++            continue;
++        }
++
++        var _vc = gnx_struct_copy(arg1);
++
++        if (_hv)
++        {
++            var _hj = gnx_loop_merge_hspr(gnx_opt(arg0, "human_spr", {}), _v.human_spr, _vw);
++
++            if (_hj == undefined)
++                continue;
++
++            _vc.human_spr = { mode: arg1.human_spr.mode, base_body: arg1.human_spr.base_body };
++            gnx_cell_resolve_human_spr(arg3, _vc.human_spr, _hj, arg2);
++
++            if (!gnx_loop_frames_ok(arg1.human_spr, _vc.human_spr, _vw))
++                continue;
++        }
++
++        if (_mv)
++        {
++            var _mj = gnx_loop_merge_art(gnx_opt(arg0, "monster_art", {}), _v.monster_art, _vw);
++
++            if (_mj == undefined)
++                continue;
++
++            if (variable_struct_exists(_vc, "gnx_art"))
++                variable_struct_remove(_vc, "gnx_art");
++
++            var _nerr = array_length(global.gnx_mod_errors);
++            gnx_art_parse_cell(_mj, arg2, arg3, _vw, arg5, _vc);
++
++            // the art reader reported what is wrong with it
++            if (array_length(global.gnx_mod_errors) > _nerr)
++                continue;
++        }
++
++        array_push(_vars, _vc);
++        array_push(_w, max(0, gnx_json_num(variable_struct_exists(_v, "weight") ? _v.weight : 1, 1)));
++    }
++
++    if (array_length(_vars) > 0)
++    {
++        arg1.gnx_loop_vars = _vars;
++        arg1.gnx_loop_w = _w;
++    }
++}
++
++
++/// F37: the cell's human_spr JSON (arg0) with a variant's phase_2 / phase_3 tables (arg1) over it, or undefined
++function gnx_loop_merge_hspr(arg0, arg1, arg2)
++{
++    if (!is_struct(arg1))
++    {
++        gnx_report_mod_error(arg2 + ": human_spr must be an object; skipped");
++        return undefined;
++    }
++
++    var _out = gnx_struct_copy(arg0);
++    var _k = variable_struct_get_names(arg1);
++
++    for (var i = 0; i < array_length(_k); i++)
++    {
++        var _n = _k[i];
++
++        if (gnx_art_is_comment(_n))
++            continue;
++
++        if (_n == "phase_2" || _n == "phase_3")
++        {
++            variable_struct_set(_out, _n, variable_struct_get(arg1, _n));
++        }
++        else if (_n == "default")
++        {
++            // "default" is a GML keyword: read and written by name only
++            var _d = gnx_loop_merge_phases(variable_struct_exists(arg0, "default") ? variable_struct_get(arg0, "default") : {}, variable_struct_get(arg1, "default"), arg2 + ".default");
++
++            if (_d == undefined)
++                return undefined;
++
++            variable_struct_set(_out, "default", _d);
++        }
++        else if (_n == "classes" && is_struct(arg1.classes))
++        {
++            var _oc = (variable_struct_exists(arg0, "classes") && is_struct(arg0.classes)) ? gnx_struct_copy(arg0.classes) : {};
++            var _ck = variable_struct_get_names(arg1.classes);
++
++            for (var j = 0; j < array_length(_ck); j++)
++            {
++                if (gnx_art_is_comment(_ck[j]))
++                    continue;
++
++                var _be = variable_struct_exists(_oc, _ck[j]) ? variable_struct_get(_oc, _ck[j]) : {};
++                var _ce = gnx_loop_merge_phases(_be, variable_struct_get(arg1.classes, _ck[j]), arg2 + ".classes." + _ck[j]);
++
++                if (_ce == undefined)
++                    return undefined;
++
++                variable_struct_set(_oc, _ck[j], _ce);
++            }
++
++            _out.classes = _oc;
++        }
++        else
++        {
++            gnx_report_mod_error(arg2 + ": human_spr takes phase_2, phase_3, default and classes, not '" + _n + "'; skipped");
++            return undefined;
++        }
++    }
++
++    return _out;
++}
++
++
++/// F37: a class_map entry (arg0) with a variant entry's phase_2 / phase_3 (arg1) over it, or undefined
++function gnx_loop_merge_phases(arg0, arg1, arg2)
++{
++    if (!is_struct(arg1))
++    {
++        gnx_report_mod_error(arg2 + " must be an object; skipped");
++        return undefined;
++    }
++
++    var _out = is_struct(arg0) ? gnx_struct_copy(arg0) : {};
++    var _k = variable_struct_get_names(arg1);
++
++    for (var i = 0; i < array_length(_k); i++)
++    {
++        if (gnx_art_is_comment(_k[i]))
++            continue;
++
++        if (_k[i] != "phase_2" && _k[i] != "phase_3")
++        {
++            gnx_report_mod_error(arg2 + " takes phase_2 and phase_3, not '" + _k[i] + "'; skipped");
++            return undefined;
++        }
++
++        variable_struct_set(_out, _k[i], variable_struct_get(arg1, _k[i]));
++    }
++
++    return _out;
++}
++
++
++/// F37: the cell's monster_art JSON (arg0) with a variant's loop / ej blocks (arg1) over each monster block, or undefined
++function gnx_loop_merge_art(arg0, arg1, arg2)
++{
++    if (!is_struct(arg1))
++    {
++        gnx_report_mod_error(arg2 + ": monster_art must be an object; skipped");
++        return undefined;
++    }
++
++    var _out = is_struct(arg0) ? gnx_struct_copy(arg0) : {};
++    var _mk = variable_struct_get_names(arg1);
++
++    for (var i = 0; i < array_length(_mk); i++)
++    {
++        if (gnx_art_is_comment(_mk[i]))
++            continue;
++
++        var _vb = variable_struct_get(arg1, _mk[i]);
++
++        if (!is_struct(_vb))
++        {
++            gnx_report_mod_error(arg2 + ": monster_art." + _mk[i] + " must be an object; skipped");
++            return undefined;
++        }
++
++        var _bb = variable_struct_exists(_out, _mk[i]) ? variable_struct_get(_out, _mk[i]) : {};
++        var _ob = is_struct(_bb) ? gnx_struct_copy(_bb) : {};
++        var _pk = variable_struct_get_names(_vb);
++
++        for (var j = 0; j < array_length(_pk); j++)
++        {
++            if (gnx_art_is_comment(_pk[j]))
++                continue;
++
++            if (_pk[j] != "loop" && _pk[j] != "ej")
++            {
++                gnx_report_mod_error(arg2 + ": monster_art." + _mk[i] + " takes loop and ej, not '" + _pk[j] + "'; skipped");
++                return undefined;
++            }
++
++            variable_struct_set(_ob, _pk[j], variable_struct_get(_vb, _pk[j]));
++        }
++
++        variable_struct_set(_out, _mk[i], _ob);
++    }
++
++    return _out;
++}
++
++
++/// F37: in a fixed cell a variant's loop strips need the cell's loop frame counts (the scene timing stays the cell's)
++function gnx_loop_frames_ok(arg0, arg1, arg2)
++{
++    if (arg0.mode != "fixed" || !variable_struct_exists(arg0, "phase_2") || !variable_struct_exists(arg1, "phase_2"))
++        return true;
++
++    var _a = arg0.phase_2;
++    var _b = arg1.phase_2;
++
++    if (!is_struct(_a) || !is_struct(_b) || !variable_struct_exists(_a, "spr_array") || !variable_struct_exists(_b, "spr_array") || !is_array(_a.spr_array) || !is_array(_b.spr_array))
++        return true;
++
++    for (var i = 0; i < min(array_length(_a.spr_array), array_length(_b.spr_array)); i++)
++    {
++        var _sa = _a.spr_array[i];
++        var _sb = _b.spr_array[i];
++
++        if (scr_gnx_spr_ok(_sa) && scr_gnx_spr_ok(_sb) && gnx_sprite_get_number(_sa) != gnx_sprite_get_number(_sb))
++        {
++            gnx_report_mod_error(arg2 + ": phase_2 strip " + string(i) + " has " + string(gnx_sprite_get_number(_sb)) + " frames, the cell's loop " + string(gnx_sprite_get_number(_sa)) + "; skipped");
++            return false;
++        }
++    }
++
++    return true;
++}
++
++
++/// F37: the cell the loop and ej art of slot data arg1 come from: cell arg0, or the loop variant picked for this loop
++function gnx_loop_cell(arg0, arg1)
++{
++    if (arg0 == undefined || !variable_struct_exists(arg0, "gnx_loop_vars") || !variable_struct_exists(arg1, "gnx_loop_var") || arg1.gnx_loop_var <= 0)
++        return arg0;
++
++    return arg0.gnx_loop_vars[min(arg1.gnx_loop_var, array_length(arg0.gnx_loop_vars)) - 1];
++}
++
++
++/// F37: picks the art of the loop that starts now in this slot (0 = the cell's own, n = loop variant n), by weight
++function gnx_loop_var_roll()
++{
++    var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
++
++    if (_c == undefined || !variable_struct_exists(_c, "gnx_loop_vars"))
++    {
++        if (variable_struct_exists(slot_data, "gnx_loop_var"))
++            slot_data.gnx_loop_var = 0;
++
++        return;
++    }
++
++    var _sum = 0;
++
++    for (var i = 0; i < array_length(_c.gnx_loop_w); i++)
++        _sum += _c.gnx_loop_w[i];
++
++    var _pick = 0;
++
++    if (_sum > 0)
++    {
++        var _r = random(_sum);
++
++        for (var j = 0; j < array_length(_c.gnx_loop_w); j++)
++        {
++            _r -= _c.gnx_loop_w[j];
++
++            if (_r < 0)
++            {
++                _pick = j;
++                break;
++            }
++        }
++    }
++
++    slot_data.gnx_loop_var = _pick;
++}
 +
 +enum UnknownEnum
 +{

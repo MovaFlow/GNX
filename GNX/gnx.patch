@@ -6323,7 +6323,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,3741 @@
+@@ -0,0 +1,4057 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -10051,6 +10051,322 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +}
 +
 +
++
++/// F37: a cell's "loop_variants" (arg0 = cell JSON, arg1 = the registered cell, arg2 = its sprites, arg3 = mod dir,
++/// arg4 = label, arg5 = h_type). Each variant is the cell again with other loop and ej art: its human_spr phase_2 /
++/// phase_3 tables and its monster_art loop / ej blocks go over the cell's own JSON, which the cell's own readers then
++/// read. Kept in arg1.gnx_loop_vars (weights in gnx_loop_w, [0] = the cell's own art); gnx_loop_var_roll picks one
++/// at each loop start.
++/// ponytail: a class_map variant naming another mod's class is read once at load (no deferred class_map pass).
++function gnx_cell_parse_loop_variants(arg0, arg1, arg2, arg3, arg4, arg5)
++{
++    var _who = arg4 + ": loop_variants";
++    var _lv = arg0.loop_variants;
++
++    if (!is_array(_lv))
++    {
++        gnx_report_mod_error(_who + " must be a list; ignored");
++        return;
++    }
++
++    var _hmode = arg1.human_spr.mode;
++    var _vars = [];
++    var _w = [max(0, gnx_json_num(gnx_opt(arg0, "loop_base_weight", 1), 1))];
++
++    for (var i = 0; i < array_length(_lv); i++)
++    {
++        var _v = _lv[i];
++        var _vw = _who + " entry " + string(i + 1);
++
++        if (!is_struct(_v))
++        {
++            gnx_report_mod_error(_vw + " must be an object; skipped");
++            continue;
++        }
++
++        var _hv = variable_struct_exists(_v, "human_spr");
++        var _mv = variable_struct_exists(_v, "monster_art");
++
++        if (!_hv && !_mv)
++        {
++            gnx_report_mod_error(_vw + " needs human_spr or monster_art; skipped");
++            continue;
++        }
++
++        if (_hv && _hmode != "fixed" && _hmode != "class_map")
++        {
++            gnx_report_mod_error(_vw + ": human_spr needs the cell's human_spr mode fixed or class_map; skipped");
++            continue;
++        }
++
++        var _vc = gnx_struct_copy(arg1);
++
++        if (_hv)
++        {
++            var _hj = gnx_loop_merge_hspr(gnx_opt(arg0, "human_spr", {}), _v.human_spr, _vw);
++
++            if (_hj == undefined)
++                continue;
++
++            _vc.human_spr = { mode: arg1.human_spr.mode, base_body: arg1.human_spr.base_body };
++            gnx_cell_resolve_human_spr(arg3, _vc.human_spr, _hj, arg2);
++
++            if (!gnx_loop_frames_ok(arg1.human_spr, _vc.human_spr, _vw))
++                continue;
++        }
++
++        if (_mv)
++        {
++            var _mj = gnx_loop_merge_art(gnx_opt(arg0, "monster_art", {}), _v.monster_art, _vw);
++
++            if (_mj == undefined)
++                continue;
++
++            if (variable_struct_exists(_vc, "gnx_art"))
++                variable_struct_remove(_vc, "gnx_art");
++
++            var _nerr = array_length(global.gnx_mod_errors);
++            gnx_art_parse_cell(_mj, arg2, arg3, _vw, arg5, _vc);
++
++            // the art reader reported what is wrong with it
++            if (array_length(global.gnx_mod_errors) > _nerr)
++                continue;
++        }
++
++        array_push(_vars, _vc);
++        array_push(_w, max(0, gnx_json_num(variable_struct_exists(_v, "weight") ? _v.weight : 1, 1)));
++    }
++
++    if (array_length(_vars) > 0)
++    {
++        arg1.gnx_loop_vars = _vars;
++        arg1.gnx_loop_w = _w;
++    }
++}
++
++
++/// F37: the cell's human_spr JSON (arg0) with a variant's phase_2 / phase_3 tables (arg1) over it, or undefined
++function gnx_loop_merge_hspr(arg0, arg1, arg2)
++{
++    if (!is_struct(arg1))
++    {
++        gnx_report_mod_error(arg2 + ": human_spr must be an object; skipped");
++        return undefined;
++    }
++
++    var _out = gnx_struct_copy(arg0);
++    var _k = variable_struct_get_names(arg1);
++
++    for (var i = 0; i < array_length(_k); i++)
++    {
++        var _n = _k[i];
++
++        if (gnx_art_is_comment(_n))
++            continue;
++
++        if (_n == "phase_2" || _n == "phase_3")
++        {
++            variable_struct_set(_out, _n, variable_struct_get(arg1, _n));
++        }
++        else if (_n == "default")
++        {
++            // "default" is a GML keyword: read and written by name only
++            var _d = gnx_loop_merge_phases(variable_struct_exists(arg0, "default") ? variable_struct_get(arg0, "default") : {}, variable_struct_get(arg1, "default"), arg2 + ".default");
++
++            if (_d == undefined)
++                return undefined;
++
++            variable_struct_set(_out, "default", _d);
++        }
++        else if (_n == "classes" && is_struct(arg1.classes))
++        {
++            var _oc = (variable_struct_exists(arg0, "classes") && is_struct(arg0.classes)) ? gnx_struct_copy(arg0.classes) : {};
++            var _ck = variable_struct_get_names(arg1.classes);
++
++            for (var j = 0; j < array_length(_ck); j++)
++            {
++                if (gnx_art_is_comment(_ck[j]))
++                    continue;
++
++                var _be = variable_struct_exists(_oc, _ck[j]) ? variable_struct_get(_oc, _ck[j]) : {};
++                var _ce = gnx_loop_merge_phases(_be, variable_struct_get(arg1.classes, _ck[j]), arg2 + ".classes." + _ck[j]);
++
++                if (_ce == undefined)
++                    return undefined;
++
++                variable_struct_set(_oc, _ck[j], _ce);
++            }
++
++            _out.classes = _oc;
++        }
++        else
++        {
++            gnx_report_mod_error(arg2 + ": human_spr takes phase_2, phase_3, default and classes, not '" + _n + "'; skipped");
++            return undefined;
++        }
++    }
++
++    return _out;
++}
++
++
++/// F37: a class_map entry (arg0) with a variant entry's phase_2 / phase_3 (arg1) over it, or undefined
++function gnx_loop_merge_phases(arg0, arg1, arg2)
++{
++    if (!is_struct(arg1))
++    {
++        gnx_report_mod_error(arg2 + " must be an object; skipped");
++        return undefined;
++    }
++
++    var _out = is_struct(arg0) ? gnx_struct_copy(arg0) : {};
++    var _k = variable_struct_get_names(arg1);
++
++    for (var i = 0; i < array_length(_k); i++)
++    {
++        if (gnx_art_is_comment(_k[i]))
++            continue;
++
++        if (_k[i] != "phase_2" && _k[i] != "phase_3")
++        {
++            gnx_report_mod_error(arg2 + " takes phase_2 and phase_3, not '" + _k[i] + "'; skipped");
++            return undefined;
++        }
++
++        variable_struct_set(_out, _k[i], variable_struct_get(arg1, _k[i]));
++    }
++
++    return _out;
++}
++
++
++/// F37: the cell's monster_art JSON (arg0) with a variant's loop / ej blocks (arg1) over each monster block, or undefined
++function gnx_loop_merge_art(arg0, arg1, arg2)
++{
++    if (!is_struct(arg1))
++    {
++        gnx_report_mod_error(arg2 + ": monster_art must be an object; skipped");
++        return undefined;
++    }
++
++    var _out = is_struct(arg0) ? gnx_struct_copy(arg0) : {};
++    var _mk = variable_struct_get_names(arg1);
++
++    for (var i = 0; i < array_length(_mk); i++)
++    {
++        if (gnx_art_is_comment(_mk[i]))
++            continue;
++
++        var _vb = variable_struct_get(arg1, _mk[i]);
++
++        if (!is_struct(_vb))
++        {
++            gnx_report_mod_error(arg2 + ": monster_art." + _mk[i] + " must be an object; skipped");
++            return undefined;
++        }
++
++        var _bb = variable_struct_exists(_out, _mk[i]) ? variable_struct_get(_out, _mk[i]) : {};
++        var _ob = is_struct(_bb) ? gnx_struct_copy(_bb) : {};
++        var _pk = variable_struct_get_names(_vb);
++
++        for (var j = 0; j < array_length(_pk); j++)
++        {
++            if (gnx_art_is_comment(_pk[j]))
++                continue;
++
++            if (_pk[j] != "loop" && _pk[j] != "ej")
++            {
++                gnx_report_mod_error(arg2 + ": monster_art." + _mk[i] + " takes loop and ej, not '" + _pk[j] + "'; skipped");
++                return undefined;
++            }
++
++            variable_struct_set(_ob, _pk[j], variable_struct_get(_vb, _pk[j]));
++        }
++
++        variable_struct_set(_out, _mk[i], _ob);
++    }
++
++    return _out;
++}
++
++
++/// F37: in a fixed cell a variant's loop strips need the cell's loop frame counts (the scene timing stays the cell's)
++function gnx_loop_frames_ok(arg0, arg1, arg2)
++{
++    if (arg0.mode != "fixed" || !variable_struct_exists(arg0, "phase_2") || !variable_struct_exists(arg1, "phase_2"))
++        return true;
++
++    var _a = arg0.phase_2;
++    var _b = arg1.phase_2;
++
++    if (!is_struct(_a) || !is_struct(_b) || !variable_struct_exists(_a, "spr_array") || !variable_struct_exists(_b, "spr_array") || !is_array(_a.spr_array) || !is_array(_b.spr_array))
++        return true;
++
++    for (var i = 0; i < min(array_length(_a.spr_array), array_length(_b.spr_array)); i++)
++    {
++        var _sa = _a.spr_array[i];
++        var _sb = _b.spr_array[i];
++
++        if (scr_gnx_spr_ok(_sa) && scr_gnx_spr_ok(_sb) && gnx_sprite_get_number(_sa) != gnx_sprite_get_number(_sb))
++        {
++            gnx_report_mod_error(arg2 + ": phase_2 strip " + string(i) + " has " + string(gnx_sprite_get_number(_sb)) + " frames, the cell's loop " + string(gnx_sprite_get_number(_sa)) + "; skipped");
++            return false;
++        }
++    }
++
++    return true;
++}
++
++
++/// F37: the cell the loop and ej art of slot data arg1 come from: cell arg0, or the loop variant picked for this loop
++function gnx_loop_cell(arg0, arg1)
++{
++    if (arg0 == undefined || !variable_struct_exists(arg0, "gnx_loop_vars") || !variable_struct_exists(arg1, "gnx_loop_var") || arg1.gnx_loop_var <= 0)
++        return arg0;
++
++    return arg0.gnx_loop_vars[min(arg1.gnx_loop_var, array_length(arg0.gnx_loop_vars)) - 1];
++}
++
++
++/// F37: picks the art of the loop that starts now in this slot (0 = the cell's own, n = loop variant n), by weight
++function gnx_loop_var_roll()
++{
++    var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
++
++    if (_c == undefined || !variable_struct_exists(_c, "gnx_loop_vars"))
++    {
++        if (variable_struct_exists(slot_data, "gnx_loop_var"))
++            slot_data.gnx_loop_var = 0;
++
++        return;
++    }
++
++    var _sum = 0;
++
++    for (var i = 0; i < array_length(_c.gnx_loop_w); i++)
++        _sum += _c.gnx_loop_w[i];
++
++    var _pick = 0;
++
++    if (_sum > 0)
++    {
++        var _r = random(_sum);
++
++        for (var j = 0; j < array_length(_c.gnx_loop_w); j++)
++        {
++            _r -= _c.gnx_loop_w[j];
++
++            if (_r < 0)
++            {
++                _pick = j;
++                break;
++            }
++        }
++    }
++
++    slot_data.gnx_loop_var = _pick;
++}
++
 +enum UnknownEnum
 +{
 +    Value_0,
@@ -10068,7 +10384,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,5939 @@
+@@ -0,0 +1,5943 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -12087,7 +12403,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    // places and an ej_end table; && = and)
 +    if (variable_struct_exists(_cp, "gnx_places") && _cp.gnx_places && variable_struct_exists(_cp, "gnx_inter_end") && is_struct(_cp.gnx_inter_end))
 +        gnx_frames_check_ej_end(arg0, _cn, _sprites_dict, _cp.gnx_inter_end, _cell);
-+    
++
++    // F37: other loop poses, picked at random at each loop start (after human_spr and monster_art, which they copy)
++    if (variable_struct_exists(arg0, "loop_variants"))
++        gnx_cell_parse_loop_variants(arg0, _cell, _sprites_dict, _base_dir, "Cell '" + string(_cn) + "'", _h);
++
 +    _cell.mod_name = arg1;
 +}
 +
@@ -17841,7 +18161,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10051 @@
+@@ -0,0 +1,10133 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -25709,6 +26029,88 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +function gnx_scn_join_leave_preg()
 +{
 +    return variable_global_exists("gnx_scn_jl") ? global.gnx_scn_jl : -9;
++}
++
++
++// F37: for {"assert": "fn"}: on a borrowed cell of type arg0 a loop starts the real way (scr_set_slot_spr_part rolls the
++// loop variant). arg1 = "var" (the pick), "human" (the captive's loop head, spr_array[1]), "body_b" (the goblin's loop
++// body) or "ej_body_b" (its ej body). A mod strip comes back as "mod:<strip name>"
++function gnx_scn_loop_pick(arg0, arg1)
++{
++    var _a = { cell: -1, saved: -1, mons: [], mons2: [] };
++    global.gnx_art_rev = gnx_art_rev_make();
++    gnx_art_borrow(_a);
++    var _mm = _a.mons[0];
++    gnx_art_apply(_a, arg0, [0, 2, 1, 0, 0, 0, 1, 0, -1], _mm);
++    var _c = _a.cell;
++    var _r = "";
++
++    with (_c)
++    {
++        slot_data.anim_struct.spr_type = 1;
++        scr_set_slot_spr_part(2);
++
++        if (arg1 == "var")
++        {
++            _r = string(variable_struct_exists(slot_data, "gnx_loop_var") ? slot_data.gnx_loop_var : -1);
++        }
++        else if (arg1 == "human")
++        {
++            var _s = scr_set_class_spr_data(unit_data, 2, scr_slot_draw_special);
++            _r = is_array(_s) ? gnx_art_name(_s[0][1]) : "none";
++        }
++    }
++
++    if (arg1 == "body_b" || arg1 == "ej_body_b")
++    {
++        with (_mm)
++        {
++            scr_set_mon_spr_data(_c, 2);
++
++            if (arg1 == "ej_body_b")
++                scr_set_mon_spr_data(_c, 3);
++        }
++
++        var _t = ";" + gnx_art_result(_c, _mm);
++        var _p = string_pos(";body_b=", _t);
++        _r = "absent";
++
++        if (_p > 0)
++        {
++            var _s2 = string_delete(_t, 1, _p + 7);
++            _r = string_copy(_s2, 1, string_pos(";", _s2 + ";") - 1);
++        }
++    }
++
++    gnx_art_release(_a);
++    ds_map_destroy(global.gnx_art_rev);
++
++    // "mod:GNX_mods/<mod>/strips/<name>.png#5@0,0" is read as "mod:<name>"
++    if (string_pos("mod:", _r) == 1 && string_pos("/strips/", _r) > 0)
++    {
++        var _sl = string_last_pos("/", _r);
++        _r = "mod:" + string_copy(_r, _sl + 1, string_pos(".png", _r) - _sl - 1);
++    }
++
++    return _r;
++}
++
++
++// F37: for {"assert": "fn"}: the loop variant last picked in the first built cell of type arg0 (-1 = no loop started there yet)
++function gnx_scn_loop_var_of(arg0)
++{
++    var _r = -1;
++
++    with (obj_slot)
++    {
++        if (is_struct(slot_data) && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == arg0)
++        {
++            _r = variable_struct_exists(slot_data, "gnx_loop_var") ? slot_data.gnx_loop_var : -1;
++            break;
++        }
++    }
++
++    return _r;
 +}
 +
 +
@@ -51772,14 +52174,20 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
      var _mon_spr = 
      {
          head_b: -1,
-@@ -161,48 +205,297 @@
+@@ -161,48 +205,303 @@
      image_xscale = 1;
      depth = -700;
      
 -    switch (_mon_type)
 +    // GNX-ART: a cell's monster_art, for this monster and call; undefined keeps everything below as it was
 +    // GNX-TYPES: a custom type uses its own monster_art block, else its "like"'s (gnx_art_for; 0-3 are their own)
-+    var _gnx_art = gnx_art_for(ds_map_find_value(global.cell_registry, _slot_type), _slot_type, _mon_type, mon_data.placement_num, _anal, _gnx_inter_ph, _class, _leg, _spr_data);
++    // F37: the loop and the ej use the slot's loop variant (gnx_loop_cell)
++    var _gnx_art_cell = ds_map_find_value(global.cell_registry, _slot_type);
++
++    if (arg1 == 2 || arg1 == 3)
++        _gnx_art_cell = gnx_loop_cell(_gnx_art_cell, arg0.slot_data);
++
++    var _gnx_art = gnx_art_for(_gnx_art_cell, _slot_type, _mon_type, mon_data.placement_num, _anal, _gnx_inter_ph, _class, _leg, _spr_data);
 +    var _gnx_art_hit = _gnx_art != undefined;
 +    var _gnx_art_anal = _gnx_art_hit && _gnx_art.from_anal;
 +
@@ -52040,7 +52448,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
 +                        _spr_data.prop = choose(0, 2);
 +                    else if (_skip_prop && _spr_data.prop != -1)
 +                        _spr_data.prop = -1;
-                     
++                    
 +                    if (global.gnx_debug_verbose)
 +                    {
 +                        var _pf = gnx_log_open();
@@ -52048,9 +52456,9 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
 +                        gnx_log_writeln(_pf);
 +                        gnx_log_close(_pf);
 +                    }
-+                    
-+                    break;
+                     
                      break;
++                    break;
                  
 -                case UnknownEnum.Value_7:
 +                case 7:
@@ -52089,7 +52497,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                      if (mon_data.placement_num == 1)
                          image_xscale = -1;
                      
-@@ -212,105 +505,167 @@
+@@ -212,105 +511,167 @@
                      
                      switch (_class)
                      {
@@ -52299,7 +52707,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              break;
                      }
                      
-@@ -319,71 +674,101 @@
+@@ -319,71 +680,101 @@
                      _mood_y = 0;
                      break;
                  
@@ -52430,7 +52838,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                      }
                      
                      _spr_data.mon_frame_c = 5;
-@@ -420,50 +805,74 @@
+@@ -420,50 +811,74 @@
                      _set = true;
                      break;
                  
@@ -52544,7 +52952,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                      }
                      
                      _mood_x = floor(38.5);
-@@ -474,39 +883,64 @@
+@@ -474,39 +889,64 @@
                      _set = true;
                      break;
                  
@@ -52571,10 +52979,6 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
 -                            _mon_spr.hand_b = spr_h_goblin_gb_3_lilith_loop_hand_alpha;
 -                            _enter = spr_h_goblin_gb_3_lilith_loop_enter;
 -                            break;
--                        
--                        case UnknownEnum.Value_10:
--                            _enter = spr_h_goblin_gb_3_nyx_loop_enter;
--                            break;
 +                        switch (_class)
 +                        {
 +                            case 9:
@@ -52600,11 +53004,15 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
 +                                break;
 +                        }
                          
--                        case UnknownEnum.Value_13:
--                            _enter = spr_h_goblin_gb_3_cat_loop_enter;
+-                        case UnknownEnum.Value_10:
+-                            _enter = spr_h_goblin_gb_3_nyx_loop_enter;
 -                            break;
 +                        var _gnx_mso = gnx_get_mso(_class);
                          
+-                        case UnknownEnum.Value_13:
+-                            _enter = spr_h_goblin_gb_3_cat_loop_enter;
+-                            break;
+-                        
 -                        case UnknownEnum.Value_12:
 -                            _enter = spr_h_goblin_gb_3_morrigan_loop_enter;
 -                            break;
@@ -52633,7 +53041,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                      _spr_data.mon_frame_c = 5;
                      _spr_data.base_frame_c = 5;
                      _spr_data.start_frame = 0;
-@@ -514,24 +948,34 @@
+@@ -514,24 +954,34 @@
                      break;
              }
              
@@ -52674,7 +53082,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                      _mon_spr.body_b = spr_h_goblin_body_start_v1_alpha;
                                      break;
                              }
-@@ -544,49 +988,63 @@
+@@ -544,49 +994,63 @@
                              
                              switch (_class)
                              {
@@ -52747,7 +53155,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                      _mon_spr.body_b = spr_h_goblin_body_loop_v1_alpha;
                                      _mon_spr.hand_b = spr_h_goblin_hand_loop_v1_alpha;
                                      _touch = spr_h_goblin_touch_loop_v1;
-@@ -599,57 +1057,78 @@
+@@ -599,57 +1063,78 @@
                              
                              switch (_class)
                              {
@@ -52837,7 +53245,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                      _mon_spr.hand_b = -1;
                                  
                                  _mon_spr.head_b = -1;
-@@ -660,10 +1139,10 @@
+@@ -660,10 +1145,10 @@
                                  
                                  switch (_class)
                                  {
@@ -52850,7 +53258,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                              _mon_spr.hand_b = -1;
                                          else
                                              _mon_spr.hand_b = spr_h_goblin_hand_loop_cow_alpha;
-@@ -672,26 +1151,53 @@
+@@ -672,26 +1157,53 @@
                                          _enter = spr_h_goblin_enter_loop_cow;
                                          break;
                                      
@@ -52908,7 +53316,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              }
                              else
                              {
-@@ -699,19 +1205,19 @@
+@@ -699,19 +1211,19 @@
                                  
                                  switch (_leg)
                                  {
@@ -52931,7 +53339,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                          _mon_spr.body_b = spr_h_goblin_body_loop_v1_alpha;
                                          _mon_spr.hand_b = spr_h_goblin_hand_loop_v1_alpha;
                                          _touch = spr_h_goblin_touch_loop_v1;
-@@ -724,33 +1230,60 @@
+@@ -724,33 +1236,60 @@
                                  
                                  switch (_class)
                                  {
@@ -52997,7 +53405,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              }
                              
                              break;
-@@ -760,20 +1293,20 @@
+@@ -760,20 +1299,20 @@
                  {
                      switch (arg1)
                      {
@@ -53022,7 +53430,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                      _touch = spr_h_goblin_touch_start_anal_v1;
                                      _mon_spr.body_b = spr_h_goblin_body_start_alpha_anal;
                                      break;
-@@ -786,32 +1319,45 @@
+@@ -786,32 +1325,45 @@
                              
                              switch (_class)
                              {
@@ -53074,7 +53482,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              _mon_spr.head_b = spr_h_goblin_head_loop_alpha_anal;
                              _mon_spr.hand_b = spr_h_goblin_hand_loop_alpha_anal;
                              _mon_spr.body_b = spr_h_goblin_body_loop_alpha_anal;
-@@ -822,38 +1368,59 @@
+@@ -822,38 +1374,59 @@
                              
                              switch (_class)
                              {
@@ -53141,7 +53549,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              {
                                  _mon_spr.body_b = spr_h_goblin_body_ej_alpha_anal;
                                  _mon_spr.hand_b = -1;
-@@ -865,33 +1432,60 @@
+@@ -865,33 +1438,60 @@
                                  
                                  switch (_class)
                                  {
@@ -53207,7 +53615,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              }
                              else
                              {
-@@ -905,33 +1499,60 @@
+@@ -905,33 +1505,60 @@
                                  
                                  switch (_class)
                                  {
@@ -53273,7 +53681,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              }
                              
                              break;
-@@ -941,35 +1562,35 @@
+@@ -941,35 +1568,35 @@
              
              switch (_spr_data.prop)
              {
@@ -53317,7 +53725,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                      _mon_spr.prop = spr_bowl;
                      break;
              }
-@@ -977,63 +1598,95 @@
+@@ -977,63 +1604,95 @@
              _mood_y -= 18;
              break;
          
@@ -53446,7 +53854,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                      }
                      
                      _spr_data.mon_frame_c = 5;
-@@ -1050,34 +1703,58 @@
+@@ -1050,34 +1709,58 @@
                      _set = true;
                      break;
                  
@@ -53470,10 +53878,6 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
 -                        case UnknownEnum.Value_8:
 -                            _mon_spr.hand_b = spr_h_hobgoblin_gb_3_lilith_loop_hand_alpha;
 -                            _enter = spr_h_hobgoblin_gb_3_lilith_loop_enter;
--                            break;
--                        
--                        case UnknownEnum.Value_13:
--                            _enter = spr_h_hobgoblin_gb_3_cat_loop_enter;
 -                            break;
 +                        switch (_class)
 +                        {
@@ -53500,11 +53904,15 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
 +                                break;
 +                        }
                          
--                        case UnknownEnum.Value_10:
--                            _enter = spr_h_hobgoblin_gb_3_nyx_loop_enter;
+-                        case UnknownEnum.Value_13:
+-                            _enter = spr_h_hobgoblin_gb_3_cat_loop_enter;
 -                            break;
 +                        var _gnx_mso = gnx_get_mso(_class);
                          
+-                        case UnknownEnum.Value_10:
+-                            _enter = spr_h_hobgoblin_gb_3_nyx_loop_enter;
+-                            break;
+-                        
 -                        case UnknownEnum.Value_12:
 -                            _enter = spr_h_hobgoblin_gb_3_morrigan_loop_enter;
 -                            break;
@@ -53529,7 +53937,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                      }
                      
                      _spr_data.mon_frame_c = 5;
-@@ -1089,26 +1766,60 @@
+@@ -1089,26 +1772,60 @@
                      _set = true;
                      break;
                  
@@ -53605,7 +54013,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              break;
                      }
                      
-@@ -1117,41 +1828,41 @@
+@@ -1117,41 +1834,41 @@
                      _mood_y = 0;
                      break;
                  
@@ -53656,7 +54064,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                      _mon_spr.body_b = spr_h_hobgoblin_body_start_v3_alpha;
                                      break;
                              }
-@@ -1163,32 +1874,53 @@
+@@ -1163,32 +1880,53 @@
                              
                              switch (_class)
                              {
@@ -53716,7 +54124,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                      _mon_spr.body_b = spr_h_hobgoblin_body_loop_v3_alpha;
                                      _mon_spr.hand_b = choose(spr_h_hobgoblin_hand_loop_v1_alpha, spr_h_hobgoblin_hand_loop_v1_d1_alpha);
                                      break;
-@@ -1196,7 +1928,7 @@
+@@ -1196,7 +1934,7 @@
                              
                              _mon_spr.head_b = spr_h_hobgoblin_head_loop_alpha;
                              
@@ -53725,7 +54133,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                  _spr_data.hand_xscale = choose(1, -1);
                              else
                                  _spr_data.hand_xscale = 1;
-@@ -1207,52 +1939,73 @@
+@@ -1207,52 +1945,73 @@
                              
                              switch (_class)
                              {
@@ -53809,7 +54217,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                          _mon_spr.hand_b = choose(spr_h_hobgoblin_hand_loop_v1_alpha, spr_h_hobgoblin_hand_loop_v1_d1_alpha);
                                          break;
                                  }
-@@ -1260,7 +2013,7 @@
+@@ -1260,7 +2019,7 @@
                                  _mon_spr.head_b = -1;
                                  _mon_spr.body_b = spr_h_hobgoblin_body_ej_alpha;
                                  
@@ -53818,7 +54226,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                      _mon_spr.hand_b = spr_h_hobgoblin_hand_ej_alpha;
                                  else
                                      _spr_data.hand_xscale = 1;
-@@ -1271,49 +2024,76 @@
+@@ -1271,49 +2030,76 @@
                                  
                                  switch (_class)
                                  {
@@ -53903,7 +54311,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                                          _mon_spr.body_b = spr_h_hobgoblin_body_loop_v1_alpha;
                                          _mon_spr.hand_b = choose(spr_h_hobgoblin_hand_loop_v1_alpha, spr_h_hobgoblin_hand_loop_v1_d1_alpha);
                                          break;
-@@ -1327,34 +2107,61 @@
+@@ -1327,34 +2113,61 @@
                                  
                                  switch (_class)
                                  {
@@ -53970,7 +54378,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              }
                              
                              break;
-@@ -1364,7 +2171,7 @@
+@@ -1364,7 +2177,7 @@
                  {
                      switch (arg1)
                      {
@@ -53979,7 +54387,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              _mon_spr.body_b = spr_h_hobgoblin_body_start_alpha_anal;
                              _spr_data.hand_xscale = 1;
                              _mon_spr.head_b = -1;
-@@ -1372,7 +2179,7 @@
+@@ -1372,7 +2185,7 @@
                              _mon_spr.pen = spr_h_hobgoblin_pen_start_anal;
                              break;
                          
@@ -53988,7 +54396,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              _mon_spr.head_b = spr_h_hobgoblin_head_loop_alpha_anal;
                              _mon_spr.hand_b = spr_h_hobgoblin_hand_loop_alpha_anal;
                              _mon_spr.body_b = spr_h_hobgoblin_body_loop_alpha_anal;
-@@ -1383,35 +2190,56 @@
+@@ -1383,35 +2196,56 @@
                              
                              switch (_class)
                              {
@@ -54051,7 +54459,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              _mon_spr.head_b = spr_h_hobgoblin_head_loop_alpha_anal;
                              _mon_spr.hand_b = spr_h_hobgoblin_hand_loop_alpha_anal;
                              _mon_spr.body_b = spr_h_hobgoblin_body_loop_alpha_anal;
-@@ -1426,52 +2254,81 @@
+@@ -1426,52 +2260,81 @@
              
              break;
          
@@ -54157,7 +54565,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                              break;
                      }
                      
-@@ -1480,68 +2337,94 @@
+@@ -1480,68 +2343,94 @@
                      _mood_y = 0;
                      break;
                  
@@ -54264,7 +54672,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
                  }
                  
                  _mon_spr.hand_b = -1;
-@@ -1553,11 +2436,57 @@
+@@ -1553,11 +2442,57 @@
              break;
      }
      
@@ -54322,7 +54730,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
      if (_mon_spr.prop != -1)
      {
          switch (_mon_spr.prop)
-@@ -1596,26 +2525,68 @@
+@@ -1596,26 +2531,68 @@
          }
      }
      
@@ -54393,7 +54801,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_data.gml gml/gml_GlobalScript_s_mon_data
  {
      var _line = -1;
      
-@@ -1961,36 +2932,24 @@
+@@ -1961,36 +2938,24 @@
      return _line;
  }
  
@@ -68155,7 +68563,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                      {
                          if (source_id == arg0)
                          {
-@@ -494,76 +555,137 @@
+@@ -494,76 +555,143 @@
      }
  }
  
@@ -68174,6 +68582,12 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  function scr_set_slot_spr_part(arg0)
  {
      var _unit_stat = unit_data;
++
++    // F37: a loop that starts (from any phase but loop and ej) picks its loop variant; the monsters' loop art,
++    // set right after this by the scene scripts, reads the same pick
++    if (arg0 == 2 && slot_data.anim_struct.spr_type != 2 && slot_data.anim_struct.spr_type != 3)
++        gnx_loop_var_roll();
++
      slot_data.anim_struct.spr_type = arg0;
      var _spr = scr_set_class_spr_data(_unit_stat, arg0, scr_slot_draw_special);
 +    
@@ -68320,7 +68734,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          {
              if (array_length(h_unit_list) == 0)
              {
-@@ -578,7 +700,7 @@
+@@ -578,7 +706,7 @@
                      spr_type = spr_h_tent_mon;
                  }
              }
@@ -68329,7 +68743,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  with (h_unit_list[0])
                      spr_type = spr_h_tent_ej_mon;
-@@ -602,25 +724,92 @@
+@@ -602,25 +730,92 @@
  
  function scr_slot_state()
  {
@@ -68428,7 +68842,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  }
  
  function scr_shift_slot(arg0, arg1, arg2)
-@@ -654,7 +843,7 @@
+@@ -654,7 +849,7 @@
              {
                  array_push(global.unlock.breed, arg0);
                  _base_array = global.unlock.breed;
@@ -68437,7 +68851,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -670,7 +859,7 @@
+@@ -670,7 +865,7 @@
              {
                  array_push(global.unlock.utility, arg0);
                  _base_array = global.unlock.utility;
@@ -68446,7 +68860,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -686,7 +875,7 @@
+@@ -686,7 +881,7 @@
              {
                  array_push(global.unlock.pleasure, arg0);
                  _base_array = global.unlock.pleasure;
@@ -68455,7 +68869,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -702,7 +891,7 @@
+@@ -702,7 +897,7 @@
              {
                  array_push(global.unlock.b_breed, arg0);
                  _base_array = global.unlock.b_breed;
@@ -68464,7 +68878,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -718,7 +907,7 @@
+@@ -718,7 +913,7 @@
              {
                  array_push(global.unlock.b_utility, arg0);
                  _base_array = global.unlock.b_utility;
@@ -68473,7 +68887,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -734,7 +923,7 @@
+@@ -734,7 +929,7 @@
              {
                  array_push(global.unlock.b_other, arg0);
                  _base_array = global.unlock.b_other;
@@ -68482,7 +68896,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -750,7 +939,7 @@
+@@ -750,7 +945,7 @@
              {
                  array_push(global.unlock.t_breed, arg0);
                  _base_array = global.unlock.t_breed;
@@ -68491,7 +68905,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -766,14 +955,60 @@
+@@ -766,14 +961,60 @@
              {
                  array_push(global.unlock.t_utility, arg0);
                  _base_array = global.unlock.t_utility;
@@ -68554,7 +68968,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      {
          slot_type: arg0,
          prop_type: -1,
-@@ -783,9 +1018,10 @@
+@@ -783,9 +1024,10 @@
      scr_check_add_guide(arg0);
      
      if (arg1)
@@ -68568,7 +68982,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  }
  
  function scr_add_new_prop_type(arg0, arg1)
-@@ -803,7 +1039,7 @@
+@@ -803,7 +1045,7 @@
              _set = true;
              array_push(global.unlock.edit_top, arg0);
              _base_array = global.unlock.edit_top;
@@ -68577,7 +68991,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
      
-@@ -820,7 +1056,7 @@
+@@ -820,7 +1062,7 @@
              _set = true;
              array_push(global.unlock.edit_mid, arg0);
              _base_array = global.unlock.edit_mid;
@@ -68586,7 +69000,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
      
-@@ -837,7 +1073,7 @@
+@@ -837,7 +1079,7 @@
              _set = true;
              array_push(global.unlock.edit_bot, arg0);
              _base_array = global.unlock.edit_bot;
@@ -68595,7 +69009,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
      
-@@ -853,9 +1089,9 @@
+@@ -853,9 +1095,9 @@
      ds_list_add(global.new_button_list, _data);
      
      if (arg1)
@@ -68607,7 +69021,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  }
  
  function scr_add_new_between_type(arg0, arg1)
-@@ -868,12 +1104,12 @@
+@@ -868,12 +1110,12 @@
      {
          if (arg0 == _order_array[i])
          {
@@ -68623,7 +69037,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _set = true;
          }
      }
-@@ -888,9 +1124,9 @@
+@@ -888,9 +1130,9 @@
      ds_list_add(global.new_button_list, _data);
      
      if (arg1)
@@ -68635,7 +69049,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  }
  
  function scr_rearrange_buttons(arg0, arg1, arg2)
-@@ -915,51 +1151,61 @@
+@@ -915,51 +1157,61 @@
      
      switch (arg0)
      {
@@ -68709,7 +69123,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              global.unlock.edit_bot = _array;
              break;
      }
-@@ -986,179 +1232,263 @@
+@@ -986,179 +1238,263 @@
      {
          switch (slot_data.slot_type)
          {
@@ -68900,13 +69314,11 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 -                            
 +                        case 38:
 +                            _gnx_hardcoded_req = 12;
-                             break;
-                         
--                        case UnknownEnum.Value_39:
--                            if (_unit_data.class != UnknownEnum.Value_8)
++                            break;
++                        
 +                        case 39:
 +                            _gnx_hardcoded_req = 8;
-+                            break;
+                             break;
 +                    }
 +                    
 +                    var _gnx_req = _gnx_hardcoded_req;
@@ -68914,7 +69326,9 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +                    if (ds_map_exists(global.cell_registry, slot_data.h_type))
 +                    {
 +                        var _rp_req = ds_map_find_value(global.cell_registry, slot_data.h_type).physical;
-+                        
+                         
+-                        case UnknownEnum.Value_39:
+-                            if (_unit_data.class != UnknownEnum.Value_8)
 +                        if (variable_struct_exists(_rp_req, "required_class"))
 +                            _gnx_req = _rp_req.required_class;
 +                    }
@@ -69037,7 +69451,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _start_pos = max(0, arg0 - (arg1 * 2));
      var _end_pos = arg0 + (arg1 * 2);
      var _dist = (_end_pos - _start_pos) + 1;
-@@ -1170,7 +1500,7 @@
+@@ -1170,7 +1506,7 @@
          var _c_pos = _start_pos + i;
          var _slot_id = ds_list_find_value(global.slot_list[arg2], _c_pos);
          
@@ -69046,7 +69460,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          {
              if (abs(arg0 - _c_pos) < _slot_dist)
              {
-@@ -1187,7 +1517,7 @@
+@@ -1187,7 +1523,7 @@
  {
      var _start_id = -1;
      var _flip = -1;
@@ -69055,7 +69469,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _set_mon = false;
      var _carry_exe = -1;
      var _floor = slot_data.slot_floor;
-@@ -1203,6 +1533,13 @@
+@@ -1203,6 +1539,13 @@
          {
              var _c_slot_id = id;
              
@@ -69069,7 +69483,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              if (unit_data.preg != -1)
              {
                  for (var i = 0; i < _count; i++)
-@@ -1211,7 +1548,7 @@
+@@ -1211,7 +1554,7 @@
                      _flip *= -1;
                      var _t_slot_id = ds_list_find_value(global.slot_list[_floor], _t_pos);
                      
@@ -69078,7 +69492,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                      {
                          i = _count;
                          _set_mon = true;
-@@ -1229,7 +1566,7 @@
+@@ -1229,7 +1572,7 @@
                          _flip *= -1;
                          var _t_slot_id = ds_list_find_value(global.slot_list[_floor], _t_pos);
                          
@@ -69087,7 +69501,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          {
                              i = _count;
                              _set_mon = true;
-@@ -1246,7 +1583,7 @@
+@@ -1246,7 +1589,7 @@
                          _flip *= -1;
                          var _t_slot_id = ds_list_find_value(global.slot_list[_floor], _t_pos);
                          
@@ -69096,7 +69510,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          {
                              i = _count;
                              _set_mon = true;
-@@ -1259,19 +1596,23 @@
+@@ -1259,19 +1602,23 @@
                  {
                      switch (unit_data.class)
                      {
@@ -69126,7 +69540,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                      if (_cell_spe != -1)
                      {
                          for (var i = 0; i < _count; i++)
-@@ -1280,7 +1621,7 @@
+@@ -1280,7 +1627,7 @@
                              _flip *= -1;
                              var _t_slot_id = ds_list_find_value(global.slot_list[_floor], _t_pos);
                              
@@ -69135,7 +69549,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                              {
                                  i = _count;
                                  _set_mon = true;
-@@ -1297,7 +1638,7 @@
+@@ -1297,7 +1644,7 @@
                              _flip *= -1;
                              var _t_slot_id = ds_list_find_value(global.slot_list[_floor], _t_pos);
                              
@@ -69144,7 +69558,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                              {
                                  i = _count;
                                  _set_mon = true;
-@@ -1332,7 +1673,8 @@
+@@ -1332,7 +1679,8 @@
                  _flip *= -1;
                  var _c_slot_id = ds_list_find_value(global.slot_list[_floor], _c_pos);
                  
@@ -69154,7 +69568,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  {
                      if (_c_slot_id.slot_data.allow_preg)
                      {
-@@ -1359,7 +1701,7 @@
+@@ -1359,7 +1707,7 @@
                                          }
                                      }
                                      
@@ -69163,7 +69577,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                      {
                                          _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                          
-@@ -1387,22 +1729,25 @@
+@@ -1387,22 +1735,25 @@
                          
                          switch (_c_slot_id.unit_data.class)
                          {
@@ -69196,7 +69610,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                  if (!_c_slot_id.unit_data.milk)
                                  {
                                      if (_cell_spe != -1)
-@@ -1428,7 +1773,7 @@
+@@ -1428,7 +1779,7 @@
                                                      }
                                                  }
                                                  
@@ -69205,7 +69619,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1465,7 +1810,7 @@
+@@ -1465,7 +1816,7 @@
                                                      }
                                                  }
                                                  
@@ -69214,7 +69628,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1489,7 +1834,7 @@
+@@ -1489,7 +1840,7 @@
                                  
                                  break;
                              
@@ -69223,7 +69637,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                  if (!_c_slot_id.unit_data.milk)
                                  {
                                      if (_cell_spe != -1)
-@@ -1515,7 +1860,7 @@
+@@ -1515,7 +1866,7 @@
                                                      }
                                                  }
                                                  
@@ -69232,7 +69646,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1552,7 +1897,7 @@
+@@ -1552,7 +1903,7 @@
                                                      }
                                                  }
                                                  
@@ -69241,7 +69655,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1576,8 +1921,8 @@
+@@ -1576,8 +1927,8 @@
                                  
                                  break;
                              
@@ -69252,7 +69666,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                  {
                                      if (_c_slot_id.unit_data.milk)
                                      {
-@@ -1602,7 +1947,7 @@
+@@ -1602,7 +1953,7 @@
                                                      }
                                                  }
                                                  
@@ -69261,7 +69675,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1646,7 +1991,7 @@
+@@ -1646,7 +1997,7 @@
                                                      }
                                                  }
                                                  
@@ -69270,7 +69684,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1692,7 +2037,7 @@
+@@ -1692,7 +2043,7 @@
                                                          }
                                                      }
                                                      
@@ -69279,7 +69693,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                      {
                                                          _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                          
-@@ -1729,7 +2074,7 @@
+@@ -1729,7 +2080,7 @@
                                                          }
                                                      }
                                                      
@@ -69288,7 +69702,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                      {
                                                          _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                          
-@@ -1753,8 +2098,8 @@
+@@ -1753,8 +2104,8 @@
                                  
                                  break;
                              
@@ -69299,7 +69713,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                  {
                                      if (_c_slot_id.unit_data.milk)
                                      {
-@@ -1779,7 +2124,7 @@
+@@ -1779,7 +2130,7 @@
                                                      }
                                                  }
                                                  
@@ -69308,7 +69722,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1823,7 +2168,7 @@
+@@ -1823,7 +2174,7 @@
                                                      }
                                                  }
                                                  
@@ -69317,7 +69731,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1869,7 +2214,7 @@
+@@ -1869,7 +2220,7 @@
                                                          }
                                                      }
                                                      
@@ -69326,7 +69740,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                      {
                                                          _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                          
-@@ -1906,7 +2251,7 @@
+@@ -1906,7 +2257,7 @@
                                                          }
                                                      }
                                                      
@@ -69335,7 +69749,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                      {
                                                          _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                          
-@@ -1930,7 +2275,7 @@
+@@ -1930,7 +2281,7 @@
                                  
                                  break;
                              
@@ -69344,7 +69758,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                  if (!_c_slot_id.unit_data.milk)
                                  {
                                      if (_cell_spe != -1)
-@@ -1956,7 +2301,7 @@
+@@ -1956,7 +2307,7 @@
                                                      }
                                                  }
                                                  
@@ -69353,7 +69767,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1993,7 +2338,7 @@
+@@ -1993,7 +2344,7 @@
                                                      }
                                                  }
                                                  
@@ -69362,7 +69776,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -2022,12 +2367,33 @@
+@@ -2022,12 +2373,33 @@
              }
          }
      }
@@ -69397,7 +69811,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      }
      
      return _carry_exe;
-@@ -2037,13 +2403,27 @@
+@@ -2037,13 +2409,27 @@
  {
      var _carry = scr_check_carry_slot_range(arg0);
      
@@ -69426,7 +69840,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          if (_door != -1)
          {
              _x = _door.x + floor(_door.image_xscale * 0.5);
-@@ -2051,15 +2431,24 @@
+@@ -2051,15 +2437,24 @@
              var _slot_pos = ds_list_find_index(global.slot_list[_floor], id);
              var _c_slot_id = _carry[0];
              var _t_slot_id = _carry[1];
@@ -69453,7 +69867,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  mon_data.mood_timer = 180;
                  scr_mood_value_set(-0.25);
              }
-@@ -2081,7 +2470,7 @@
+@@ -2081,7 +2476,7 @@
                  scr_create_slot_head(false, id);
              }
              
@@ -69462,7 +69876,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              slot_data.anim_struct.ff = true;
          }
      }
-@@ -2089,7 +2478,7 @@
+@@ -2089,7 +2484,7 @@
  
  function scr_check_clean_range(arg0)
  {
@@ -69471,7 +69885,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _floor = slot_data.slot_floor;
      var _pos = ds_list_find_index(global.slot_list[_floor], id);
      var _start_pos = max(0, _pos - (arg0 * 2));
-@@ -2102,14 +2491,17 @@
+@@ -2102,14 +2497,17 @@
          var _c_pos = _start_pos + i;
          var _slot_id = ds_list_find_value(global.slot_list[_floor], _c_pos);
          
@@ -69491,7 +69905,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  
                  clean_id = instance_create_depth(x + _shift_x, y, -761, obj_clean);
                  
-@@ -2119,8 +2511,10 @@
+@@ -2119,8 +2517,10 @@
                      shift_x = _shift_x;
                      var _width;
                      
@@ -69503,7 +69917,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                      else
                          _width = 77;
                      
-@@ -2156,37 +2550,39 @@
+@@ -2156,37 +2556,39 @@
      }
  }
  
@@ -69555,7 +69969,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              var _hob = true;
              var _slot_ar = [false, false, false];
              var _ar = [];
-@@ -2206,12 +2602,12 @@
+@@ -2206,12 +2608,12 @@
                  _place = choose(0, 1);
              
              if (_place != 0)
@@ -69571,7 +69985,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              var _slot_ar = [false, false];
              var _ar = [];
              
-@@ -2227,8 +2623,8 @@
+@@ -2227,8 +2629,8 @@
              _place = _ar[irandom_range(0, array_length(_ar) - 1)];
              break;
          
@@ -69582,7 +69996,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              var _slot_ar = [false, false];
              var _ar = [];
              
-@@ -2244,13 +2640,13 @@
+@@ -2244,13 +2646,13 @@
              _place = _ar[irandom_range(0, array_length(_ar) - 1)];
              break;
          
@@ -69598,7 +70012,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _place = 0;
              }
              else if (slot_data.mon_placement[0] == -1)
-@@ -2264,27 +2660,127 @@
+@@ -2264,27 +2666,127 @@
              
              break;
          
@@ -69736,7 +70150,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      if (_exists)
      {
          var _a = irandom_range(0, array_length(_type_ar) - 1);
-@@ -2297,8 +2793,164 @@
+@@ -2297,8 +2799,164 @@
      }
  }
  
@@ -69901,7 +70315,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _num = array_length(h_unit_list);
      
      if (_num < slot_data.max_mon_num && !slot_data.carry)
-@@ -2308,7 +2960,9 @@
+@@ -2308,7 +2966,9 @@
          if (slot_data.h_wait <= 0)
          {
              slot_data.h_wait = irandom_range(240, 360);
@@ -69912,7 +70326,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              
              if (_ar != -1)
              {
-@@ -2322,13 +2976,22 @@
+@@ -2322,13 +2982,22 @@
                  {
                      with (obj_mon)
                      {
@@ -69937,7 +70351,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                              break;
                          }
                      }
-@@ -2340,7 +3003,7 @@
+@@ -2340,7 +3009,7 @@
                      var _y = y;
                      var _door = -1;
                      
@@ -69946,7 +70360,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                      {
                          _door = scr_find_nearest_door(_x, _y, _floor);
                      }
-@@ -2420,17 +3083,21 @@
+@@ -2420,17 +3089,21 @@
          
          if (unit_data.scr_wait >= 240)
          {
@@ -69972,7 +70386,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _floor = arg0.slot_data.slot_floor;
      var _pos = ds_list_find_index(global.slot_list[_floor], arg0);
      var _start_pos = max(0, _pos - (arg1 * 2));
-@@ -2446,8 +3113,21 @@
+@@ -2446,8 +3119,21 @@
          var _c_pos = _start_pos + i;
          var _slot_id = ds_list_find_value(global.slot_list[_floor], _c_pos);
          
@@ -69996,7 +70410,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              var _num = array_length(_slot_id.h_unit_list);
              
              if (abs(_pos - _c_pos) < _slot_dist)
-@@ -2456,7 +3136,7 @@
+@@ -2456,7 +3142,7 @@
                  
                  switch (_slot_id.slot_data.h_type)
                  {
@@ -70005,7 +70419,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          _check = true;
                          
                          if (_num == 1)
-@@ -2467,10 +3147,10 @@
+@@ -2467,10 +3153,10 @@
                          
                          break;
                      
@@ -70018,7 +70432,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          {
                              _slot_dist = abs(_pos - _c_pos);
                              _target_id = _slot_id;
-@@ -2478,10 +3158,10 @@
+@@ -2478,10 +3164,10 @@
                          
                          break;
                      
@@ -70031,7 +70445,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          {
                              _slot_dist = abs(_pos - _c_pos);
                              _target_id = _slot_id;
-@@ -2509,7 +3189,7 @@
+@@ -2509,7 +3195,7 @@
  {
      var _exists = false;
      
@@ -70040,7 +70454,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          _exists = true;
      
      if (_exists)
-@@ -2521,13 +3201,19 @@
+@@ -2521,13 +3207,19 @@
  
  function scr_check_frog_unit_swap(arg0)
  {
@@ -70061,7 +70475,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0 && _unit_data.preg == -1 && !_unit_data.milk)
-@@ -2535,7 +3221,7 @@
+@@ -2535,7 +3227,7 @@
              
              break;
          
@@ -70070,7 +70484,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0 && _unit_data.preg == -1 && !_unit_data.milk)
-@@ -2543,7 +3229,7 @@
+@@ -2543,7 +3235,7 @@
              
              break;
          
@@ -70079,7 +70493,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0)
-@@ -2558,7 +3244,7 @@
+@@ -2558,7 +3250,7 @@
              
              break;
          
@@ -70088,7 +70502,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0)
-@@ -2573,12 +3259,28 @@
+@@ -2573,12 +3265,28 @@
              
              break;
          
@@ -70118,7 +70532,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      if (!_slot && slot_data.allow_preg)
      {
          if (floor(_unit_data.preg_c) == 0 && _unit_data.preg == -1)
-@@ -2587,7 +3289,7 @@
+@@ -2587,7 +3295,7 @@
      
      if (_scr_check != -1)
      {
@@ -70127,7 +70541,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          var _floor = slot_data.slot_floor;
          var _h_type = slot_data.h_type;
          var _pos = ds_list_find_index(global.slot_list[_floor], id);
-@@ -2602,7 +3304,7 @@
+@@ -2602,7 +3310,7 @@
              var _c_pos = _start_pos + i;
              var _slot_id = ds_list_find_value(global.slot_list[_floor], _c_pos);
              
@@ -70136,7 +70550,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  i = _dist;
                  _frog = true;
-@@ -2623,8 +3325,8 @@
+@@ -2623,8 +3331,8 @@
                  ds_list_set(global.unit_list, _swap_pos, -1);
                  scr_insert_unit_to_list(_unit_data, _swap_pos, -1);
                  var _button = scr_reset_single_unit_window(_swap_pos);
@@ -70147,7 +70561,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  scr_create_slot_head(true, id);
                  scr_swap_emitter(x + round(image_xscale * 0.5), y - 30, false);
                  scr_swap_emitter(_button.x, _button.y, true);
-@@ -2641,7 +3343,7 @@
+@@ -2641,7 +3349,7 @@
      var _class = arg0.class;
      var _same_check = false;
      
@@ -70156,7 +70570,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          _hold_pos = obj_control.hold_id.button_num;
      
      for (var i = 0; i < _num; i++)
-@@ -2662,14 +3364,14 @@
+@@ -2662,14 +3370,14 @@
          {
              var _pris_unit = ds_list_find_value(global.unit_list, i);
              
@@ -70173,7 +70587,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      return _swap_pos;
  }
  
-@@ -2681,18 +3383,27 @@
+@@ -2681,18 +3389,27 @@
      var _class = arg0.class;
      var _same_check = false;
      var _tent = false;
@@ -70204,7 +70618,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          {
              _swap_pos = i;
              i = _num;
-@@ -2700,13 +3411,13 @@
+@@ -2700,13 +3417,13 @@
          }
      }
      
@@ -70220,7 +70634,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  _swap_pos = i;
                  i = _num;
-@@ -2725,7 +3436,7 @@
+@@ -2725,7 +3442,7 @@
      var _class = arg0.class;
      var _same_check = false;
      
@@ -70229,7 +70643,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          _hold_pos = obj_control.hold_id.button_num;
      
      for (var i = 0; i < _num; i++)
-@@ -2746,7 +3457,7 @@
+@@ -2746,7 +3463,7 @@
          {
              var _pris_unit = ds_list_find_value(global.unit_list, i);
              
@@ -70238,7 +70652,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  _swap_pos = i;
                  i = _num;
-@@ -2773,23 +3484,30 @@
+@@ -2773,23 +3490,30 @@
          }
          else
          {
@@ -70275,7 +70689,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
      
-@@ -2804,23 +3522,30 @@
+@@ -2804,23 +3528,30 @@
          }
          else
          {
@@ -70312,7 +70726,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
  }
-@@ -2832,67 +3557,94 @@
+@@ -2832,67 +3563,94 @@
      
      switch (arg0.slot_data.slot_type)
      {
@@ -70429,7 +70843,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              break;
      }
      
-@@ -2929,35 +3681,167 @@
+@@ -2929,35 +3687,167 @@
      ds_list_destroy(_new_list_1);
      ds_list_destroy(_new_list_2);
      
@@ -70612,7 +71026,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  }
  
  function scr_slot_anim_base()
-@@ -2978,49 +3862,3 @@
+@@ -2978,49 +3868,3 @@
              bar_glow_rep = 0;
      }
  }
@@ -75441,7 +75855,7 @@ diff -uN gml_138/gml_GlobalScript_s_trade_function.gml gml/gml_GlobalScript_s_tr
 diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_data.gml
 --- gml_138/gml_GlobalScript_s_unit_data.gml
 +++ gml/gml_GlobalScript_s_unit_data.gml
-@@ -11,25 +11,756 @@
+@@ -11,25 +11,760 @@
      var _leg = -1;
      var _leg_p = -1;
      
@@ -75489,7 +75903,11 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
 +    {
 +        var _rcell = ds_map_find_value(global.cell_registry, slot_data.h_type);
 +        var _rclass = ds_map_find_value(global.class_registry, arg0.class);
-+        
++
++        // F37: the loop and the ej draw the loop variant picked for this loop
++        if (arg1 == 2 || arg1 == 3)
++            _rcell = gnx_loop_cell(_rcell, slot_data);
++
 +        if (_rclass != undefined && _rclass.is_special)
 +        {
 +            arg0.skin = -1;
@@ -76204,7 +76622,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, spr_cow_loop_head, spr_cow_breast, -1, -1, -1];
                              _spr_c_array = [-1, -1, -1, spr_cow_loop_hand, spr_cow_loop_leg, -1];
                              break;
-@@ -37,17 +768,17 @@
+@@ -37,17 +772,17 @@
                      
                      break;
                  
@@ -76225,7 +76643,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, -1, spr_h_morrigan_chain_loop_breast, -1, spr_h_morrigan_chain_loop_leg, -1];
                              _spr_c_array = [-1, -1, spr_h_morrigan_chain_loop_breast_c, -1, spr_h_morrigan_chain_loop_leg_c, -1];
                              break;
-@@ -55,17 +786,17 @@
+@@ -55,17 +790,17 @@
                      
                      break;
                  
@@ -76246,7 +76664,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, spr_h_lilith_shrine_loop_head, spr_h_lilith_shrine_loop_hand, spr_h_lilith_hand, spr_h_lilith_shrine_loop_leg, -1];
                              _spr_c_array = [-1, -1, spr_h_lilith_shrine_loop_hand, spr_h_lilith_hand_c, spr_h_lilith_shrine_loop_leg_c, -1];
                              break;
-@@ -78,21 +809,21 @@
+@@ -78,21 +813,21 @@
              {
                  switch (arg1)
                  {
@@ -76272,7 +76690,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                  _head = spr_h_base_big_start_head_3;
                                  _breast = spr_h_base_big_start_breast_3;
                                  _leg = spr_h_base_big_start_leg_3;
-@@ -102,21 +833,21 @@
+@@ -102,21 +837,21 @@
                          _spr_array = [-1, _head, _breast, spr_h_base_hand, _leg, -1, -1];
                          break;
                      
@@ -76298,7 +76716,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                  _head = spr_h_base_big_idle_head_3;
                                  _breast = spr_h_base_big_idle_breast_3;
                                  _leg = spr_h_base_big_idle_leg_3;
-@@ -126,21 +857,21 @@
+@@ -126,21 +861,21 @@
                          _spr_array = [-1, _head, _breast, spr_h_base_hand, _leg, -1, -1];
                          break;
                      
@@ -76324,7 +76742,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                  _breast = spr_h_base_big_loop_breast_3;
                                  _leg = spr_h_base_big_loop_leg_3;
                                  _head = spr_h_base_big_loop_head_3;
-@@ -153,17 +884,17 @@
+@@ -153,17 +888,17 @@
                  
                  switch (_class)
                  {
@@ -76346,7 +76764,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_peasant_big_start_leg_2;
                                          break;
                                  }
-@@ -171,14 +902,14 @@
+@@ -171,14 +906,14 @@
                                  _spr_c_array = [spr_h_peasant_big_start_hair, spr_h_peasant_big_start_head, spr_h_peasant_big_start_breast, -1, _leg, -1];
                                  break;
                              
@@ -76364,7 +76782,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_peasant_big_idle_leg_2;
                                          break;
                                  }
-@@ -186,14 +917,14 @@
+@@ -186,14 +921,14 @@
                                  _spr_c_array = [spr_h_peasant_big_idle_hair, spr_h_peasant_big_idle_head, spr_h_peasant_big_idle_breast, -1, _leg, -1];
                                  break;
                              
@@ -76382,7 +76800,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_peasant_big_loop_leg;
                                          break;
                                  }
-@@ -204,17 +935,17 @@
+@@ -204,17 +939,17 @@
                          
                          break;
                      
@@ -76404,7 +76822,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_cleric_big_start_leg;
                                          break;
                                  }
-@@ -222,14 +953,14 @@
+@@ -222,14 +957,14 @@
                                  _spr_c_array = [-1, spr_h_cleric_big_start_head, spr_h_cleric_big_start_breast, -1, _leg, -1];
                                  break;
                              
@@ -76422,7 +76840,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_cleric_big_idle_leg;
                                          break;
                                  }
-@@ -237,14 +968,14 @@
+@@ -237,14 +972,14 @@
                                  _spr_c_array = [-1, spr_h_cleric_big_idle_head, spr_h_cleric_big_idle_breast, spr_h_cleric_hand, _leg, -1];
                                  break;
                              
@@ -76440,7 +76858,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_cleric_big_loop_leg;
                                          break;
                                  }
-@@ -255,17 +986,17 @@
+@@ -255,17 +990,17 @@
                          
                          break;
                      
@@ -76462,7 +76880,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_knight_big_start_leg;
                                          break;
                                  }
-@@ -273,14 +1004,14 @@
+@@ -273,14 +1008,14 @@
                                  _spr_c_array = [spr_h_knight_big_start_hair, spr_h_knight_big_start_head, spr_h_knight_big_start_breast, -1, _leg, -1];
                                  break;
                              
@@ -76480,7 +76898,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_knight_big_idle_leg_2;
                                          break;
                                  }
-@@ -288,14 +1019,14 @@
+@@ -288,14 +1023,14 @@
                                  _spr_c_array = [spr_h_knight_big_idle_hair, spr_h_knight_big_idle_head, spr_h_knight_big_idle_breast, spr_h_knight_hand, _leg, -1];
                                  break;
                              
@@ -76498,7 +76916,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_knight_big_loop_leg;
                                          break;
                                  }
-@@ -306,17 +1037,17 @@
+@@ -306,17 +1041,17 @@
                          
                          break;
                      
@@ -76520,7 +76938,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_nun_big_start_leg;
                                          break;
                                  }
-@@ -324,14 +1055,14 @@
+@@ -324,14 +1059,14 @@
                                  _spr_c_array = [-1, spr_h_nun_big_start_head, spr_h_nun_big_start_breast, -1, _leg, -1];
                                  break;
                              
@@ -76538,7 +76956,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_nun_big_idle_leg_2;
                                          break;
                                  }
-@@ -339,14 +1070,14 @@
+@@ -339,14 +1074,14 @@
                                  _spr_c_array = [-1, spr_h_nun_big_idle_head, spr_h_nun_big_idle_breast, -1, _leg, -1];
                                  break;
                              
@@ -76556,7 +76974,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_nun_big_loop_leg;
                                          break;
                                  }
-@@ -357,17 +1088,17 @@
+@@ -357,17 +1092,17 @@
                          
                          break;
                      
@@ -76578,7 +76996,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_ranger_big_start_leg;
                                          break;
                                  }
-@@ -375,14 +1106,14 @@
+@@ -375,14 +1110,14 @@
                                  _spr_c_array = [-1, spr_h_ranger_big_start_head, spr_h_ranger_big_start_breast, -1, _leg, -1];
                                  break;
                              
@@ -76596,7 +77014,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_ranger_big_idle_leg_2;
                                          break;
                                  }
-@@ -390,14 +1121,14 @@
+@@ -390,14 +1125,14 @@
                                  _spr_c_array = [-1, spr_h_ranger_big_idle_head, spr_h_ranger_big_idle_breast, spr_h_ranger_hand, _leg, -1];
                                  break;
                              
@@ -76614,7 +77032,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_ranger_big_loop_leg;
                                          break;
                                  }
-@@ -408,17 +1139,17 @@
+@@ -408,17 +1143,17 @@
                          
                          break;
                      
@@ -76636,7 +77054,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_samurai_big_start_leg;
                                          break;
                                  }
-@@ -426,14 +1157,14 @@
+@@ -426,14 +1161,14 @@
                                  _spr_c_array = [spr_h_samurai_big_start_hair, spr_h_samurai_big_start_head, spr_h_samurai_big_start_breast, -1, _leg, -1];
                                  break;
                              
@@ -76654,7 +77072,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_samurai_big_idle_leg_2;
                                          break;
                                  }
-@@ -441,14 +1172,14 @@
+@@ -441,14 +1176,14 @@
                                  _spr_c_array = [spr_h_samurai_big_idle_hair, spr_h_samurai_big_idle_head, spr_h_samurai_big_idle_breast, spr_h_samurai_hand, _leg, -1];
                                  break;
                              
@@ -76672,7 +77090,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                          _leg = spr_h_samurai_big_loop_leg;
                                          break;
                                  }
-@@ -459,56 +1190,56 @@
+@@ -459,56 +1194,56 @@
                          
                          break;
                      
@@ -76741,7 +77159,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                  _spr_array = [-1, spr_h_cow_big_loop_head, spr_h_cow_big_loop_breast, spr_h_cow_hand, spr_h_cow_big_loop_leg, -1];
                                  _spr_c_array = [-1, spr_h_cow_big_loop_head, spr_h_cow_big_loop_breast_c, spr_h_cow_hand_c, spr_h_cow_big_loop_leg_c, -1];
                                  break;
-@@ -516,20 +1247,20 @@
+@@ -516,20 +1251,20 @@
                          
                          break;
                      
@@ -76766,7 +77184,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                  _spr_array = [-1, spr_h_nyx_big_loop_head, spr_h_nyx_big_loop_breast, spr_h_nyx_hand, spr_h_nyx_big_loop_leg, -1];
                                  _spr_c_array = [-1, spr_h_nyx_big_loop_head, spr_h_nyx_big_loop_breast_c, spr_h_nyx_hand_c, spr_h_nyx_big_loop_leg_c, -1];
                                  break;
-@@ -537,20 +1268,20 @@
+@@ -537,20 +1272,20 @@
                          
                          break;
                      
@@ -76791,7 +77209,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                  _spr_array = [-1, spr_h_lilith_big_loop_head, spr_h_lilith_big_loop_breast, spr_h_lilith_hand, spr_h_lilith_big_loop_leg, -1];
                                  _spr_c_array = [-1, spr_h_lilith_big_loop_head, spr_h_lilith_big_loop_breast_c, spr_h_lilith_hand_c, spr_h_lilith_big_loop_leg_c, -1];
                                  break;
-@@ -558,20 +1289,20 @@
+@@ -558,20 +1293,20 @@
                          
                          break;
                      
@@ -76816,7 +77234,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                  _spr_array = [-1, spr_h_cat_big_loop_head, spr_h_cat_big_loop_breast, spr_h_cat_hand, spr_h_cat_big_loop_leg, -1];
                                  _spr_c_array = [-1, spr_h_cat_big_loop_head, spr_h_cat_big_loop_breast_c, spr_h_cat_hand_c, spr_h_cat_big_loop_leg_c, -1];
                                  break;
-@@ -579,20 +1310,20 @@
+@@ -579,20 +1314,20 @@
                          
                          break;
                      
@@ -76841,7 +77259,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                  _spr_array = [-1, spr_h_morrigan_big_loop_head, spr_h_morrigan_big_loop_breast, spr_h_morrigan_hand, spr_h_morrigan_big_loop_leg, -1];
                                  _spr_c_array = [-1, spr_h_morrigan_big_loop_head, spr_h_morrigan_big_loop_breast_c, spr_h_morrigan_hand_c, spr_h_morrigan_big_loop_leg_c, -1];
                                  break;
-@@ -600,46 +1331,25 @@
+@@ -600,46 +1335,25 @@
                          
                          break;
                      
@@ -76895,7 +77313,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                  break;
                          }
                          
-@@ -649,25 +1359,25 @@
+@@ -649,25 +1363,25 @@
              
              break;
          
@@ -76926,7 +77344,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _head = spr_h_base_idle_head_3;
                              _breast = spr_h_base_idle_breast_3;
                              _leg = spr_h_base_idle_leg_3;
-@@ -678,22 +1388,22 @@
+@@ -678,22 +1392,22 @@
                      _spr_array = [-1, _head, _breast, spr_h_base_hand, _leg, _leg_p, -1];
                      break;
                  
@@ -76953,7 +77371,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _head = spr_h_base_loop_head_3;
                              _breast = spr_h_base_loop_breast_3;
                              _leg = spr_h_base_loop_leg_3;
-@@ -707,17 +1417,17 @@
+@@ -707,17 +1421,17 @@
              
              switch (_class)
              {
@@ -76975,7 +77393,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_peasant_idle_leg_2;
                                      break;
                              }
-@@ -725,14 +1435,14 @@
+@@ -725,14 +1439,14 @@
                              _spr_c_array = [spr_h_peasant_idle_hair, spr_h_peasant_idle_head, spr_h_peasant_idle_breast, -1, _leg, spr_h_peasant_idle_leg_part];
                              break;
                          
@@ -76993,7 +77411,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_peasant_loop_leg_2;
                                      break;
                              }
-@@ -743,17 +1453,17 @@
+@@ -743,17 +1457,17 @@
                      
                      break;
                  
@@ -77015,7 +77433,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_cleric_idle_leg_2;
                                      break;
                              }
-@@ -761,14 +1471,14 @@
+@@ -761,14 +1475,14 @@
                              _spr_c_array = [-1, spr_h_cleric_idle_head, spr_h_cleric_idle_breast, spr_h_cleric_hand, _leg, spr_h_cleric_idle_leg_part];
                              break;
                          
@@ -77033,7 +77451,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_cleric_loop_leg_2;
                                      break;
                              }
-@@ -779,17 +1489,17 @@
+@@ -779,17 +1493,17 @@
                      
                      break;
                  
@@ -77055,7 +77473,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_knight_idle_leg_2;
                                      break;
                              }
-@@ -797,14 +1507,14 @@
+@@ -797,14 +1511,14 @@
                              _spr_c_array = [spr_h_knight_idle_hair, spr_h_knight_idle_head, spr_h_knight_idle_breast, spr_h_knight_hand, _leg, spr_h_knight_idle_leg_part];
                              break;
                          
@@ -77073,7 +77491,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_knight_loop_leg_2;
                                      break;
                              }
-@@ -815,17 +1525,17 @@
+@@ -815,17 +1529,17 @@
                      
                      break;
                  
@@ -77095,7 +77513,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_nun_idle_leg_2;
                                      break;
                              }
-@@ -833,14 +1543,14 @@
+@@ -833,14 +1547,14 @@
                              _spr_c_array = [-1, spr_h_nun_idle_head, spr_h_nun_idle_breast, -1, _leg, spr_h_nun_idle_leg_part];
                              break;
                          
@@ -77113,7 +77531,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_nun_loop_leg_2;
                                      break;
                              }
-@@ -851,55 +1561,55 @@
+@@ -851,55 +1565,55 @@
                      
                      break;
                  
@@ -77182,7 +77600,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_samurai_idle_leg_2;
                                      break;
                              }
-@@ -907,14 +1617,14 @@
+@@ -907,14 +1621,14 @@
                              _spr_c_array = [spr_h_samurai_idle_hair, spr_h_samurai_idle_head, spr_h_samurai_idle_breast, spr_h_samurai_hand, _leg, spr_h_samurai_idle_leg_part];
                              break;
                          
@@ -77200,7 +77618,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_samurai_loop_leg_2;
                                      break;
                              }
-@@ -925,43 +1635,43 @@
+@@ -925,43 +1639,43 @@
                      
                      break;
                  
@@ -77253,7 +77671,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, spr_h_base_loop_head_cow, spr_h_base_loop_breast_cow, spr_h_cow_hand, spr_h_base_loop_leg_cow, spr_h_base_loop_leg_part_cow, spr_h_base_loop_cape_cow];
                              _spr_c_array = [-1, spr_h_base_loop_head_cow, spr_h_base_loop_breast_c_cow, spr_h_cow_hand_c, spr_h_base_loop_leg_c_cow, spr_h_base_loop_leg_part_c_cow];
                              break;
-@@ -969,15 +1679,15 @@
+@@ -969,15 +1683,15 @@
                      
                      break;
                  
@@ -77272,7 +77690,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, spr_h_base_loop_head_nyx, spr_h_base_loop_breast_nyx, spr_h_nyx_hand, spr_h_base_loop_leg_nyx, spr_h_base_loop_leg_part_nyx, -1];
                              _spr_c_array = [-1, spr_h_base_loop_head_nyx, spr_h_base_loop_breast_c_nyx, spr_h_nyx_hand_c, spr_h_base_loop_leg_c_nyx, spr_h_base_loop_leg_part_c_nyx];
                              break;
-@@ -985,15 +1695,15 @@
+@@ -985,15 +1699,15 @@
                      
                      break;
                  
@@ -77291,7 +77709,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, spr_h_base_loop_head_cat, spr_h_base_loop_breast_cat, spr_h_cat_hand, spr_h_base_loop_leg_cat, spr_h_base_loop_leg_part_cat, -1];
                              _spr_c_array = [-1, spr_h_base_loop_head_cat, spr_h_base_loop_breast_c_cat, spr_h_cat_hand_c, spr_h_base_loop_leg_c_cat, spr_h_base_loop_leg_part_c_cat];
                              break;
-@@ -1001,15 +1711,15 @@
+@@ -1001,15 +1715,15 @@
                      
                      break;
                  
@@ -77310,7 +77728,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, spr_h_base_loop_head_morrigan, spr_h_base_loop_breast_morrigan, spr_h_morrigan_hand, spr_h_base_loop_leg_morrigan, spr_h_base_loop_leg_part_morrigan, spr_h_base_idle_cape_morrigan];
                              _spr_c_array = [-1, spr_h_base_loop_head_morrigan, spr_h_base_loop_breast_c_morrigan, spr_h_morrigan_hand_c, spr_h_base_loop_leg_c_morrigan, spr_h_base_loop_leg_part_c_morrigan];
                              break;
-@@ -1017,60 +1727,44 @@
+@@ -1017,60 +1731,44 @@
                      
                      break;
                  
@@ -77379,7 +77797,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _head = spr_h_tent_idle_head_3;
                              _breast = spr_h_tent_idle_breast_3;
                              _leg = spr_h_tent_idle_leg_3;
-@@ -1081,22 +1775,22 @@
+@@ -1081,22 +1779,22 @@
                      _spr_array = [-1, _head, _breast, spr_h_base_hand, _leg, _leg_p, -1];
                      break;
                  
@@ -77406,7 +77824,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _head = spr_h_tent_loop_head_3;
                              _breast = spr_h_tent_loop_breast_3;
                              _leg = spr_h_tent_loop_leg_3;
-@@ -1107,22 +1801,22 @@
+@@ -1107,22 +1805,22 @@
                      _spr_array = [-1, _head, _breast, spr_h_base_hand, _leg, _leg_p, -1];
                      break;
                  
@@ -77433,7 +77851,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _head = spr_h_tent_birth_head_3;
                              _breast = spr_h_tent_birth_breast_3;
                              _leg = spr_h_tent_birth_leg_3;
-@@ -1136,17 +1830,17 @@
+@@ -1136,17 +1834,17 @@
              
              switch (_class)
              {
@@ -77455,7 +77873,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_peasant_tent_idle_leg;
                                      break;
                              }
-@@ -1154,14 +1848,14 @@
+@@ -1154,14 +1852,14 @@
                              _spr_c_array = [spr_h_peasant_tent_idle_hair, spr_h_peasant_tent_idle_head, spr_h_peasant_tent_idle_breast, -1, _leg, spr_h_peasant_tent_idle_leg_part];
                              break;
                          
@@ -77473,7 +77891,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_peasant_tent_loop_leg_v2;
                                      break;
                              }
-@@ -1169,14 +1863,14 @@
+@@ -1169,14 +1867,14 @@
                              _spr_c_array = [spr_h_peasant_tent_loop_hair, spr_h_peasant_tent_loop_head, spr_h_peasant_tent_loop_breast, -1, _leg, spr_h_peasant_tent_loop_leg_part];
                              break;
                          
@@ -77491,7 +77909,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_peasant_tent_birth_leg;
                                      break;
                              }
-@@ -1187,17 +1881,17 @@
+@@ -1187,17 +1885,17 @@
                      
                      break;
                  
@@ -77513,7 +77931,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_cleric_tent_idle_leg;
                                      break;
                              }
-@@ -1205,14 +1899,14 @@
+@@ -1205,14 +1903,14 @@
                              _spr_c_array = [-1, spr_h_cleric_tent_idle_head, spr_h_cleric_tent_idle_breast, spr_h_cleric_hand, _leg, spr_h_cleric_tent_idle_leg_part];
                              break;
                          
@@ -77531,7 +77949,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_cleric_tent_loop_leg;
                                      break;
                              }
-@@ -1220,14 +1914,14 @@
+@@ -1220,14 +1918,14 @@
                              _spr_c_array = [-1, spr_h_cleric_tent_loop_head, spr_h_cleric_tent_loop_breast, spr_h_cleric_hand, _leg, spr_h_cleric_tent_loop_leg_part];
                              break;
                          
@@ -77549,7 +77967,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_cleric_tent_birth_leg;
                                      break;
                              }
-@@ -1238,17 +1932,17 @@
+@@ -1238,17 +1936,17 @@
                      
                      break;
                  
@@ -77571,7 +77989,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_knight_tent_idle_leg_v2;
                                      break;
                              }
-@@ -1256,14 +1950,14 @@
+@@ -1256,14 +1954,14 @@
                              _spr_c_array = [spr_h_knight_tent_idle_hair, spr_h_knight_tent_idle_head, spr_h_knight_tent_idle_breast, spr_h_knight_hand, _leg, spr_h_knight_tent_idle_leg_part];
                              break;
                          
@@ -77589,7 +78007,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_knight_tent_loop_leg_v2;
                                      break;
                              }
-@@ -1271,14 +1965,14 @@
+@@ -1271,14 +1969,14 @@
                              _spr_c_array = [spr_h_knight_tent_loop_hair, spr_h_knight_tent_loop_head, spr_h_knight_tent_loop_breast, spr_h_knight_hand, _leg, spr_h_knight_tent_loop_leg_part];
                              break;
                          
@@ -77607,7 +78025,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_knight_tent_birth_leg_v2;
                                      break;
                              }
-@@ -1289,17 +1983,17 @@
+@@ -1289,17 +1987,17 @@
                      
                      break;
                  
@@ -77629,7 +78047,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_nun_tent_idle_leg_v2;
                                      break;
                              }
-@@ -1307,14 +2001,14 @@
+@@ -1307,14 +2005,14 @@
                              _spr_c_array = [-1, spr_h_nun_tent_idle_head, spr_h_nun_tent_idle_breast, -1, _leg, spr_h_nun_tent_idle_leg_part];
                              break;
                          
@@ -77647,7 +78065,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_nun_tent_loop_leg_v2;
                                      break;
                              }
-@@ -1322,14 +2016,14 @@
+@@ -1322,14 +2020,14 @@
                              _spr_c_array = [-1, spr_h_nun_tent_loop_head, spr_h_nun_tent_loop_breast, -1, _leg, spr_h_nun_tent_loop_leg_part];
                              break;
                          
@@ -77665,7 +78083,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_nun_tent_birth_leg_v2;
                                      break;
                              }
-@@ -1340,17 +2034,17 @@
+@@ -1340,17 +2038,17 @@
                      
                      break;
                  
@@ -77687,7 +78105,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_ranger_tent_idle_leg_v2;
                                      break;
                              }
-@@ -1358,14 +2052,14 @@
+@@ -1358,14 +2056,14 @@
                              _spr_c_array = [-1, spr_h_ranger_tent_idle_head, spr_h_ranger_tent_idle_breast, spr_h_ranger_hand, _leg, spr_h_ranger_tent_idle_leg_part];
                              break;
                          
@@ -77705,7 +78123,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_ranger_tent_loop_leg_v2;
                                      break;
                              }
-@@ -1373,14 +2067,14 @@
+@@ -1373,14 +2071,14 @@
                              _spr_c_array = [-1, spr_h_ranger_tent_loop_head, spr_h_ranger_tent_loop_breast, spr_h_ranger_hand, _leg, spr_h_ranger_tent_loop_leg_part];
                              break;
                          
@@ -77723,7 +78141,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_ranger_tent_birth_leg_v2;
                                      break;
                              }
-@@ -1391,17 +2085,17 @@
+@@ -1391,17 +2089,17 @@
                      
                      break;
                  
@@ -77745,7 +78163,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_samurai_tent_idle_leg_v2;
                                      break;
                              }
-@@ -1409,14 +2103,14 @@
+@@ -1409,14 +2107,14 @@
                              _spr_c_array = [spr_h_samurai_tent_idle_hair, spr_h_samurai_tent_idle_head, spr_h_samurai_tent_idle_breast, spr_h_samurai_hand, _leg, spr_h_samurai_tent_idle_leg_part];
                              break;
                          
@@ -77763,7 +78181,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_samurai_tent_loop_leg_v2;
                                      break;
                              }
-@@ -1424,14 +2118,14 @@
+@@ -1424,14 +2122,14 @@
                              _spr_c_array = [spr_h_samurai_tent_loop_hair, spr_h_samurai_tent_loop_head, spr_h_samurai_tent_loop_breast, spr_h_samurai_hand, _leg, spr_h_samurai_tent_loop_leg_part];
                              break;
                          
@@ -77781,7 +78199,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                                      _leg = spr_h_samurai_tent_birth_leg_v2;
                                      break;
                              }
-@@ -1442,56 +2136,56 @@
+@@ -1442,56 +2140,56 @@
                      
                      break;
                  
@@ -77850,7 +78268,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, spr_h_cow_tent_birth_head, spr_h_cow_tent_birth_breast, spr_h_cow_hand, spr_h_cow_tent_birth_leg, spr_h_cow_tent_birth_leg_part];
                              _spr_c_array = [-1, spr_h_cow_tent_birth_head, spr_h_cow_tent_birth_breast_c, spr_h_cow_hand_c, spr_h_cow_tent_birth_leg_c, spr_h_cow_tent_birth_leg_part_c];
                              break;
-@@ -1499,20 +2193,20 @@
+@@ -1499,20 +2197,20 @@
                      
                      break;
                  
@@ -77875,7 +78293,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, spr_h_nyx_tent_birth_head, spr_h_nyx_tent_birth_breast, spr_h_nyx_hand, spr_h_nyx_tent_birth_leg, spr_h_nyx_tent_birth_leg_part];
                              _spr_c_array = [-1, spr_h_nyx_tent_birth_head, spr_h_nyx_tent_birth_breast_c, spr_h_nyx_hand_c, spr_h_nyx_tent_birth_leg_c, spr_h_nyx_tent_birth_leg_part_c];
                              break;
-@@ -1520,20 +2214,20 @@
+@@ -1520,20 +2218,20 @@
                      
                      break;
                  
@@ -77900,7 +78318,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, spr_h_morrigan_tent_birth_head, spr_h_morrigan_tent_birth_breast, spr_h_morrigan_hand, spr_h_morrigan_tent_birth_leg, spr_h_morrigan_tent_birth_leg_part];
                              _spr_c_array = [-1, spr_h_morrigan_tent_birth_head, spr_h_morrigan_tent_birth_breast_c, spr_h_morrigan_hand_c, spr_h_morrigan_tent_birth_leg_c, spr_h_morrigan_tent_birth_leg_part_c];
                              break;
-@@ -1541,20 +2235,20 @@
+@@ -1541,20 +2239,20 @@
                      
                      break;
                  
@@ -77925,7 +78343,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
                              _spr_array = [-1, spr_h_cat_tent_birth_head, spr_h_cat_tent_birth_breast, spr_h_cat_hand, spr_h_cat_tent_birth_leg, spr_h_cat_tent_birth_leg_part];
                              _spr_c_array = [-1, spr_h_cat_tent_birth_head, spr_h_cat_tent_birth_breast_c, spr_h_cat_hand_c, spr_h_cat_tent_birth_leg_c, spr_h_cat_tent_birth_leg_part_c];
                              break;
-@@ -1562,47 +2256,26 @@
+@@ -1562,47 +2260,26 @@
                      
                      break;
                  
@@ -77977,7 +78395,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
              }
              
              break;
-@@ -1616,10 +2289,12 @@
+@@ -1616,10 +2293,12 @@
  {
      var _info = {};
      _info.scr_unit = -1;
@@ -77991,7 +78409,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
      
      switch (arg1)
      {
-@@ -1646,49 +2321,49 @@
+@@ -1646,49 +2325,49 @@
      
      switch (arg0)
      {
@@ -78054,7 +78472,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
              
              if (arg1 == 7)
                  _info.preg_c = 10;
-@@ -1697,7 +2372,7 @@
+@@ -1697,7 +2376,7 @@
              
              break;
          
@@ -78063,7 +78481,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
              _info.class_name = "NYX";
              _info.skin = -1;
              
-@@ -1706,10 +2381,10 @@
+@@ -1706,10 +2385,10 @@
              else
                  _info.preg_c = -1;
              
@@ -78076,7 +78494,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
              _info.class_name = "SELENE";
              _info.skin = -1;
              
-@@ -1720,12 +2395,12 @@
+@@ -1720,12 +2399,12 @@
              else
              {
                  _info.preg_c = 10;
@@ -78091,7 +78509,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
              _info.class_name = "MORRIGAN";
              _info.skin = -1;
              
-@@ -1734,10 +2409,10 @@
+@@ -1734,10 +2413,10 @@
              else
                  _info.preg_c = 16;
              
@@ -78104,7 +78522,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
              _info.class_name = "BASTET";
              _info.skin = -1;
              
-@@ -1746,10 +2421,10 @@
+@@ -1746,10 +2425,10 @@
              else
                  _info.preg_c = 12;
              
@@ -78117,7 +78535,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
              _info.class_name = "LILITH";
              _info.skin = -1;
              
-@@ -1758,19 +2433,51 @@
+@@ -1758,19 +2437,51 @@
              else
                  _info.preg_c = 666;
              
@@ -78130,13 +78548,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
 +    if (_cr_key != undefined)
 +    {
 +        var _gnx_rc = ds_map_find_value(global.class_registry, _cr_key);
-         
--        case UnknownEnum.Value_14:
--            var _mod_list = obj_p.mod_array;
--            var _mod_num = irandom_range(0, array_length(_mod_list) - 1);
--            var _ych = _mod_list[_mod_num];
--            _info.class_name = _ych.class_name;
--            _info.mod_num = _ych.mod_num;
++        
 +        if (!variable_struct_exists(_info, "class_name") || _info.class_name == "UNKNOWN")
 +            _info.class_name = variable_struct_exists(_gnx_rc, "name") ? _gnx_rc.name : "UNKNOWN";
 +        
@@ -78146,7 +78558,13 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
 +            gnx_log_write(_whf, "[GNX-WARN] class=" + string(arg0) + " registry entry missing has_hair\n");
 +            gnx_log_close(_whf);
 +        }
-+        
+         
+-        case UnknownEnum.Value_14:
+-            var _mod_list = obj_p.mod_array;
+-            var _mod_num = irandom_range(0, array_length(_mod_list) - 1);
+-            var _ych = _mod_list[_mod_num];
+-            _info.class_name = _ych.class_name;
+-            _info.mod_num = _ych.mod_num;
 +        if (variable_struct_exists(_gnx_rc, "is_special") && _gnx_rc.is_special)
              _info.skin = -1;
 -            _info.breast = -1;
@@ -78179,7 +78597,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
      }
      
      return _info;
-@@ -1788,86 +2495,124 @@
+@@ -1788,86 +2499,124 @@
      
      switch (_leg)
      {
@@ -78320,7 +78738,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
              _base = spr_ogre_carry_base_cat;
              _head = -1;
              _hand = -1;
-@@ -1875,6 +2620,7 @@
+@@ -1875,6 +2624,7 @@
              break;
      }
      
@@ -78328,7 +78746,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
      var _spr_data = 
      {
          base: _base,
-@@ -1882,9 +2628,11 @@
+@@ -1882,9 +2632,11 @@
          hand: _hand,
          hair: _hair,
          skin: _skin,
@@ -78342,7 +78760,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
  }
  
  function scr_set_unit_ap(arg0, arg1)
-@@ -1893,66 +2641,74 @@
+@@ -1893,66 +2645,74 @@
      var _fap = 0;
      var _bap = 0;
      
@@ -78430,7 +78848,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
              _fap = 0;
              _bap = 0;
              break;
-@@ -1961,24 +2717,94 @@
+@@ -1961,24 +2721,94 @@
      return [_fap, _bap];
  }
  
@@ -78445,7 +78863,25 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
 +/// frame count.
 +/// GNX-LEG: arg2 = the captive's unit data (optional): in a class_map entry her leg entry decides.
 +function gnx_ej_own_art(arg0, arg1, arg2 = undefined)
-+{
+ {
+-    Value_0,
+-    Value_1,
+-    Value_2,
+-    Value_3,
+-    Value_4,
+-    Value_5,
+-    Value_6,
+-    Value_7,
+-    Value_8,
+-    Value_9,
+-    Value_10,
+-    Value_11,
+-    Value_12,
+-    Value_13,
+-    Value_14,
+-    Value_36 = 36,
+-    Value_38 = 38,
+-    Value_39
 +    if (global.use_legacy_dispatch)
 +        return false;
 +    
@@ -78507,25 +78943,7 @@ diff -uN gml_138/gml_GlobalScript_s_unit_data.gml gml/gml_GlobalScript_s_unit_da
 +/// arg2 = true in underground scenes (their own fallbacks), false in other cells (start: phase_0, else
 +/// the idle art; ej: the loop art). Returns -1 when there is none.
 +function gnx_inter_table(arg0, arg1, arg2)
- {
--    Value_0,
--    Value_1,
--    Value_2,
--    Value_3,
--    Value_4,
--    Value_5,
--    Value_6,
--    Value_7,
--    Value_8,
--    Value_9,
--    Value_10,
--    Value_11,
--    Value_12,
--    Value_13,
--    Value_14,
--    Value_36 = 36,
--    Value_38 = 38,
--    Value_39
++{
 +    var _names = gnx_inter_names();
 +    var _key = "phase_" + _names[arg1 - 6];
 +    

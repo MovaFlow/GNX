@@ -2266,6 +2266,7 @@ Use the list as it is, in this order: the scripts jump to each other by place (t
 | New sprites for the monsters of one cell, at any size or frame count | `monster_art` in the cell | [10.8](#108-monster_art-monster-sprites-in-a-cell) |
 | Monster sprites that fit the body of one class | `monster_art` in the class | [16.7](#167-monster_art-by-class-and-for-all-monsters) |
 | A new look for all goblins, hobgoblins or ogres, or new walking, standing and carrying sprites, at any size | `monster_art` in the manifest (`world` for walking and standing) | [16.7](#167-monster_art-by-class-and-for-all-monsters), [16.8](#168-world-art-how-monsters-stand-walk-and-carry) |
+| More than one loop pose in a cell, picked at random at each loop | `loop_variants` in the cell | [10.11](#1011-loop_variants-other-loop-poses) |
 | A mod written before 1.5.2 | the old keys keep working | [Appendix C](#appendix-c-old-monster-keys), [16.4](#164-mon_spr_overrides-how-it-works) to [16.6](#166-override-keys-that-gnx-reads-but-does-not-apply), [16.11](#1611-mon_sprite_swap-replacing-monster-sprites-by-name-old-key) |
 
 ### 10.1 human_spr: the three modes
@@ -2620,6 +2621,39 @@ Class and global art ([16.7](#167-monster_art-by-class-and-for-all-monsters)) st
 **Old and new keys together:** see [10.8](#108-monster_art-monster-sprites-in-a-cell). Two mods that both set `monster_art` for the same monster type of a cell: the one loaded last replaces the other's whole block for that type.
 
 ---
+
+### 10.11 loop_variants: other loop poses
+
+New in GNX 1.5.6. A mod cell can have more than one loop pose. At the start of each loop the cell picks one at random: its own art or one of its `loop_variants`. The captive and the monsters change together, and the pick holds for the whole loop (slow and fast) and its ejaculation.
+
+```json
+{
+  "human_spr": { "mode": "fixed", "phase_1": { ... }, "phase_2": { ... } },
+  "monster_art": { "goblin": { "start": { ... }, "loop": { "body": "gnx:gob_loop" }, "ej": { "body": "gnx:gob_ej" } } },
+  "loop_base_weight": 1,
+  "loop_variants": [
+    {
+      "weight": 2,
+      "human_spr": { "phase_2": { "spr_array": [-1, "gnx:alt_loop_head", "gnx:alt_loop_breast", -1, "gnx:alt_loop_leg", -1, -1] } },
+      "monster_art": { "goblin": { "loop": { "body": "gnx:gob_loop2" } } }
+    }
+  ]
+}
+```
+
+| Key | Where | Meaning | Default |
+|-----|-------|---------|---------|
+| `loop_variants` | cell | List of variants. Each needs `human_spr`, `monster_art` or both. | none |
+| `weight` | variant | How often this variant is picked, against the others and `loop_base_weight`. | `1` |
+| `loop_base_weight` | cell | How often the cell's own loop art is picked. `0` = always a variant. | `1` |
+| `human_spr` | variant | `phase_2` and `phase_3` tables (fixed cell), or `default` and `classes` entries holding them (class_map cell). The mode and `base_body` stay the cell's. | the cell's |
+| `monster_art` | variant | Per monster type, `loop` and `ej` blocks, written as in [10.8](#108-monster_art-monster-sprites-in-a-cell). | the cell's |
+
+- **What a variant leaves out stays the cell's.** A variant with only a goblin body keeps the captive's loop, the other monsters' art and every part of the goblin block it does not name (`placement`, `anal`, `start`).
+- **Same frame counts.** The scene timing is the cell's, so a variant's loop strips need the frame counts of the cell's loop strips. In a fixed cell a `phase_2` strip with another frame count is a mod error and that variant is skipped.
+- **Only the loop and the ejaculation.** A variant's `human_spr` takes `phase_2` and `phase_3`; its monster blocks take `loop` and `ej`. Anything else is a mod error and the variant is skipped, as is a variant whose art the [10.9](#109-monster_art-reference) rules refuse.
+- A variant's `human_spr` needs the cell's `human_spr` mode `fixed` or `class_map`. In a class_map cell, a variant's `classes` entries are read when the cell loads: name classes of the game or of mods that load before this one.
+- New mod cells only, for now: `loop_variants` in a patch of a vanilla or another mod's cell is not read.
 
 ## 11. Multi-monster cells
 

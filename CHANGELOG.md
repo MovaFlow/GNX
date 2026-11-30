@@ -9,6 +9,7 @@
 - **Shop upgrades in `map_start`:** a map mod's first visit can start with raid shop upgrades already bought: `prison` (5 to 66 places), `range`, `troop_size`, `cages` and `cart_speed`. The prison grows before the `prisoners` go in, so a map can start with more than 5. See GNX_MODDING.md section 21.
 - **Raise a map's travel tier during play:** the quest side effect `raise_travel` (`"map"`, `"travel": "advanced"` or `"complex"`) opens the TROOPS or CAPTIVES tab of a mod map's travel for good, so a map can start apart and open up later. See QUESTS_SCHEMA.md.
 - **Girls who pay more in some cells:** the class key `cell_bonus` raises or lowers the gold and mood a class pays in the cells it lists (`{"cells": [11], "gold": 0.5}` = +50 % gold in DRINK). Vanilla girls take it through an override. See GNX_MODDING.md section 8.6.
+- **Random loop poses:** a mod cell can list `loop_variants`, other loop poses for the captive and the monsters; each loop picks one at random (weights), and the pick holds through its ejaculation. See GNX_MODDING.md section 10.11.
 
 ## v1.5.5
 
