@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,9841 @@
+@@ -0,0 +1,10007 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -7785,6 +7785,155 @@
 +}
 +
 +
++// F58: {"call": "gnx_scn_occ_sample"}: notes the most monsters seen inside (mon_state 1) the cell the last occupy
++// step filled, and whether its tentacle scene ever ran with one inside; read with gnx_scn_occ_max / gnx_scn_occ_both
++function gnx_scn_occ_sample()
++{
++    if (!variable_global_exists("gnx_scn_occ_m"))
++    {
++        global.gnx_scn_occ_m = 0;
++        global.gnx_scn_occ_b = 0;
++    }
++
++    var _c = global.gnx_scn_occupied;
++
++    if (!instance_exists(_c) || !is_array(_c.slot_data.mon_placement))
++        return;
++
++    var _n = 0;
++
++    for (var i = 0; i < array_length(_c.slot_data.mon_placement); i++)
++    {
++        var _m = _c.slot_data.mon_placement[i];
++
++        if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1)
++            _n++;
++    }
++
++    global.gnx_scn_occ_m = max(global.gnx_scn_occ_m, _n);
++
++    if (_n > 0 && _c.slot_data.anim_struct.char_state == 1)
++        global.gnx_scn_occ_b = 1;
++
++    // the first pregnancy seen (-1 none yet): who made her pregnant first
++    if (!variable_global_exists("gnx_scn_occ_p"))
++        global.gnx_scn_occ_p = -1;
++
++    if (global.gnx_scn_occ_p == -1 && is_struct(_c.unit_data) && _c.unit_data.preg != -1)
++        global.gnx_scn_occ_p = _c.unit_data.preg;
++}
++
++
++// F58: {"call": "gnx_scn_join_leave_try"}: once, when a monster is inside the cell the last occupy step filled, it
++// leaves through the game's own code (scr_unit_removal, as the places loop does) with a sure pregnancy roll; what
++// she carries then is kept for gnx_scn_join_leave_preg (-9: not tried yet). The captive's pregnancy is reset after.
++function gnx_scn_join_leave_try()
++{
++    if (variable_global_exists("gnx_scn_jl") && global.gnx_scn_jl != -9)
++        return;
++
++    global.gnx_scn_jl = -9;
++    var _c = global.gnx_scn_occupied;
++
++    if (!instance_exists(_c) || !is_struct(_c.unit_data))
++        return;
++
++    with (_c)
++    {
++        for (var p = 0; p < array_length(slot_data.mon_placement); p++)
++        {
++            var _m = slot_data.mon_placement[p];
++
++            if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1)
++            {
++                var _u = unit_data;
++                var _was = [_u.preg, _u.preg_prd];
++                _u.preg = -1;
++                _u.preg_prd = 1000;
++                var _keep = gnx_join_keep();
++                slot_data.gnx_pl[p] = gnx_places_blank();
++                slot_data.gnx_leave_place = p;
++                scr_unit_removal(true, false, false, false, -1);
++                gnx_join_restore(_keep);
++                global.gnx_scn_jl = _u.preg;
++                _u.preg = _was[0];
++                _u.preg_prd = _was[1];
++                break;
++            }
++        }
++    }
++}
++
++
++function gnx_scn_join_leave_preg()
++{
++    return variable_global_exists("gnx_scn_jl") ? global.gnx_scn_jl : -9;
++}
++
++
++function gnx_scn_occ_first_preg()
++{
++    return variable_global_exists("gnx_scn_occ_p") ? global.gnx_scn_occ_p : -1;
++}
++
++
++// F58: places of the cell the last occupy step filled that point to a monster which is gone or not inside
++function gnx_scn_occ_stale()
++{
++    var _c = global.gnx_scn_occupied;
++
++    if (!instance_exists(_c) || !is_array(_c.slot_data.mon_placement))
++        return -1;
++
++    var _n = 0;
++
++    for (var i = 0; i < array_length(_c.slot_data.mon_placement); i++)
++    {
++        var _m = _c.slot_data.mon_placement[i];
++
++        if (_m != -1 && (!gnx_is_live_inst(_m) || !is_struct(_m.mon_data) || _m.mon_data.slot_id != _c))
++            _n++;
++    }
++
++    return _n;
++}
++
++
++function gnx_scn_occ_max()
++{
++    return variable_global_exists("gnx_scn_occ_m") ? global.gnx_scn_occ_m : 0;
++}
++
++
++function gnx_scn_occ_both()
++{
++    return variable_global_exists("gnx_scn_occ_b") ? global.gnx_scn_occ_b : 0;
++}
++
++
++// for {"assert": "fn"}: pregnancy of the captive in the cell the last occupy step filled (-1 none, -2 empty)
++function gnx_scn_occ_preg()
++{
++    var _c = global.gnx_scn_occupied;
++    return (instance_exists(_c) && is_struct(_c.unit_data)) ? _c.unit_data.preg : -2;
++}
++
++
++// for {"assert": "fn"}: class of the captive in the cell an occupy step tagged arg0, -1 when it is empty (F57)
++function gnx_scn_tag_class(arg0)
++{
++    if (!variable_global_exists("gnx_scn_tags") || !variable_struct_exists(global.gnx_scn_tags, arg0))
++        return -2;
++
++    var _c = variable_struct_get(global.gnx_scn_tags, arg0);
++
++    if (!instance_exists(_c) || !is_struct(_c.unit_data))
++        return -1;
++
++    return _c.unit_data.class;
++}
++
++
 +function gnx_scn_st_occupy(_s, _st)
 +{
 +    // {"occupy": {"h_type": h | {"cell": "folder.NAME"}, "class": c | {"class": "folder.NAME"}, "level": n}}:
@@ -7815,8 +7964,25 @@
 +        if (variable_struct_exists(_st.occupy, "milk"))  // "milk": true = she has milk (a MILK cell calls goblins)
 +            _oc_u.milk = _st.occupy.milk == true;
 +
++        if (variable_struct_exists(_st.occupy, "preg_prd"))  // F58: her pregnancy chance (100 = the first roll)
++            _oc_u.preg_prd = _st.occupy.preg_prd;
++
++        if (variable_struct_exists(_st.occupy, "spent") && _st.occupy.spent == true)  // F57: no pregnancy left, not pregnant
++        {
++            _oc_u.preg_c = 0;
++            _oc_u.preg = -1;
++        }
++
 +        scr_occupy_slot(_oc_c, _oc_u, false, 1);
 +        global.gnx_scn_occupied = _oc_c;  // the cell the last occupy step filled
++
++        if (variable_struct_exists(_st.occupy, "tag"))  // "tag": name the cell for gnx_scn_tag_class
++        {
++            if (!variable_global_exists("gnx_scn_tags"))
++                global.gnx_scn_tags = {};
++
++            variable_struct_set(global.gnx_scn_tags, _st.occupy.tag, _oc_c);
++        }
 +        global.gnx_scn_occupied_pos = [_oc_c.slot_data.slot_floor, ds_list_find_index(global.slot_list[_oc_c.slot_data.slot_floor], _oc_c)];
 +        gnx_scn_log("occupy h=" + string(_oc_h) + " class=" + string(_oc_cls) + " cell " + string(_oc_c));
 +    }

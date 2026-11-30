@@ -2128,6 +2128,9 @@ Positions are pixels from the cell's bottom-left corner: x to the right, negativ
 | `frames`, `start_loops`, `ej_start`, `ej_hold`, `ej_holds`, `loop_scale` | The cell's own frame counts and scene timing ([§22](#22-scene-timing-frame-counts-start-ej-and-loop-strips)). New in 1.5. | object, number or list | vanilla |
 | `intermissions` | Short extra phases between the main phases ([§23](#23-intermissions)). New in 1.5. | object | none |
 | `underground`, `underground_gap`, `speed`, `milk_items`, `milk_interval`, `birth_rounds`, `birth_rest`, `infant_*` | Underground cells ([§24](#24-underground-cells)). New in 1.5. | number or object | see §24 |
+| `remove_spent` | `true` = a spent captive (no pregnancy left, not pregnant) leaves the game when a scene ends in this cell; the cell is left empty (below). New in 1.5.6. | true/false | `false` |
+| `remove_bosses` | With `remove_spent`: `true` = bosses (Lilith, Hathor, Nyx, Selene, Morrigan, Bastet, the Princess) and `is_special` classes are removed too. New in 1.5.6. | true/false | `false` |
+| `monsters_join`, `join_preg` | Monsters join the scene of a cell on the tentacle scripts ([9.11](#911-self-running-cells-the-tentacle-scripts)). New in 1.5.6. | true/false, text | `false`, `"tentacle"` |
 
 **required_class** limits who can be placed in the cell: a class ID (`"required_class": 0`), a class ref `"<folder>.<class name>"` (`"required_class": "my_mod.Witch"`), or a list of both (`["my_mod.Witch", 0]`).
 
@@ -2138,6 +2141,8 @@ On big cells, `required_class` replaces the vanilla class locks of DAIRY (Hathor
 > **When** a cell is a tentacle cell (`t_breed`, `t_utility`), `required_class` is **not checked**: every class can be placed there, except `only_listed_cells` classes the cell does not list.
 
 **TRANSFER and modded classes.** After birth or milking, or in a TRANSFER cell, vanilla sends Lilith, Morrigan and Hathor to their own cells (L.SHRINE 39, CHAINS 38, DAIRY 36). A modded class (ID ≥ 14) treats every cell whose `required_class` lists it as its own: GNX tries a free one in range first, otherwise a regular cell (still subject to `required_class` and `only_listed_cells`).
+
+**remove_spent** gives population control: in a cell with `"remove_spent": true`, a captive who can no longer get pregnant leaves the game at the end of a scene, instead of staying or being swapped by the frog shrine. She does not go back to the prison and is gone for good. Bosses and special classes stay unless the cell also has `"remove_bosses": true`. It works in any cell with an ending scene, vanilla cells too through a patch ([§12](#12-patching-vanilla-cells-and-classes)): `[ { "h_type": 1, "physical": { "remove_spent": true } } ]`. Each removal writes `[GNX] remove_spent: cell h=<id> removed a spent captive (class <id>)` to the log.
 
 A cell with `"transfer": false`, which every underground cell has by default, is left alone both ways: TRANSFER hobgoblins carry no captive out of it and none into it, also not as her own cell (new in 1.5). The player can still move captives by hand.
 
@@ -2194,6 +2199,28 @@ Use the list as it is, in this order: the scripts jump to each other by place (t
 - **Timing:** these scripts keep the vanilla frame counts and speeds; `physical.frames` does not change them ([§22](#22-scene-timing-frame-counts-start-ej-and-loop-strips)). Intermissions work ([§23](#23-intermissions)).
 - **The newborn picture** is drawn in the vanilla tentacle cells only. In a mod cell the birth plays and the monster is added, with no newborn drawn.
 - **A captive who can no longer get pregnant** (her pregnancy count used up) goes back to idle after each ejaculation, as in the vanilla cells, and the frog shrine may swap her ([24.7](#247-effects-transfer-and-the-frog-shrine)).
+
+**Monsters joining the tentacles** (new in 1.5.6): with `"monsters_join": true`, monsters come into the cell while the tentacles are busy and play their own scene next to them, the way [independent places](#115-independent-places) do. The tentacle scene never stops for them.
+
+```json
+"physical": {
+  "scr_idle": "scr_slot_h_tent_idle",
+  "scr_h": ["scr_slot_h_tent_sloop", "scr_slot_h_tent_floop", "scr_slot_h_tent_ej", "scr_slot_h_tent_birth", "scr_slot_h_tent_birth_ej"],
+  "allow_preg": true,
+  "max_mon_num": 1,
+  "mon_placements": [[0]],
+  "monsters_join": true,
+  "join_preg": "tentacle"
+}
+```
+
+- **When they come:** about every 4 to 6 seconds one empty placement of `mon_placements` is filled, only during the slow loop, the fast loop and the ejaculation. While she rests or gives birth nobody is called, and the monsters inside leave at once.
+- **Each monster** plays start, slow loop, fast loop and ejaculation on its own clock, with the cell's `monster_art` ([10.8](#108-monster_art-monster-sprites-in-a-cell)), then walks out. Leaving pays `spawn_info` and adds dirt as a scene does. Its start strips have the idle count (2), its loop and `ej` strips the loop count (5).
+- **The captive** keeps the tentacle scene's pictures, squirts and sounds; a monster's own ejaculation adds its sound and a squirt.
+- **`join_preg`** says who may make her pregnant here: `"tentacle"` (default) only the tentacle ejaculation, as before; `"monsters"` only a monster leaving (its own species); `"both"` either, the first roll that succeeds.
+- Works on the vanilla tentacle cells too, through a patch ([§12](#12-patching-vanilla-cells-and-classes)): `[ { "h_type": 28, "mon_types": [0], "physical": { "monsters_join": true, "max_mon_num": 1, "mon_placements": [[0]] } } ]` lets goblins into BIND 2.
+
+> **When** `monsters_join` is on a cell whose `scr_idle` is not `scr_slot_h_tent_idle`, it is a mod error and the key is ignored. A `join_preg` other than the three words is a mod error and `"tentacle"` is used.
 
 
 ---

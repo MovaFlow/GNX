@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,3555 @@
+@@ -0,0 +1,3741 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -510,6 +510,192 @@
 +{
 +    var _c = ds_map_find_value(global.cell_registry, arg0);
 +    return _c != undefined && variable_struct_exists(_c.physical, "gnx_frames");
++}
++
++
++/// F58: physical "monsters_join" (true: monsters join the cell's tentacle scene, independent places style) and
++/// "join_preg" ("tentacle" default, "monsters", "both": who may make her pregnant there) from arg0 into the
++/// registry physical arg1; arg2 = the cell's name for mod errors. Only with the tentacle idle script.
++function gnx_cell_parse_join(arg0, arg1, arg2)
++{
++    if (variable_struct_exists(arg0, "monsters_join") && arg0.monsters_join == true)
++    {
++        if (variable_struct_exists(arg0, "scr_idle") && arg0.scr_idle != "scr_slot_h_tent_idle")
++            gnx_report_mod_error("Cell '" + string(arg2) + "': monsters_join needs the tentacle scene (scr_idle scr_slot_h_tent_idle, 9.11), not " + string(arg0.scr_idle) + "; ignored");
++        else
++            arg1.gnx_join = true;
++    }
++
++    if (variable_struct_exists(arg0, "join_preg"))
++    {
++        var _jp = string(arg0.join_preg);
++
++        if (_jp == "tentacle" || _jp == "monsters" || _jp == "both")
++            arg1.gnx_join_preg = _jp;
++        else
++            gnx_report_mod_error("Cell '" + string(arg2) + "': join_preg must be tentacle, monsters or both, not " + _jp + "; tentacle used");
++    }
++}
++
++
++/// F58: true when cell type arg0 is a tentacle cell that monsters join
++function gnx_join_on(arg0)
++{
++    var _c = ds_map_find_value(global.cell_registry, arg0);
++    return _c != undefined && variable_struct_exists(_c.physical, "gnx_join") && _c.physical.gnx_join;
++}
++
++
++/// F58: who may make her pregnant in cell type arg0: "" (not a joined cell), "tentacle", "monsters" or "both"
++function gnx_join_preg_of(arg0)
++{
++    if (!gnx_join_on(arg0))
++        return "";
++
++    var _c = ds_map_find_value(global.cell_registry, arg0);
++    return variable_struct_exists(_c.physical, "gnx_join_preg") ? _c.physical.gnx_join_preg : "tentacle";
++}
++
++
++/// F58: the tentacle scene's state of the cell (self), kept around a monster leaving: scr_unit_removal ends a
++/// whole vanilla scene (h_step 0, idle), which here only ends that monster's
++function gnx_join_keep()
++{
++    var _a = {};
++    var _names = variable_struct_get_names(slot_data.anim_struct);
++
++    for (var i = 0; i < array_length(_names); i++)
++        variable_struct_set(_a, _names[i], variable_struct_get(slot_data.anim_struct, _names[i]));
++
++    return { h_step: slot_data.h_step, h_wait: slot_data.h_wait, h_loop: slot_data.h_loop, anim: _a };
++}
++
++
++/// F58: puts back what gnx_join_keep kept (the captive's pregnancy and the payout stay as the leave made them)
++function gnx_join_restore(arg0)
++{
++    slot_data.h_step = arg0.h_step;
++    slot_data.h_wait = arg0.h_wait;
++    slot_data.h_loop = arg0.h_loop;
++    var _names = variable_struct_get_names(arg0.anim);
++
++    for (var i = 0; i < array_length(_names); i++)
++        variable_struct_set(slot_data.anim_struct, _names[i], variable_struct_get(arg0.anim, _names[i]));
++}
++
++
++/// F58: top of the cell's step (scr_slot_state, self = the cell), before its scene script. A monster that
++/// arrives sets char_state 1 and ff (the start of a vanilla scene); here it must not restart the tentacle
++/// script it walks into, nor start a scene while she rests. Undone when nothing else changed since the last
++/// step: the same captive and scene step, and ff was off (another captive or a new step: the cell's own change)
++function gnx_join_pre()
++{
++    if (!gnx_join_on(slot_data.h_type) || !variable_struct_exists(slot_data, "gnx_js"))
++        return;
++
++    var _s = slot_data.gnx_js;
++    var _a = slot_data.anim_struct;
++
++    if (_s.u != unit_data || _s.h != slot_data.h_step || _s.ff)
++        return;
++
++    if (_s.cs == 0 && _a.char_state == 1)
++    {
++        _a.char_state = 0;
++        _a.ff = false;
++    }
++    else if (_s.cs == 1 && _a.ff)
++    {
++        _a.ff = false;
++    }
++}
++
++
++/// F58: end of the cell's step: the monsters of a tentacle cell they join (independent places, monsters only).
++/// They are called while the tentacles are busy (slow loop, fast loop, ejaculation), and go otherwise.
++function gnx_join_post()
++{
++    if (!gnx_join_on(slot_data.h_type) || !is_struct(unit_data))
++        return;
++
++    var _busy = false;
++
++    if (slot_data.anim_struct.char_state == 1 && is_struct(scr_slot) && variable_struct_exists(scr_slot, "h") && slot_data.h_step >= 0 && slot_data.h_step < array_length(scr_slot.h))
++    {
++        var _sc = scr_slot.h[slot_data.h_step];
++
++        if (!(is_numeric(_sc) && _sc < 0))
++        {
++            var _n = script_get_name(_sc);
++            _busy = _n == "scr_slot_h_tent_sloop" || _n == "scr_slot_h_tent_floop" || _n == "scr_slot_h_tent_ej";
++        }
++    }
++
++    if (slot_data.max_mon_num >= 1)
++        scr_slot_h_gnx_places(true, _busy);
++
++    slot_data.gnx_js = { u: unit_data, h: slot_data.h_step, cs: slot_data.anim_struct.char_state, ff: slot_data.anim_struct.ff };
++}
++
++
++/// F57: physical keys "remove_spent" (true: a spent captive leaves the game when a scene ends) and
++/// "remove_bosses" (true: bosses and special classes too) from arg0 into the registry physical arg1
++function gnx_cell_parse_remove(arg0, arg1)
++{
++    if (variable_struct_exists(arg0, "remove_spent"))
++        arg1.gnx_remove_spent = (arg0.remove_spent == true);
++
++    if (variable_struct_exists(arg0, "remove_bosses"))
++        arg1.gnx_remove_bosses = (arg0.remove_bosses == true);
++}
++
++
++/// F57: called on the cell (self) where a scene ends, before the frog shrine. When the cell has
++/// remove_spent and its captive is spent (no pregnancy left, not pregnant), she is marked to leave the game
++/// on the cell's next step (gnx_cell_remove_pending): the scene script that called this still reads
++/// unit_data after it (the payout). Bosses (classes 8-13) and is_special classes stay unless
++/// remove_bosses. True when she is marked (the frog shrine then leaves her alone).
++function gnx_cell_remove_spent()
++{
++    var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
++
++    if (_c == undefined || !variable_struct_exists(_c.physical, "gnx_remove_spent") || !_c.physical.gnx_remove_spent)
++        return false;
++
++    var _u = unit_data;
++
++    if (!is_struct(_u) || floor(_u.preg_c) != 0 || _u.preg != -1)
++        return false;
++
++    var _rc = ds_map_find_value(global.class_registry, _u.class);
++    var _boss = (_u.class >= 8 && _u.class <= 13) || (_rc != undefined && variable_struct_exists(_rc, "is_special") && _rc.is_special);
++
++    if (_boss && !(variable_struct_exists(_c.physical, "gnx_remove_bosses") && _c.physical.gnx_remove_bosses))
++        return false;
++
++    slot_data.gnx_remove_pending = true;
++    return true;
++}
++
++
++/// F57: at the top of the occupied cell's step (scr_slot_state, self = the cell): a captive marked by
++/// gnx_cell_remove_spent leaves the game; the cell is emptied as the frog swap empties it. True when done.
++function gnx_cell_remove_pending()
++{
++    if (!variable_struct_exists(slot_data, "gnx_remove_pending") || !slot_data.gnx_remove_pending)
++        return false;
++
++    slot_data.gnx_remove_pending = false;
++
++    if (!is_struct(unit_data))
++        return false;
++
++    var _cls = unit_data.class;
++    scr_occupy_slot(id, -1, true, 1);
++    var _fh = gnx_log_open();
++    gnx_log_write(_fh, "[GNX] remove_spent: cell h=" + string(slot_data.h_type) + " removed a spent captive (class " + string(_cls) + ")\n");
++    gnx_log_close(_fh);
++    return true;
 +}
 +
 +

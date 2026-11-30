@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- **Cells that let spent captives go:** a cell with `"remove_spent": true` in `physical` lets a captive who can no longer get pregnant leave the game when a scene ends there, instead of staying or going to the frog shrine. Bosses and special classes stay unless the cell also has `"remove_bosses": true`. Works on vanilla cells through a patch. See GNX_MODDING.md section 9.9.
+- **Monsters joining tentacle cells:** a cell on the tentacle scripts with `"monsters_join": true` calls monsters while the tentacles are busy; each plays its own scene next to them, as in independent places, and leaves. `join_preg` says who may make her pregnant there: the tentacles (default), the monsters, or both. Works on the vanilla tentacle cells through a patch. See GNX_MODDING.md section 9.11.
+
 ## v1.5.5
 
 **Game version:** 1.40
