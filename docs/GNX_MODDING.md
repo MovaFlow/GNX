@@ -2064,7 +2064,7 @@ Most vanilla breeding cells use the 7-entry list from the example: start (the mo
 | `scr_slot_h_base_ej_2` | shorter ejaculation | TITFUCK |
 | `scr_slot_h_gnx_places` | the whole scene of a cell with independent places, as its only `scr_h` entry ([11.5](#115-independent-places), new in 1.5) | none |
 
-Other vanilla scripts (tentacle, G.BANG, CHAINS, DAIRY, GIANT, birth and milk cells) are written for their own cells; check how the vanilla cell uses one before reusing it.
+Other vanilla scripts (G.BANG, CHAINS, DAIRY, GIANT, birth and milk cells) are written for their own cells; check how the vanilla cell uses one before reusing it. The tentacle scripts make a cell that runs on its own: [9.11](#911-self-running-cells-the-tentacle-scripts).
 
 **Breed and give birth in one cell** (new in 1.5.4): put `"scr_slot_h_giant_birth", "scr_slot_h_giant_birth_ej"` after the base list, as the vanilla GIANT cell does, and set `allow_preg` to true. The scene still ends at the ejaculation; when the monster leaves a pregnant captive, the cell goes on to `scr_slot_h_giant_birth` instead of idling, plays the birth (her [phase](#2-glossary) 4 sprites) and returns to idle. Example: `["scr_slot_h_base_start", "scr_slot_h_base_wait", "scr_slot_h_base_sloop", "scr_slot_h_base_floop", "scr_slot_h_base_wait", "scr_slot_h_base_ej", "scr_slot_h_base_wait", "scr_slot_h_giant_birth", "scr_slot_h_giant_birth_ej"]`. Only the GIANT cell has an infant picture; in other cells the birth plays without one. Do not put the birth scripts before the ejaculation: the monster is still in the cell and the scene never ends.
 
@@ -2169,6 +2169,31 @@ Starting values some vanilla cells need. Only the matching vanilla scripts read 
 | `del_item_type` | When built, removes the first inventory item of this type. | number | DAIRY (`2`) |
 
 > **When** `scr_slot_step` or `scr_slot_base` has a typo, nothing warns; the script simply never runs.
+
+### 9.11 Self-running cells: the tentacle scripts
+
+**In short:** a cell on the game's tentacle scripts runs on its own. Drop a captive in and it plays idle, loop, ejaculation and, when she is pregnant, the birth, with no monster walking in. The vanilla T.WALL 1-3 and BIND 1-2 cells use them.
+
+```json
+"scr_idle": "scr_slot_h_tent_idle",
+"scr_h": ["scr_slot_h_tent_sloop", "scr_slot_h_tent_floop", "scr_slot_h_tent_ej", "scr_slot_h_tent_birth", "scr_slot_h_tent_birth_ej"]
+```
+
+Use the list as it is, in this order: the scripts jump to each other by place (the idle sends a pregnant captive straight to the birth, the ejaculation goes on to the birth only when she got pregnant). Copy the rest of `physical` (layers, `scr_draw`, squirt places) from a vanilla tentacle cell ([Appendix A](#appendix-a-vanilla-ids-and-cell-list)).
+
+| Script | What it does | Captive [phase](#2-glossary) and frames |
+|--------|--------------|------------------------------------------|
+| `scr_slot_h_tent_idle` (`scr_idle`) | Waits while the captive rests, then starts the scene. Calls no monster. A pregnant captive goes straight to the birth. | 1, 2 frames |
+| `scr_slot_h_tent_sloop` | Slow loop, about 6 to 7 seconds. | 2, 5 frames |
+| `scr_slot_h_tent_floop` | Fast loop, about 6 to 7 seconds, on the first 4 of the 5 frames. | 2 |
+| `scr_slot_h_tent_ej` | Ejaculation: 5 to 7 pulses on frames 2 to 4, then the payout. Rolls the pregnancy: pregnant, she goes on to the birth, else back to idle. | 3 |
+| `scr_slot_h_tent_birth` | Starts the birth and places the newborn. | 4, 2 frames |
+| `scr_slot_h_tent_birth_ej` | Plays the newborn out, adds the monster to the nest, and returns to idle. | 4 |
+
+- **What is born:** the game's tentacle, or the cell's `tentacle_type` when it has one ([28.10](#2810-tentacle-types)).
+- **Timing:** these scripts keep the vanilla frame counts and speeds; `physical.frames` does not change them ([§22](#22-scene-timing-frame-counts-start-ej-and-loop-strips)). Intermissions work ([§23](#23-intermissions)).
+- **The newborn picture** is drawn in the vanilla tentacle cells only. In a mod cell the birth plays and the monster is added, with no newborn drawn.
+- **A captive who can no longer get pregnant** (her pregnancy count used up) goes back to idle after each ejaculation, as in the vanilla cells, and the frog shrine may swap her ([24.7](#247-effects-transfer-and-the-frog-shrine)).
 
 
 ---
