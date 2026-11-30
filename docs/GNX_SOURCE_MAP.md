@@ -12,10 +12,10 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 96 | 3556 |
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 112 | 5851 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 55 | 1827 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 437 | 9777 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 439 | 9842 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 10 | 316 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 60 | 3164 |
-| `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 54 | 1362 |
+| `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 55 | 1407 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 38 | 2343 |
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 40 | 1919 |
 | `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 58 | 1929 |
@@ -253,6 +253,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_fit` | `s_gnx_mods.gml` |
 | `gnx_floor_copy_down` | `s_gnx_nest.gml` |
 | `gnx_floor_edit_on` | `s_gnx_nest.gml` |
+| `gnx_floor_entrance_repair` | `s_gnx_nest.gml` |
 | `gnx_floor_extra` | `s_gnx_cells.gml` |
 | `gnx_floor_off` | `s_gnx_cells.gml` |
 | `gnx_floor_set_between` | `s_gnx_nest.gml` |
@@ -627,6 +628,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_cost_delta` | `s_gnx_harness.gml` |
 | `gnx_scn_cost_mark` | `s_gnx_harness.gml` |
 | `gnx_scn_day` | `s_gnx_harness.gml` |
+| `gnx_scn_delete_left` | `s_gnx_harness.gml` |
 | `gnx_scn_door_window_icons` | `s_gnx_harness.gml` |
 | `gnx_scn_draw_swap` | `s_gnx_harness.gml` |
 | `gnx_scn_dup_captives` | `s_gnx_harness.gml` |
@@ -634,6 +636,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_enc_count` | `s_gnx_harness.gml` |
 | `gnx_scn_encounter_unit` | `s_gnx_harness.gml` |
 | `gnx_scn_end_day` | `s_gnx_harness.gml` |
+| `gnx_scn_entrances` | `s_gnx_harness.gml` |
 | `gnx_scn_file_exists` | `s_gnx_harness.gml` |
 | `gnx_scn_first_passage` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_build_cost` | `s_gnx_harness.gml` |

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Bug Fixes
+
+- Selling a slot built left of a floor's entrance (build side on the left) also removed the entrance, so the floor lost its controls: no FLOOR menu, no up/down, and COPY DOWN no longer worked on it. The sale now takes that slot's own passage, on its left. Saves where an entrance was already lost get it back on load: the floor's first passage becomes the entrance again, in the same style.
+
 ## v1.5.4
 
 **Game version:** 1.40
