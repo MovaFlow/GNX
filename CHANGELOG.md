@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.5.5
+
+**Game version:** 1.40
 
 ### Bug Fixes
 
