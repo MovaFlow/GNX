@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,5856 @@
+@@ -0,0 +1,5939 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4038,6 +4038,7 @@
 +        has_hair: gnx_opt(arg0, "has_hair", true),
 +        fap_mul: gnx_opt(arg0, "fap_mul", 1),
 +        bap_mul: gnx_opt(arg0, "bap_mul", 0),
++        cell_bonus: gnx_opt(arg0, "cell_bonus", -1),  // F50: raw list, resolved into gnx_cell_bonus by gnx_cell_bonus_resolve
 +        preg_c_override: gnx_opt(arg0, "preg_c_override", -999),
 +        hand_color: gnx_resolve_layer_sprite(gnx_opt(arg0, "hand_color", -1), _sprites, _base_dir),
 +        icon_spr: gnx_resolve_layer_sprite(gnx_opt(arg0, "icon", -1), _sprites, _base_dir),
@@ -4710,6 +4711,13 @@
 +        // GNX-TYPES: birth_class given again replaces its by-name entries too (birth_class_by_name is no JSON key)
 +        if (variable_struct_exists(arg0, "birth_class"))
 +            _prov.birth_class_by_name = true;
++
++        // F50: cell_bonus given again replaces the old list and its resolved table
++        if (variable_struct_exists(arg0, "cell_bonus"))
++        {
++            _prov.cell_bonus = true;
++            _prov.gnx_cell_bonus = true;
++        }
 +
 +        var _condk = ["clothing_standard", "clothing_big", "clothing_tent", "clothing_giant", "only_listed_cells", "naked_standard", "naked_big", "naked_tent", "carry_base_spr", "gb1_breast_d2", "mon_spr_overrides", "mon_sprite_swap", "preg_mon_type_override", "birth_classes", "birth_class", "default_leg", "birth_spr", "post_raid", "scr_unit", "tower_boss_condition"];
 +        
@@ -5842,6 +5850,81 @@
 +    _p.required_class = _new;
 +}
 +
++
++
++/// F50: resolves every class's "cell_bonus" list into gnx_cell_bonus = { "<h_type>": [gold, mood] } (fractions of
++/// the cell's payout, summed when several entries name the same cell). Runs after all mods load (cells of any mod).
++function gnx_cell_bonus_resolve()
++{
++    var _k = ds_map_find_first(global.class_registry);
++
++    while (_k != undefined)
++    {
++        var _rc = ds_map_find_value(global.class_registry, _k);
++
++        if (is_struct(_rc) && variable_struct_exists(_rc, "cell_bonus") && is_array(_rc.cell_bonus))
++        {
++            var _mod = variable_struct_exists(_rc, "mod_name") ? _rc.mod_name : "?";
++            var _who = "Mod '" + string(_mod) + "' class " + string(variable_struct_exists(_rc, "name") ? _rc.name : _k) + ": cell_bonus";
++            var _t = {};
++
++            for (var i = 0; i < array_length(_rc.cell_bonus); i++)
++            {
++                var _e = _rc.cell_bonus[i];
++
++                if (!is_struct(_e) || !variable_struct_exists(_e, "cells"))
++                {
++                    gnx_report_mod_error_once(_who + " " + string(i), _who + " entry " + string(i + 1) + " needs \"cells\"; skipped");
++                    continue;
++                }
++
++                var _g = (variable_struct_exists(_e, "gold") && is_numeric(_e.gold)) ? _e.gold : 0;
++                var _m = (variable_struct_exists(_e, "mood") && is_numeric(_e.mood)) ? _e.mood : 0;
++                var _cells = is_array(_e.cells) ? _e.cells : [_e.cells];
++
++                for (var j = 0; j < array_length(_cells); j++)
++                {
++                    var _h = gnx_tool_resolve_cell(_cells[j], _mod);
++
++                    if (_h == -1 || !ds_map_exists(global.cell_registry, _h))
++                    {
++                        gnx_report_mod_error_once(_who + " " + string(_cells[j]), _who + ": cell '" + string(_cells[j]) + "' is not a cell of the game or of any loaded mod; skipped");
++                        continue;
++                    }
++
++                    var _key = string(_h);
++                    var _old = variable_struct_exists(_t, _key) ? variable_struct_get(_t, _key) : [0, 0];
++                    variable_struct_set(_t, _key, [_old[0] + _g, _old[1] + _m]);
++                }
++            }
++
++            _rc.gnx_cell_bonus = _t;
++        }
++
++        _k = ds_map_find_next(global.class_registry, _k);
++    }
++}
++
++
++/// F50: [gold, mood] multipliers for unit arg0 in cell type arg1 (1 = unchanged, never below 0)
++function gnx_cell_bonus_mul(arg0, arg1)
++{
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "class"))
++        return [1, 1];
++
++    var _rc = ds_map_find_value(global.class_registry, arg0.class);
++
++    if (!is_struct(_rc) || !variable_struct_exists(_rc, "gnx_cell_bonus"))
++        return [1, 1];
++
++    var _key = string(arg1);
++
++    if (!variable_struct_exists(_rc.gnx_cell_bonus, _key))
++        return [1, 1];
++
++    var _b = variable_struct_get(_rc.gnx_cell_bonus, _key);
++    return [max(0, 1 + _b[0]), max(0, 1 + _b[1])];
++}
 +
 +enum UnknownEnum
 +{

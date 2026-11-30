@@ -1326,6 +1326,7 @@ The ogre's own walking sprite is the `patrol` key of `mon_spr_overrides` ([§16]
 | `mon_sprite_swap` | Old key: replace vanilla monster sprites by name, in every cell | [16.11](#1611-mon_sprite_swap-replacing-monster-sprites-by-name-old-key) |
 | `carry_base_spr` | Ogre carry body | [6.5](#65-ogre-carry-sprites) |
 | `milk_lvl`, `sell_lvl` | Milk level the class gives; from which level the raid trader buys her | [Classes: milk_lvl and selling](#classes-milk_lvl-and-selling) |
+| `cell_bonus` | More or less gold and mood in some cells | [8.6](#classes-that-pay-more-or-less-in-some-cells-cell_bonus) |
 | `clothing_standard.max_row` | Special classes: where their standard strips end | [16.2](#162-clothing_standardmax_row) |
 | `class_name` | Old name of `name`, read only next to `birth_classes` in old mods; write `name` | [§14](#14-pregnancy-and-birth) |
 
@@ -1843,6 +1844,34 @@ How the payout is computed (`L` = the captive's level, counted up to 5; `true` =
 Tentacle cells pay too, with the same formula, at the end of each tentacle scene.
 
 > **When** a cell with a scene has no `spawn_info`, it pays no gold or mood at the end of its scenes, and the log says `[GNX-WARN] cell <h_type> has no spawn_info: no gold or mood at the end of its scenes` (before 1.5 the game stopped with an error). Underground cells get a default ([24.1](#241-what-gnx-fills-in)). Cells without monsters do not need it.
+
+#### Classes that pay more or less in some cells: cell_bonus
+
+New in GNX 1.5.6. A class key that changes what a captive of this class pays at the end of a scene in the cells it lists, for example a girl whose favourite cell is DRINK:
+
+```json
+{
+  "name": "Hathor",
+  "class_id": 8,
+  "override": true,
+  "cell_bonus": [
+    { "cells": [11], "gold": 0.5, "mood": 0.25 },
+    { "cells": ["HOT TUB", "other_mod.SPA"], "mood": 1 },
+    { "cells": [1, 2], "gold": -0.5 }
+  ]
+}
+```
+
+| Key | Meaning | Type | Default |
+|-----|---------|------|---------|
+| `cells` | The cells: a vanilla h_type number (DRINK is 11), a cell of this mod by name, or `"folder.NAME"` for another mod's cell. One cell or a list. | number, text or list | required |
+| `gold` | Added to the cell's gold, as a fraction of it: `0.5` = +50 %, `1` = twice, `-0.5` = half, `-1` = none. | number | `0` |
+| `mood` | The same for mood. | number | `0` |
+
+- The fraction applies to the payout of [8.6](#86-spawn_info-gold-and-mood) before the mood bar rate; gold is rounded down as usual. Entries naming the same cell add up. A payout never turns negative: `-1` or lower means none.
+- Only the payout changes: a negative value does not keep monsters from bringing her to that cell.
+- Vanilla classes take it through an `override` ([6.2](#62-override-changing-an-existing-class)); an `override` with `cell_bonus` replaces the earlier list, one without keeps it.
+- A cell that no loaded mod or the game has, or an entry without `cells`, is a mod error and is skipped: `[GNX] ERROR: Mod 'my_mod' class Hathor: cell_bonus: cell 'HOT TUB' is not a cell of the game or of any loaded mod; skipped`.
 
 ### 8.7 sprites and the wall key
 

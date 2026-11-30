@@ -8,6 +8,7 @@
 - **Monsters joining tentacle cells:** a cell on the tentacle scripts with `"monsters_join": true` calls monsters while the tentacles are busy; each plays its own scene next to them, as in independent places, and leaves. `join_preg` says who may make her pregnant there: the tentacles (default), the monsters, or both. Works on the vanilla tentacle cells through a patch. See GNX_MODDING.md section 9.11.
 - **Shop upgrades in `map_start`:** a map mod's first visit can start with raid shop upgrades already bought: `prison` (5 to 66 places), `range`, `troop_size`, `cages` and `cart_speed`. The prison grows before the `prisoners` go in, so a map can start with more than 5. See GNX_MODDING.md section 21.
 - **Raise a map's travel tier during play:** the quest side effect `raise_travel` (`"map"`, `"travel": "advanced"` or `"complex"`) opens the TROOPS or CAPTIVES tab of a mod map's travel for good, so a map can start apart and open up later. See QUESTS_SCHEMA.md.
+- **Girls who pay more in some cells:** the class key `cell_bonus` raises or lowers the gold and mood a class pays in the cells it lists (`{"cells": [11], "gold": 0.5}` = +50 % gold in DRINK). Vanilla girls take it through an override. See GNX_MODDING.md section 8.6.
 
 ## v1.5.5
 
