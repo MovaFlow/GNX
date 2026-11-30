@@ -12,7 +12,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 106 | 3742 |
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 112 | 5857 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 55 | 1827 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 448 | 10008 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 449 | 10015 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 10 | 316 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 60 | 3164 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 55 | 1407 |
@@ -22,7 +22,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_sound.gml` | sounds.json, voices, sfx, ambience | 17 | 737 |
 | `s_gnx_tests.gml` | boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters | 67 | 2413 |
 | `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 25 | 1805 |
-| `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 64 | 2419 |
+| `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 65 | 2488 |
 | `s_gnx_util.gml` | logging and small shared helpers | 29 | 618 |
 | `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3470 |
 
@@ -362,6 +362,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_map_decl_mod_maps` | `s_gnx_travel.gml` |
 | `gnx_map_display_name` | `s_gnx_travel.gml` |
 | `gnx_map_is_unlocked` | `s_gnx_travel.gml` |
+| `gnx_map_start_upgrades` | `s_gnx_travel.gml` |
 | `gnx_map_visit_note` | `s_gnx_travel.gml` |
 | `gnx_map_visited` | `s_gnx_travel.gml` |
 | `gnx_mark_boss_captured` | `s_gnx_raid.gml` |
@@ -614,6 +615,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_button_num_nth` | `s_gnx_harness.gml` |
 | `gnx_scn_button_picture` | `s_gnx_harness.gml` |
 | `gnx_scn_button_texts` | `s_gnx_harness.gml` |
+| `gnx_scn_cage_slots` | `s_gnx_harness.gml` |
 | `gnx_scn_cage_to_cell` | `s_gnx_harness.gml` |
 | `gnx_scn_camera_on_occupied` | `s_gnx_harness.gml` |
 | `gnx_scn_can_sell` | `s_gnx_harness.gml` |

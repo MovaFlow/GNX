@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_travel.gml
 +++ gml/gml_GlobalScript_s_gnx_travel.gml
-@@ -0,0 +1,2418 @@
+@@ -0,0 +1,2487 @@
 +// GNX: multi-map travel: maps, selector, carry, troops
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -2232,6 +2232,70 @@
 +}
 +
 +
++/// F32: the shop upgrades of a map_start (arg0): prison, range, troop_size, cages, cart_speed, as if bought in the
++/// raid shop. Each only raises the value the map has, and stops at the shop's own top; a value that is not a number
++/// is left out with a mod error.
++function gnx_map_start_upgrades(arg0)
++{
++    var _keys = ["prison", "range", "troop_size", "cages", "cart_speed"];
++
++    for (var k = 0; k < array_length(_keys); k++)
++    {
++        if (!variable_struct_exists(arg0, _keys[k]))
++            continue;
++
++        var _v = gnx_json_num(variable_struct_get(arg0, _keys[k]), undefined);
++
++        if (_v == undefined)
++        {
++            gnx_report_mod_error("map_start: " + _keys[k] + " must be a number; ignored");
++            continue;
++        }
++
++        switch (_keys[k])
++        {
++            case "prison":
++                // the shop's steps; a value between two takes the next one up (66 at most)
++                var _steps = [5, 11, 22, 44, 66];
++                var _want = 66;
++
++                for (var s = 0; s < array_length(_steps); s++)
++                {
++                    if (_steps[s] >= _v)
++                    {
++                        _want = _steps[s];
++                        break;
++                    }
++                }
++
++                while (ds_list_size(global.unit_list) < _want)
++                    ds_list_add(global.unit_list, -1);
++
++                break;
++
++            case "range":
++                global.val.add_range = max(global.val.add_range, clamp(floor(_v), 0, 4));
++                break;
++
++            case "troop_size":
++                global.val.troop_size = max(global.val.troop_size, clamp(floor(_v), 0, array_length(global.max_troop) - 1));
++                break;
++
++            case "cages":
++                while (array_length(global.val.cage) < clamp(floor(_v), 1, 4))
++                    array_push(global.val.cage, -1);
++
++                break;
++
++            case "cart_speed":
++                // the shop adds 0.1 per purchase, 1.0 to 1.5; round() keeps it on those steps
++                global.val.cart_spd = max(global.val.cart_spd, clamp(round(_v * 10) / 10, 1, 1.5));
++                break;
++        }
++    }
++}
++
++
 +function scr_gnx_apply_map_start(arg0)
 +{
 +    if (!variable_struct_exists(global.gnx_map_start_decl, arg0))
@@ -2341,6 +2405,11 @@
 +        }
 +    }
 +    
++    // F32: shop upgrades already bought on this map, before the prisoners (a bigger prison holds more of them):
++    // "prison" places (5, 11, 22, 44, 66: the shop's steps, rounded up), "range" (CELL RANGE+, 0-4), "troop_size"
++    // (0-7), "cages" (1-4), "cart_speed" (1.0-1.5). Each only raises what the map has.
++    gnx_map_start_upgrades(_ms);
++
 +    // prisoners: [{"class": 3 | "mod.NAME", "level": 2, "num": 1}] into free prison places
 +    var _npris = 0;
 +

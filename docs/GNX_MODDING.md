@@ -5149,7 +5149,12 @@ Not set or `"vanilla"`: the mod belongs to the village map. `"all"`: it loads on
 | `money`, `food`, `mood` | Starting values, set only when given. | number | — |
 | `goblins` | Basic goblins at the start; `0` for none. | number | `5` |
 | `troops` | Other monsters: `[{ "type": "hobgoblin", "kind": 0, "num": 4 }]`. `type` is `goblin`, `hobgoblin`, `tentacle` or `ogre` (or 0–3); `kind` is the [troop type](#2-glossary), 0–3: 0 Warrior, 1 Ranger, 2 Mage, 3 Shaman (default 0). | list | none |
-| `prisoners` | Captives in the prison: `[{ "class": 3, "level": 2, "num": 2 }]`. `class` is a class ID or reference (`"my_mod.Witch"`); `level` 0–4 for normal classes (special classes get 5). A new map's prison has 5 places; extra prisoners are skipped. | list | none |
+| `prisoners` | Captives in the prison: `[{ "class": 3, "level": 2, "num": 2 }]`. `class` is a class ID or reference (`"my_mod.Witch"`); `level` 0–4 for normal classes (special classes get 5). A new map's prison has 5 places (more with `prison`); extra prisoners are skipped. | list | none |
+| `prison` | Prison places, as bought in the raid shop: 5, 11, 22, 44 or 66; a number between two takes the next one up. New in 1.5.6. | number | 5 |
+| `range` | CELL RANGE+ upgrades bought, 0–4. New in 1.5.6. | number | 0 |
+| `troop_size` | Troop size upgrades bought, 0–7 (the raid troop limit 10, 25, 50, 90, 150, 220, 320, no limit). New in 1.5.6. | number | 0 |
+| `cages` | Cage places on the raid cart, 1–4. New in 1.5.6. | number | 1 |
+| `cart_speed` | Raid cart speed, 1.0–1.5 (the shop adds 0.1 per purchase). New in 1.5.6. | number | 1.0 |
 | `cells` | Cells built at the start: `{ "h_type": …, "slot_type": …, "floor": … }` each. `h_type` is a number or a cell reference (`"my_mod.MY CELL"`, or `"MY CELL"` for your own cells). `slot_type` and `floor` default to 0; a floor that does not exist is skipped. | list | none |
 | `unlock_cells` | Cells unlocked in the build menu from the start: `[2, "my_mod.MY CELL"]`, also cells with `"locked": true`. | list | none |
 
