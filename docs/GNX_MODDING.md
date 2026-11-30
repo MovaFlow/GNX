@@ -2243,13 +2243,15 @@ Use the list as it is, in this order: the scripts jump to each other by place (t
 }
 ```
 
-- **When they come:** about every 4 to 6 seconds one empty placement of `mon_placements` is filled, only during the slow loop, the fast loop and the ejaculation. While she rests or gives birth nobody is called, and the monsters inside leave at once.
+- **When they come:** about every 4 to 6 seconds one empty placement of `mon_placements` is filled, while the tentacle scene runs: the slow loop, the fast loop and the ejaculation (in an underground pit also its start and the intermissions between). While she rests, gives birth or is milked nobody is called, and the monsters inside leave at once.
 - **Each monster** plays start, slow loop, fast loop and ejaculation on its own clock, with the cell's `monster_art` ([10.8](#108-monster_art-monster-sprites-in-a-cell)), then walks out. Leaving pays `spawn_info` and adds dirt as a scene does. Its start strips have the idle count (2), its loop and `ej` strips the loop count (5).
 - **The captive** keeps the tentacle scene's pictures, squirts and sounds; a monster's own ejaculation adds its sound and a squirt.
-- **`join_preg`** says who may make her pregnant here: `"tentacle"` (default) only the tentacle ejaculation, as before; `"monsters"` only a monster leaving (its own species); `"both"` either, the first roll that succeeds.
+- **`join_preg`** declares which pregnancies can happen here: `"tentacle"` (default) only the tentacle ejaculation, as before; `"monsters"` only a monster leaving (its own species); `"both"` either, the first roll that succeeds.
+- **Where the child is born:** the cell's own child (its `tentacle_type`, a pit's tentacle) is born in the cell, with the cell's birth art. A monster's child is never born here: she goes back to idle, stays pregnant, and the tentacles go on with her until the TRANSFER hobgoblins carry her to a BIRTH cell in range (they take her out of a tentacle cell or pit only then), or the player drags her there. Entering stays as in the game: a tentacle cell takes no captive who is already pregnant by a monster.
+- **Underground pits** ([§24](#24-underground-cells)) take it too (new in 1.5.6): the tentacles stay in the pit and the monsters come on top, each on its own clock, while the pit's scene and milking go on. Give the pit `mon_types`, `max_mon_num`, `mon_placements` and `monster_art` for the monsters, as any cell.
 - Works on the vanilla tentacle cells too, through a patch ([§12](#12-patching-vanilla-cells-and-classes)): `[ { "h_type": 28, "mon_types": [0], "physical": { "monsters_join": true, "max_mon_num": 1, "mon_placements": [[0]] } } ]` lets goblins into BIND 2.
 
-> **When** `monsters_join` is on a cell whose `scr_idle` is not `scr_slot_h_tent_idle`, it is a mod error and the key is ignored. A `join_preg` other than the three words is a mod error and `"tentacle"` is used.
+> **When** `monsters_join` is on a cell whose `scr_idle` is neither `scr_slot_h_tent_idle` nor the underground scene, it is a mod error and the key is ignored. A `join_preg` other than the three words is a mod error and `"tentacle"` is used.
 
 
 ---
@@ -5538,7 +5540,7 @@ Every key the cell writes itself stays as written.
 
 ### 24.3 The scene
 
-An underground cell has no monsters: the captive and the tentacle play the scene on their own, like a vanilla tentacle wall:
+An underground cell has no monsters: the captive and the tentacle play the scene on their own, like a vanilla tentacle wall (unless monsters join it on top, [9.11](#911-self-running-cells-the-tentacle-scripts)):
 
 ```
 idle → start (start_loops times) → loop, slow then fast → ejaculation → payout and pregnancy roll → birth → rest → idle

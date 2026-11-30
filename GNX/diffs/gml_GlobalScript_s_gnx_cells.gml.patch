@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,4057 @@
+@@ -0,0 +1,4108 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -520,8 +520,9 @@
 +{
 +    if (variable_struct_exists(arg0, "monsters_join") && arg0.monsters_join == true)
 +    {
-+        if (variable_struct_exists(arg0, "scr_idle") && arg0.scr_idle != "scr_slot_h_tent_idle")
-+            gnx_report_mod_error("Cell '" + string(arg2) + "': monsters_join needs the tentacle scene (scr_idle scr_slot_h_tent_idle, 9.11), not " + string(arg0.scr_idle) + "; ignored");
++        // F58: the tentacle scripts, or the underground pit (its tentacles below, the monsters on top)
++        if (variable_struct_exists(arg0, "scr_idle") && arg0.scr_idle != "scr_slot_h_tent_idle" && arg0.scr_idle != "scr_slot_h_gnx_ug_idle")
++            gnx_report_mod_error("Cell '" + string(arg2) + "': monsters_join needs the tentacle scene (scr_idle scr_slot_h_tent_idle, 9.11) or an underground cell (24), not " + string(arg0.scr_idle) + "; ignored");
 +        else
 +            arg1.gnx_join = true;
 +    }
@@ -615,26 +616,76 @@
 +/// They are called while the tentacles are busy (slow loop, fast loop, ejaculation), and go otherwise.
 +function gnx_join_post()
 +{
-+    if (!gnx_join_on(slot_data.h_type) || !is_struct(unit_data))
++    if (!gnx_join_on(slot_data.h_type))
 +        return;
 +
-+    var _busy = false;
-+
-+    if (slot_data.anim_struct.char_state == 1 && is_struct(scr_slot) && variable_struct_exists(scr_slot, "h") && slot_data.h_step >= 0 && slot_data.h_step < array_length(scr_slot.h))
++    // the moving tentacle (gnx_tent_inst, see scr_set_slot_spr_part) goes with the captive
++    if (!is_struct(unit_data))
 +    {
-+        var _sc = scr_slot.h[slot_data.h_step];
-+
-+        if (!(is_numeric(_sc) && _sc < 0))
++        if (variable_instance_exists(id, "gnx_tent_inst") && instance_exists(gnx_tent_inst))
 +        {
-+            var _n = script_get_name(_sc);
-+            _busy = _n == "scr_slot_h_tent_sloop" || _n == "scr_slot_h_tent_floop" || _n == "scr_slot_h_tent_ej";
++            with (gnx_tent_inst)
++                instance_destroy();
++
++            gnx_tent_inst = noone;
 +        }
++
++        return;
 +    }
++
++    var _busy = gnx_join_busy();
 +
 +    if (slot_data.max_mon_num >= 1)
 +        scr_slot_h_gnx_places(true, _busy);
 +
 +    slot_data.gnx_js = { u: unit_data, h: slot_data.h_step, cs: slot_data.anim_struct.char_state, ff: slot_data.anim_struct.ff };
++}
++
++
++/// F58: true when the captive of the cell (self) gives birth here: not pregnant, not a cell monsters join, or her
++/// child is the cell's own (a tentacle cell's tentacle_type, a pit's child type). A monster's child is born in a
++/// birth cell: the TRANSFER hobgoblins take her there (gnx_join_carry_out), or the player does.
++function gnx_join_birth_here()
++{
++    if (!is_struct(unit_data) || unit_data.preg == -1 || !gnx_join_on(slot_data.h_type))
++        return true;
++
++    var _own = gnx_cell_is_ug(slot_data.h_type) ? gnx_ug_child_type() : gnx_cell_tent_type(slot_data.h_type);
++    return unit_data.preg == _own;
++}
++
++
++/// F58: true when cell arg0 holds a captive the TRANSFER hobgoblins may carry to a birth cell although they leave
++/// such cells alone otherwise: a cell monsters join, its captive pregnant with a monster's child
++function gnx_join_carry_out(arg0)
++{
++    if (arg0 == undefined || arg0 == -1 || !instance_exists(arg0) || !is_struct(arg0.unit_data))
++        return false;
++
++    var _r = false;
++
++    with (arg0)
++        _r = gnx_join_on(slot_data.h_type) && !gnx_join_birth_here();
++
++    return _r;
++}
++
++
++/// F58: true while the tentacles of the cell (self) are busy: their scene runs and is not a birth or milking (tentacle
++/// scripts: slow loop, fast loop, ejaculation; underground pit: start, loop, ejaculation and the intermissions between).
++/// Only then do monsters join; a pit's loop is short, so a monster that walks from afar still finds the scene running.
++function gnx_join_busy()
++{
++    if (slot_data.anim_struct.char_state != 1 || !is_struct(scr_slot) || !variable_struct_exists(scr_slot, "h") || slot_data.h_step < 0 || slot_data.h_step >= array_length(scr_slot.h))
++        return false;
++
++    var _sc = scr_slot.h[slot_data.h_step];
++
++    if (is_numeric(_sc) && _sc < 0)
++        return false;
++
++    var _n = script_get_name(_sc);
++    return _n != "scr_slot_h_tent_birth" && _n != "scr_slot_h_tent_birth_ej" && _n != "scr_slot_h_gnx_ug_birth" && _n != "scr_slot_h_gnx_ug_milk" && _n != "scr_slot_h_gnx_inter_ej_birth";
 +}
 +
 +

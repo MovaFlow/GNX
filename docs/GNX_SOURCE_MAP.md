@@ -9,10 +9,10 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | File | What it holds | Functions | Lines |
 |---|---|---|---|
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 68 | 2441 |
-| `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 113 | 4058 |
+| `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 116 | 4109 |
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 114 | 5944 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 55 | 1827 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 454 | 10134 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 465 | 10477 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 10 | 316 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 60 | 3165 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 55 | 1407 |
@@ -328,6 +328,9 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_item_resolve` | `s_gnx_items.gml` |
 | `gnx_item_take` | `s_gnx_items.gml` |
 | `gnx_items_reset` | `s_gnx_items.gml` |
+| `gnx_join_birth_here` | `s_gnx_cells.gml` |
+| `gnx_join_busy` | `s_gnx_cells.gml` |
+| `gnx_join_carry_out` | `s_gnx_cells.gml` |
 | `gnx_join_keep` | `s_gnx_cells.gml` |
 | `gnx_join_on` | `s_gnx_cells.gml` |
 | `gnx_join_post` | `s_gnx_cells.gml` |
@@ -617,6 +620,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_boss_unlock` | `s_gnx_harness.gml` |
 | `gnx_scn_box_same` | `s_gnx_harness.gml` |
 | `gnx_scn_br_has` | `s_gnx_harness.gml` |
+| `gnx_scn_build_after_occupied` | `s_gnx_harness.gml` |
 | `gnx_scn_build_left` | `s_gnx_harness.gml` |
 | `gnx_scn_build_on_last` | `s_gnx_harness.gml` |
 | `gnx_scn_button_count` | `s_gnx_harness.gml` |
@@ -662,6 +666,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_first_passage` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_build_cost` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_copy_same` | `s_gnx_harness.gml` |
+| `gnx_scn_floor_probe` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_prop` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_prop_total` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_styles` | `s_gnx_harness.gml` |
@@ -684,6 +689,8 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_gold_mark` | `s_gnx_harness.gml` |
 | `gnx_scn_gold_not_spent` | `s_gnx_harness.gml` |
 | `gnx_scn_gold_spent` | `s_gnx_harness.gml` |
+| `gnx_scn_hand_result` | `s_gnx_harness.gml` |
+| `gnx_scn_hand_to_birth` | `s_gnx_harness.gml` |
 | `gnx_scn_have_past_table` | `s_gnx_harness.gml` |
 | `gnx_scn_head_spy` | `s_gnx_harness.gml` |
 | `gnx_scn_item_count` | `s_gnx_harness.gml` |
@@ -691,6 +698,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_item_type` | `s_gnx_harness.gml` |
 | `gnx_scn_join_leave_preg` | `s_gnx_harness.gml` |
 | `gnx_scn_join_leave_try` | `s_gnx_harness.gml` |
+| `gnx_scn_join_probe` | `s_gnx_harness.gml` |
 | `gnx_scn_kept_num` | `s_gnx_harness.gml` |
 | `gnx_scn_last_floor_size` | `s_gnx_harness.gml` |
 | `gnx_scn_last_floor_types` | `s_gnx_harness.gml` |
@@ -733,11 +741,17 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_num_id` | `s_gnx_harness.gml` |
 | `gnx_scn_num_mark` | `s_gnx_harness.gml` |
 | `gnx_scn_nyx_picks` | `s_gnx_harness.gml` |
+| `gnx_scn_occ_birth_places` | `s_gnx_harness.gml` |
+| `gnx_scn_occ_born` | `s_gnx_harness.gml` |
 | `gnx_scn_occ_both` | `s_gnx_harness.gml` |
 | `gnx_scn_occ_first_preg` | `s_gnx_harness.gml` |
+| `gnx_scn_occ_follow` | `s_gnx_harness.gml` |
+| `gnx_scn_occ_illogical` | `s_gnx_harness.gml` |
 | `gnx_scn_occ_max` | `s_gnx_harness.gml` |
 | `gnx_scn_occ_preg` | `s_gnx_harness.gml` |
+| `gnx_scn_occ_preg_ok` | `s_gnx_harness.gml` |
 | `gnx_scn_occ_sample` | `s_gnx_harness.gml` |
+| `gnx_scn_occ_seen` | `s_gnx_harness.gml` |
 | `gnx_scn_occ_stale` | `s_gnx_harness.gml` |
 | `gnx_scn_occupied_at` | `s_gnx_harness.gml` |
 | `gnx_scn_occupied_called` | `s_gnx_harness.gml` |

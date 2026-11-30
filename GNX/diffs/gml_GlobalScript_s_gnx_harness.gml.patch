@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10133 @@
+@@ -0,0 +1,10476 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4196,6 +4196,8 @@
 +function gnx_scn_refind_occupied()
 +{
 +    global.gnx_scn_occupied = ds_list_find_value(global.slot_list[global.gnx_scn_occupied_pos[0]], global.gnx_scn_occupied_pos[1]);
++    // F58: the followed captive is a new struct after a reload (picked again from that cell)
++    global.gnx_scn_occ_u = -1;
 +}
 +
 +
@@ -7796,6 +7798,7 @@
 +    }
 +
 +    var _c = global.gnx_scn_occupied;
++    gnx_scn_occ_follow();
 +
 +    if (!instance_exists(_c) || !is_array(_c.slot_data.mon_placement))
 +        return;
@@ -7814,6 +7817,110 @@
 +
 +    if (_n > 0 && _c.slot_data.anim_struct.char_state == 1)
 +        global.gnx_scn_occ_b = 1;
++
++    // F58: outcomes that must never happen, counted for gnx_scn_occ_illogical: more monsters inside than places;
++    // a monster still inside on two samples in a row while the tentacles are not busy (idle, birth, milk);
++    // a newborn whose species is no pregnancy she had here
++    if (!variable_global_exists("gnx_scn_occ_bad"))
++    {
++        global.gnx_scn_occ_bad = [];
++        global.gnx_scn_occ_idle_in = false;
++        global.gnx_scn_occ_pregs = {};
++    }
++
++    var _busy = false;
++
++    with (_c)
++        _busy = gnx_join_busy();
++
++    if (_n > _c.slot_data.max_mon_num)
++        array_push(global.gnx_scn_occ_bad, "over: " + string(_n) + " inside, " + string(_c.slot_data.max_mon_num) + " place(s)");
++
++    if (_n > 0 && !_busy && global.gnx_scn_occ_idle_in)
++        array_push(global.gnx_scn_occ_bad, "stayed: a monster inside while the tentacles rest (h_step " + string(_c.slot_data.h_step) + ")");
++
++    global.gnx_scn_occ_idle_in = _n > 0 && !_busy;
++
++    // the monsters' list holds monsters only; a vanilla tentacle cell's scene has its moving tentacle (gnx_tent_inst)
++    for (var k = 0; k < array_length(_c.h_unit_list); k++)
++    {
++        var _hu = _c.h_unit_list[k];
++
++        if (!gnx_is_live_inst(_hu) || !variable_instance_exists(_hu, "mon_data") || !is_struct(_hu.mon_data) || !variable_struct_exists(_hu.mon_data, "slot_id"))
++            array_push(global.gnx_scn_occ_bad, "a non-monster in the monsters' list");
++    }
++
++    var _vt = _c.slot_data.h_type;
++
++    if (_busy && (_vt == 27 || _vt == 28 || _vt == 29 || _vt == 31 || _vt == 32) && _c.slot_data.h_step <= 2 && !(variable_instance_exists(_c, "gnx_tent_inst") && instance_exists(_c.gnx_tent_inst)))
++        array_push(global.gnx_scn_occ_bad, "the tentacle scene runs without its moving tentacle");
++
++    // the scene steps and pregnancies seen, in order of first sight (debug text for gnx_scn_occ_seen)
++    if (!variable_global_exists("gnx_scn_occ_steps"))
++        global.gnx_scn_occ_steps = "";
++
++    var _stn = "idle";
++    var _csd = _c.slot_data;
++    var _csh = _c.scr_slot.h;
++
++    if (_csd.anim_struct.char_state == 1 && _csd.h_step >= 0 && _csd.h_step < array_length(_csh))
++        _stn = string_replace(script_get_name(_csh[_csd.h_step]), "scr_slot_h_", "");
++
++    _stn = _stn + "/p" + string(is_struct(_c.unit_data) ? _c.unit_data.preg : -9);
++
++    if (string_pos("ej_birth", _stn) > 0 || string_pos("sloop", _stn) > 0)
++        _stn = _stn + "[i" + string(_csd.anim_struct.index) + " s" + string(_csd.anim_struct.anim_spd) + " fc" + string(_csd.anim_struct.frame_c) + " hl" + string(_csd.h_loop) + " ff" + string(_csd.anim_struct.ff) + " ld" + string(_csd.load) + " cr" + string(_csd.carry) + " hw" + string(_csd.h_wait) + "]";
++
++    if (!variable_global_exists("gnx_scn_occ_last") || global.gnx_scn_occ_last != _stn)
++        global.gnx_scn_occ_steps = global.gnx_scn_occ_steps + _stn + "(" + string(_n) + ") ";
++
++    global.gnx_scn_occ_last = _stn;
++
++    if (is_struct(_c.unit_data) && _c.unit_data.preg != -1)
++        variable_struct_set(global.gnx_scn_occ_pregs, string(_c.unit_data.preg), true);
++
++    // a cell monsters join gives birth only to its own child (tentacle_type, a pit's child type): a monster's is
++    // born in a birth cell
++    var _own = "";
++
++    if (gnx_join_on(_c.slot_data.h_type) && is_struct(_c.unit_data))
++    {
++        with (_c)
++            _own = string(gnx_cell_is_ug(slot_data.h_type) ? gnx_ug_child_type() : gnx_cell_tent_type(slot_data.h_type));
++    }
++
++    // an underground pit keeps each birth's child in gnx_ug_birth_payload (its newborn prop is short-lived)
++    if (variable_struct_exists(_c.slot_data, "gnx_ug_birth_payload") && is_struct(_c.slot_data.gnx_ug_birth_payload))
++    {
++        var _bt = string(_c.slot_data.gnx_ug_birth_payload.mon_type);
++
++        if (_own != "" && _bt != _own)
++            array_push(global.gnx_scn_occ_bad, "a monster's child (type " + _bt + ") born in the joined cell");
++        variable_struct_set(global.gnx_scn_occ_pregs, "born_" + _bt, true);
++
++        if (!variable_struct_exists(global.gnx_scn_occ_pregs, _bt))
++            array_push(global.gnx_scn_occ_bad, "birth of type " + _bt + " without such a pregnancy");
++    }
++
++    if (is_array(_c.slot_data.prop))
++    {
++        for (var j = 0; j < array_length(_c.slot_data.prop); j++)
++        {
++            var _pp = _c.slot_data.prop[j];
++
++            if (_pp.prop_type == 40 && instance_exists(_pp.prop_id) && is_struct(_pp.prop_id.prop_data.mon_data))
++            {
++                var _it = string(_pp.prop_id.prop_data.mon_data.mon_type);
++                variable_struct_set(global.gnx_scn_occ_pregs, "born_" + _it, true);
++
++                if (_own != "" && _it != _own)
++                    array_push(global.gnx_scn_occ_bad, "a monster's child (type " + _it + ") born in the joined cell");
++
++                if (!variable_struct_exists(global.gnx_scn_occ_pregs, _it))
++                    array_push(global.gnx_scn_occ_bad, "newborn of type " + _it + " without such a pregnancy");
++            }
++        }
++    }
 +
 +    // the first pregnancy seen (-1 none yet): who made her pregnant first
 +    if (!variable_global_exists("gnx_scn_occ_p"))
@@ -7994,6 +8101,242 @@
 +function gnx_scn_cage_slots()
 +{
 +    return array_length(global.val.cage);
++}
++
++
++// F58: for {"assert": "fn"}: what the join code sees on the occupied cell (debug text)
++function gnx_scn_join_probe()
++{
++    var _c = global.gnx_scn_occupied;
++
++    if (!instance_exists(_c))
++        return "no cell";
++
++    var _r = "";
++
++    with (_c)
++    {
++        var _sc = (slot_data.anim_struct.char_state == 1 && slot_data.h_step >= 0 && slot_data.h_step < array_length(scr_slot.h)) ? script_get_name(scr_slot.h[slot_data.h_step]) : "-";
++        _r = "join=" + string(gnx_join_on(slot_data.h_type)) + " max=" + string(slot_data.max_mon_num) + " cs=" + string(slot_data.anim_struct.char_state) + " step=" + _sc + " busy=" + string(gnx_join_busy()) + " places=" + string(variable_struct_exists(slot_data, "gnx_pl") ? array_length(slot_data.gnx_pl) : -1) + " mp=" + string(slot_data.mon_placement) + " jw=" + string(variable_struct_exists(slot_data, "gnx_join_wait") ? slot_data.gnx_join_wait : "none");
++    }
++
++    return _r;
++}
++
++
++// F58: follows the captive the last occupy step put in (by her unit struct, through every cell): where she is, and
++// where each of her pregnancies ended (gnx_scn_occ_birth_places; -1 = not in a cell then, e.g. being carried)
++function gnx_scn_occ_follow()
++{
++    if (!variable_global_exists("gnx_scn_occ_u") || !is_struct(global.gnx_scn_occ_u))
++    {
++        global.gnx_scn_occ_u = -1;
++
++        if (!variable_global_exists("gnx_scn_occ_bp"))
++            global.gnx_scn_occ_bp = "";
++
++        global.gnx_scn_occ_lp = -1;
++        global.gnx_scn_occ_lh = -1;
++
++        if (instance_exists(global.gnx_scn_occupied) && is_struct(global.gnx_scn_occupied.unit_data))
++            global.gnx_scn_occ_u = global.gnx_scn_occupied.unit_data;
++        else
++            return;
++    }
++
++    var _u = global.gnx_scn_occ_u;
++    var _h = -1;
++
++    with (obj_slot)
++    {
++        if (unit_data == _u && variable_struct_exists(slot_data, "h_type"))
++            _h = slot_data.h_type;
++    }
++
++    if (_h != -1)
++        global.gnx_scn_occ_lh = _h;
++
++    if (global.gnx_scn_occ_lp != -1 && _u.preg == -1)
++        global.gnx_scn_occ_bp += ((global.gnx_scn_occ_bp == "") ? "" : ",") + string(global.gnx_scn_occ_lh);
++
++    global.gnx_scn_occ_lp = _u.preg;
++}
++
++
++// F58: {"call": "gnx_scn_build_after_occupied", "args": [slot type, h]}: builds a slot at the end of the floor of the cell
++// the last occupy step filled and makes it cell h (next to that cell when it is the floor's last)
++function gnx_scn_build_after_occupied(arg0, arg1)
++{
++    var _c = global.gnx_scn_occupied;
++
++    if (!instance_exists(_c))
++        exit;
++
++    var _f = _c.slot_data.slot_floor;
++    scr_create_slot(arg0, _f, ds_list_size(global.slot_list[_f]), true);
++    var _l = global.slot_list[_f];
++
++    for (var i = ds_list_size(_l) - 1; i >= 0; i--)
++    {
++        var _s = ds_list_find_value(_l, i);
++
++        if (_s.slot_data.slot_type == arg0 && (!variable_struct_exists(_s.slot_data, "h_type") || _s.slot_data.h_type <= 0))
++        {
++            scr_set_slot_h_data(_s, arg1);
++            break;
++        }
++    }
++}
++
++
++// F58: debug text: the floor of the occupied cell, h_type per slot (* = the occupied one, P = a monster seated,
++// L = load, C = carry), and the followed captive's preg and cell
++function gnx_scn_floor_probe()
++{
++    var _c = global.gnx_scn_occupied;
++
++    if (!instance_exists(_c))
++        return "no cell";
++
++    var _l = global.slot_list[_c.slot_data.slot_floor];
++    var _s = "";
++
++    for (var i = 0; i < ds_list_size(_l); i++)
++    {
++        var _o = ds_list_find_value(_l, i);
++        var _sd = _o.slot_data;
++        var _mp = 0;
++
++        if (variable_struct_exists(_sd, "mon_placement") && is_array(_sd.mon_placement))
++        {
++            for (var j = 0; j < array_length(_sd.mon_placement); j++)
++            {
++                if (_sd.mon_placement[j] != -1)
++                    _mp++;
++            }
++        }
++
++        _s += string(variable_struct_exists(_sd, "h_type") ? _sd.h_type : -1) + ((_o == _c) ? "*" : "") + (_mp > 0 ? "P" + string(_mp) : "") + ((variable_struct_exists(_sd, "load") && _sd.load) ? "L" : "") + ((variable_struct_exists(_sd, "carry") && _sd.carry) ? "C" : "") + (is_struct(_o.unit_data) ? "u" : "") + " ";
++    }
++
++    var _u = variable_global_exists("gnx_scn_occ_u") ? global.gnx_scn_occ_u : -1;
++    return _s + "| preg=" + string(is_struct(_u) ? _u.preg : -9) + " lh=" + string(variable_global_exists("gnx_scn_occ_lh") ? global.gnx_scn_occ_lh : -9);
++}
++
++
++// F58: for {"assert": "fn"}: the cells (h_types, comma list) where the followed captive's pregnancies ended
++function gnx_scn_occ_birth_places()
++{
++    return variable_global_exists("gnx_scn_occ_bp") ? global.gnx_scn_occ_bp : "";
++}
++
++
++// F58: {"call": "gnx_scn_hand_to_birth"}: once the followed captive is pregnant with a monster's child in a cell monsters
++// join, the player's drag of her onto the first empty BIRTH 1 cell: the game's own drop check (scr_check_slot_availability),
++// then the move the drop makes. gnx_scn_hand_result: 1 accepted, 0 refused, -1 not tried yet
++function gnx_scn_hand_to_birth()
++{
++    if (variable_global_exists("gnx_scn_hand") && global.gnx_scn_hand != -1)
++        return;
++
++    global.gnx_scn_hand = -1;
++
++    if (!variable_global_exists("gnx_scn_occ_u") || !is_struct(global.gnx_scn_occ_u))
++        return;
++
++    var _u = global.gnx_scn_occ_u;
++    var _src = -1;
++    var _dst = -1;
++
++    with (obj_slot)
++    {
++        if (unit_data == _u)
++            _src = id;
++
++        if (_dst == -1 && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == 5 && slot_data.anim_struct != -1 && unit_data == -1 && slot_head_id == -1 && array_length(slot_data.prop) == 0)
++            _dst = id;
++    }
++
++    if (_src == -1 || _dst == -1 || _u.preg == -1 || !gnx_join_carry_out(_src))
++        return;
++
++    var _head = { unit_data: _u, drag_type: 2, source_id: _src };
++    var _ok = false;
++
++    with (_dst)
++        _ok = scr_check_slot_availability(id, _head, false);
++
++    global.gnx_scn_hand = _ok ? 1 : 0;
++
++    if (_ok)
++    {
++        scr_occupy_slot(_src, -1, false, 1);
++        scr_occupy_slot(_dst, _u, false, 1);
++        gnx_scn_log("hand_to_birth from h=" + string(_src.slot_data.h_type) + " to BIRTH 1");
++    }
++}
++
++
++function gnx_scn_hand_result()
++{
++    return variable_global_exists("gnx_scn_hand") ? global.gnx_scn_hand : -1;
++}
++
++
++// F58: for {"assert": "fn"}: the outcomes gnx_scn_occ_sample counted as impossible, as text ("" = none)
++function gnx_scn_occ_illogical()
++{
++    if (!variable_global_exists("gnx_scn_occ_bad") || array_length(global.gnx_scn_occ_bad) == 0)
++        return "";
++
++    var _s = string(array_length(global.gnx_scn_occ_bad)) + ": " + global.gnx_scn_occ_bad[0];
++    return _s;
++}
++
++
++// F58: for {"assert": "fn"}: 1 when every pregnancy seen in the occupied cell is one of the types in list arg0 (the
++// ones its join_preg allows), 0 otherwise; -1 when she never got pregnant there
++function gnx_scn_occ_preg_ok(arg0)
++{
++    if (!variable_global_exists("gnx_scn_occ_pregs"))
++        return -1;
++
++    var _k = variable_struct_get_names(global.gnx_scn_occ_pregs);
++    var _any = false;
++
++    for (var i = 0; i < array_length(_k); i++)
++    {
++        if (string_pos("born_", _k[i]) == 1)
++            continue;
++
++        _any = true;
++        var _ok = false;
++
++        for (var j = 0; j < array_length(arg0); j++)
++        {
++            if (string(arg0[j]) == _k[i])
++                _ok = true;
++        }
++
++        if (!_ok)
++            return 0;
++    }
++
++    return _any ? 1 : -1;
++}
++
++
++// F58: for {"assert": "fn"}: the scene steps and pregnancies gnx_scn_occ_sample saw (debug text)
++function gnx_scn_occ_seen()
++{
++    return variable_global_exists("gnx_scn_occ_steps") ? global.gnx_scn_occ_steps : "";
++}
++
++
++// F58: for {"assert": "fn"}: 1 when a newborn of type arg0 was seen in the occupied cell
++function gnx_scn_occ_born(arg0)
++{
++    return (variable_global_exists("gnx_scn_occ_pregs") && variable_struct_exists(global.gnx_scn_occ_pregs, "born_" + string(arg0))) ? 1 : 0;
 +}
 +
 +
