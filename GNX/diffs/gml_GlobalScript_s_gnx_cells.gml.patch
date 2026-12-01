@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,4108 @@
+@@ -0,0 +1,4120 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -919,11 +919,12 @@
 +        exit;
 +    }
 +    
-+    var _keys = ["start", "idle", "loop", "ej", "birth"];
-+    var _val = [-1, -1, -1, -1, -1];
++    // F60: birth_ej = the strip after the labour (human_spr phase_birth_ej) in cells on the GIANT birth scripts
++    var _keys = ["start", "idle", "loop", "ej", "birth", "birth_ej"];
++    var _val = [-1, -1, -1, -1, -1, -1];
 +    var _any = false;
 +    
-+    for (var i = 0; i < 5; i++)
++    for (var i = 0; i < 6; i++)
 +    {
 +        if (!variable_struct_exists(_fr, _keys[i]))
 +            continue;
@@ -964,7 +965,7 @@
 +    }
 +    
 +    // only the base scene scripts read the own counts; the others (tentacle, gang, milk...) have vanilla frame numbers inside
-+    var _base = ["scr_slot_h_big_start", "scr_slot_h_base_start", "scr_slot_h_base_wait", "scr_slot_h_base_sloop", "scr_slot_h_base_floop", "scr_slot_h_base_ej", "scr_slot_h_base_ej_2", "scr_slot_h_gnx_places"];
++    var _base = ["scr_slot_h_big_start", "scr_slot_h_base_start", "scr_slot_h_base_wait", "scr_slot_h_base_sloop", "scr_slot_h_base_floop", "scr_slot_h_base_ej", "scr_slot_h_base_ej_2", "scr_slot_h_gnx_places", "scr_slot_h_giant_birth", "scr_slot_h_giant_birth_ej"];
 +    var _other = (_phys.scr_idle != "scr_slot_h_state_idle") ? string(_phys.scr_idle) : "";
 +    
 +    for (var i = 0; i < array_length(_phys.scr_h); i++)
@@ -975,7 +976,7 @@
 +    
 +    if (_other != "")
 +    {
-+        gnx_report_mod_error("Cell '" + string(arg2) + "': physical.frames works with scr_slot_h_state_idle and the base scene scripts (big/base start, base wait, sloop, floop, ej, ej_2), not " + _other + "; the frames are ignored");
++        gnx_report_mod_error("Cell '" + string(arg2) + "': physical.frames works with scr_slot_h_state_idle and the base scene scripts (big/base start, base wait, sloop, floop, ej, ej_2, giant_birth, giant_birth_ej), not " + _other + "; the frames are ignored");
 +        exit;
 +    }
 +    
@@ -983,6 +984,7 @@
 +    _pf[1] = _val[1];
 +    _pf[2] = _val[2];
 +    _pf[4] = _val[4];
++    _pf[5] = _val[5];  // F60: birth_ej (-1 = the birth count)
 +    
 +    // vanilla scene scripts draw ej (3) with the loop art (phase_2), so ej shows the loop's frames
 +    _pf[3] = _val[2];
@@ -1002,12 +1004,13 @@
 +    
 +    // the counts every strip of a phase must have per row: own count, or the vanilla one when the JSON leaves it out
 +    var _van = [2, 2, 5, 5, 2, 2];
-+    var _eff = [0, 0, 0, 0, 0];
-+    
++    var _eff = [0, 0, 0, 0, 0, 0];
++
 +    for (var i = 0; i < 5; i++)
 +        _eff[i] = (_pf[i] >= 1) ? _pf[i] : _van[i];
-+    
-+    gnx_log_write(_l, "[GNX-FRAMES] " + string(arg2) + ": frames per phase (start, idle, loop, ej, birth) = " + string(_eff) + "\n");
++
++    _eff[5] = (_pf[5] >= 1) ? _pf[5] : _eff[4];
++    gnx_log_write(_l, "[GNX-FRAMES] " + string(arg2) + ": frames per phase (start, idle, loop, ej, birth, birth_ej) = " + string(_eff) + "\n");
 +    gnx_log_close(_l);
 +    gnx_frames_check_strips(arg1, arg2, arg5, _eff, false, arg4);
 +}
@@ -1581,6 +1584,10 @@
 +        if (variable_struct_exists(arg0, _key))
 +            variable_struct_set(arg1, _key, gnx_resolve_special_phase(variable_struct_get(arg0, _key), arg2, arg3));
 +    }
++    
++    // F60: the captive's art after the labour in cells on the GIANT birth scripts
++    if (variable_struct_exists(arg0, "phase_birth_ej"))
++        arg1.phase_birth_ej = gnx_resolve_special_phase(arg0.phase_birth_ej, arg2, arg3);
 +}
 +
 +
@@ -2067,6 +2074,11 @@
 +            // a table the cell never draws cannot show wrong frames
 +            if (arg4[_pn])
 +                _bad += gnx_frames_check_refs(_v, arg3[_pn], arg1, "human_spr." + _k, arg2, true);
++        }
++        else if (_k == "phase_birth_ej")
++        {
++            // F60: frames.birth_ej, else the birth count
++            _bad += gnx_frames_check_refs(_v, (array_length(arg3) > 5) ? arg3[5] : arg3[4], arg1, "human_spr." + _k, arg2, true);
 +        }
 +        else
 +        {

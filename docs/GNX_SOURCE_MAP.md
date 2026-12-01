@@ -9,10 +9,10 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | File | What it holds | Functions | Lines |
 |---|---|---|---|
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 68 | 2441 |
-| `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 116 | 4109 |
-| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 114 | 5944 |
+| `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 116 | 4121 |
+| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 115 | 5978 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 55 | 1827 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 466 | 10484 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 468 | 10520 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 10 | 316 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 60 | 3165 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 55 | 1407 |
@@ -24,7 +24,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 25 | 1805 |
 | `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 66 | 2531 |
 | `s_gnx_util.gml` | logging and small shared helpers | 29 | 618 |
-| `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3470 |
+| `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3476 |
 
 ## Every GNX function
 
@@ -180,6 +180,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cell_off_offered` | `s_gnx_nest.gml` |
 | `gnx_cell_off_power` | `s_gnx_nest.gml` |
 | `gnx_cell_off_toggle` | `s_gnx_nest.gml` |
+| `gnx_cell_parse_giant_birth` | `s_gnx_content.gml` |
 | `gnx_cell_parse_join` | `s_gnx_cells.gml` |
 | `gnx_cell_parse_loop_variants` | `s_gnx_cells.gml` |
 | `gnx_cell_parse_milk` | `s_gnx_content.gml` |
@@ -612,6 +613,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_atlas_pages_left` | `s_gnx_harness.gml` |
 | `gnx_scn_atlas_timeout` | `s_gnx_harness.gml` |
 | `gnx_scn_atlas_trim` | `s_gnx_harness.gml` |
+| `gnx_scn_bej_art` | `s_gnx_harness.gml` |
 | `gnx_scn_bgm` | `s_gnx_harness.gml` |
 | `gnx_scn_bgm_pool` | `s_gnx_harness.gml` |
 | `gnx_scn_birth` | `s_gnx_harness.gml` |
@@ -959,6 +961,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_tamper_item` | `s_gnx_harness.gml` |
 | `gnx_scn_tent_type` | `s_gnx_harness.gml` |
 | `gnx_scn_topbar` | `s_gnx_harness.gml` |
+| `gnx_scn_trace_bej` | `s_gnx_harness.gml` |
 | `gnx_scn_trace_tick` | `s_gnx_harness.gml` |
 | `gnx_scn_trade_seen` | `s_gnx_harness.gml` |
 | `gnx_scn_travel_tier` | `s_gnx_harness.gml` |

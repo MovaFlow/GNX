@@ -2097,6 +2097,23 @@ Other vanilla scripts (G.BANG, CHAINS, DAIRY, GIANT, birth and milk cells) are w
 
 **Breed and give birth in one cell** (new in 1.5.4): put `"scr_slot_h_giant_birth", "scr_slot_h_giant_birth_ej"` after the base list, as the vanilla GIANT cell does, and set `allow_preg` to true. The scene still ends at the ejaculation; when the monster leaves a pregnant captive, the cell goes on to `scr_slot_h_giant_birth` instead of idling, plays the birth (her [phase](#2-glossary) 4 sprites) and returns to idle. Example: `["scr_slot_h_base_start", "scr_slot_h_base_wait", "scr_slot_h_base_sloop", "scr_slot_h_base_floop", "scr_slot_h_base_wait", "scr_slot_h_base_ej", "scr_slot_h_base_wait", "scr_slot_h_giant_birth", "scr_slot_h_giant_birth_ej"]`. Only the GIANT cell has an infant picture; in other cells the birth plays without one. Do not put the birth scripts before the ejaculation: the monster is still in the cell and the scene never ends.
 
+Since 1.5.6 the birth in such a cell can be longer and have its own art (the vanilla GIANT cell is unchanged):
+
+- `frames.birth` ([22.1](#221-physicalframes)) gives the labour strips (`phase_4`) their own frame count, and `birth_rounds` (1 to 99, default 3) how many times the labour plays.
+- A `human_spr` table `phase_birth_ej` (fixed, or in a class_map entry) is the captive's art after the labour. It plays once, with `frames.birth_ej` frames (default: the `frames.birth` count), at one frame per second; the newborn comes out when its last frame is done. Without the table the birth ends as in vanilla.
+
+```json
+"physical": {
+  "scr_h": ["scr_slot_h_base_start", "scr_slot_h_base_wait", "scr_slot_h_base_sloop", "scr_slot_h_base_floop", "scr_slot_h_base_wait", "scr_slot_h_base_ej", "scr_slot_h_base_wait", "scr_slot_h_giant_birth", "scr_slot_h_giant_birth_ej"],
+  "frames": { "birth": 4, "birth_ej": 3 },
+  "birth_rounds": 2
+}
+```
+
+With `"phase_4"` and `"phase_birth_ej"` tables in `human_spr`, she plays her 4 labour frames twice, then her 3 birth frames once, and the newborn comes out.
+
+> **When** a cell where monsters come (`scr_idle` other than `scr_slot_h_tent_idle` or `scr_slot_h_gnx_ug_idle`) lists `scr_slot_h_tent_birth`, `scr_slot_h_tent_birth_ej`, `scr_slot_h_gnx_ug_birth` or `scr_slot_h_gnx_ug_milk`, it is a mod error when the game starts: `Cell '<name>': scr_slot_h_tent_birth only works with scr_idle scr_slot_h_tent_idle or scr_slot_h_gnx_ug_idle; for monsters and birth in one cell use scr_slot_h_giant_birth and scr_slot_h_giant_birth_ej`. Those scripts wait for a scene without monsters, so the monster stays stuck or the birth never comes. The cell still loads; use the GIANT birth scripts instead.
+
 Since 1.5 the base scripts above also play the cell's own frame counts and timing ([§22](#22-scene-timing-frame-counts-start-ej-and-loop-strips)), and they and the tentacle scripts play intermissions ([§23](#23-intermissions)). Underground cells have their own scripts, `scr_slot_h_gnx_ug_*`, which GNX fills in ([§24](#24-underground-cells)).
 
 > **When** a script name is wrong (names are case-sensitive), it is a mod error when the game starts: `script '<name>' does not exist in this game or GNX version (misspelled, or from a newer GNX?); the cell skips that step`. The cell then skips that step of its scene and idles. GNX 1.5.2 and older only logged `[GNX] WARNING: script not found: <name>`, and the game stopped with "Trying to execute non-existing script" when the cell reached that step.
@@ -2156,7 +2173,7 @@ Positions are pixels from the cell's bottom-left corner: x to the right, negativ
 | `transfer` | `false` = the hobgoblins of a TRANSFER cell take no captive out of this cell and bring none in (below). New in 1.5. | true/false | `true` (underground cells `false`) |
 | `frames`, `start_loops`, `ej_start`, `ej_hold`, `ej_holds`, `loop_scale` | The cell's own frame counts and scene timing ([§22](#22-scene-timing-frame-counts-start-ej-and-loop-strips)). New in 1.5. | object, number or list | vanilla |
 | `intermissions` | Short extra phases between the main phases ([§23](#23-intermissions)). New in 1.5. | object | none |
-| `underground`, `underground_gap`, `speed`, `milk_items`, `milk_interval`, `birth_rounds`, `birth_rest`, `infant_*` | Underground cells ([§24](#24-underground-cells)). New in 1.5. | number or object | see §24 |
+| `underground`, `underground_gap`, `speed`, `milk_items`, `milk_interval`, `birth_rounds`, `birth_rest`, `infant_*` | Underground cells ([§24](#24-underground-cells)). New in 1.5. `birth_rounds` also works in cells on the GIANT birth scripts ([9.5](#95-scr_idle-and-scr_h-the-scene-scripts)) since 1.5.6. | number or object | see §24 |
 | `remove_spent` | `true` = a spent captive (no pregnancy left, not pregnant) leaves the game when a scene ends in this cell; the cell is left empty (below). New in 1.5.6. | true/false | `false` |
 | `remove_bosses` | With `remove_spent`: `true` = bosses (Lilith, Hathor, Nyx, Selene, Morrigan, Bastet, the Princess) and `is_special` classes are removed too. New in 1.5.6. | true/false | `false` |
 | `monsters_join`, `join_preg` | Monsters join the scene of a cell on the tentacle scripts ([9.11](#911-self-running-cells-the-tentacle-scripts)). New in 1.5.6. | true/false, text | `false`, `"tentacle"` |
@@ -5281,6 +5298,7 @@ This is part of the `physical` block of a big fixed-mode cell such as BIG ALTAR 
 | `frames.start` | 0, the start of big cells (`base_body` `"big"` with `scr_slot_h_big_start`) | 2 |
 | `frames.loop` | 2 and 3, the loops and the ejaculation (drawn with the loop pictures, or the cell's `phase_3` table) | 5 |
 | `frames.birth` | 4, birth | 2 |
+| `frames.birth_ej` | the `phase_birth_ej` strip after the labour, in cells on the GIANT birth scripts ([9.5](#95-scr_idle-and-scr_h-the-scene-scripts)). New in 1.5.6. | as `frames.birth` |
 
 The Phase column gives the [phase](#2-glossary) numbers, the same as the `human_spr` tables `phase_0` to `phase_4`: 0 start, 1 idle, 2 loop, 3 ejaculation, 4 birth.
 
@@ -5294,7 +5312,7 @@ Each count is a whole number from 1 to 64; a phase left out keeps the vanilla co
 
 - `human_spr` mode `fixed` or `class_map` (the class sheets of `base+class` have the vanilla counts);
 - `scr_draw` `scr_draw_slot_gnx` or `scr_draw_slot_parts`;
-- the scene scripts `scr_slot_h_state_idle`, `scr_slot_h_big_start`, `scr_slot_h_base_start`, `scr_slot_h_base_wait`, `scr_slot_h_base_sloop`, `scr_slot_h_base_floop`, `scr_slot_h_base_ej` and `scr_slot_h_base_ej_2`, or the independent places script `scr_slot_h_gnx_places` ([11.5](#115-independent-places)).
+- the scene scripts `scr_slot_h_state_idle`, `scr_slot_h_big_start`, `scr_slot_h_base_start`, `scr_slot_h_base_wait`, `scr_slot_h_base_sloop`, `scr_slot_h_base_floop`, `scr_slot_h_base_ej` and `scr_slot_h_base_ej_2`, the GIANT birth scripts `scr_slot_h_giant_birth` and `scr_slot_h_giant_birth_ej` (since 1.5.6), or the independent places script `scr_slot_h_gnx_places` ([11.5](#115-independent-places)).
 
 Otherwise `frames` is ignored with a mod error that names the reason, for example `[GNX] ERROR: Cell 'BIG ALTAR': physical.frames needs human_spr mode fixed or class_map; ...`. Cells on the tentacle scripts keep the vanilla counts. Underground cells have their own timing keys ([§24](#24-underground-cells)).
 

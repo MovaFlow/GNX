@@ -1250,25 +1250,45 @@
              slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
              slot_data.anim_struct.sp_timer -= global.w_spd;
              
-@@ -2001,7 +2129,7 @@
-         slot_data.anim_struct.frame_c = 2;
+@@ -1998,22 +2126,23 @@
+     {
+         slot_data.anim_struct.ff = false;
+         slot_data.anim_struct.index = 0;
+-        slot_data.anim_struct.frame_c = 2;
++        slot_data.anim_struct.frame_c = gnx_cell_frames(4, 2);  // F60: frames.birth (vanilla 2)
          slot_data.anim_struct.spr_spd = 1;
          slot_data.anim_struct.anim_spd = slot_data.anim_struct.spr_spd / 60;
 -        scr_set_slot_spr_part(UnknownEnum.Value_4);
+-        slot_data.h_wait = 3;
+-        var _data = 
++        slot_data.anim_struct.gnx_bej = false;
 +        scr_set_slot_spr_part(4);
-         slot_data.h_wait = 3;
-         var _data = 
++        slot_data.h_wait = gnx_giant_cfg("gnx_birth_rounds", 3);  // F60: physical.birth_rounds
++        var _data =
          {
-@@ -2009,7 +2137,7 @@
+             mon_type: unit_data.preg,
              class: unit_data.class,
              lvl: unit_data.lvl
          };
 -        scr_create_prop(id, UnknownEnum.Value_40, _data, -1);
 +        scr_create_prop(id, 40, _data, -1);
      }
-     
+-    
++
      slot_data.anim_struct.index += slot_data.anim_struct.anim_spd * global.w_spd;
-@@ -2032,7 +2160,7 @@
+-    scr_animation_end(false, 2);
++    scr_animation_end(false, slot_data.anim_struct.frame_c);
+     
+     if (animation_end)
+     {
+@@ -2027,12 +2156,13 @@
+     }
+     
+     var _birth_end_index = 6;
+-    var _index = slot_data.anim_struct.index;
++    // F60: the newborn prop has 2 labour frames; own birth frames are spread over them
++    var _index = (slot_data.anim_struct.index * 2) / max(1, slot_data.anim_struct.frame_c);
+     var _prop_num = array_length(slot_data.prop);
      
      for (var i = 0; i < _prop_num; i++)
      {
@@ -1277,7 +1297,23 @@
          {
              slot_data.prop[i].prop_id.image_index = _index;
              i = _prop_num;
-@@ -2056,7 +2184,7 @@
+@@ -2052,11 +2182,23 @@
+         if (unit_data.preg_c != -1)
+             unit_data.preg_c = max(0, unit_data.preg_c - 1);
+         
++        // F60: a cell with human_spr phase_birth_ej plays that strip once (frames.birth_ej, else the birth
++        // count) and the newborn comes out when it ends
++        if (gnx_giant_cfg("gnx_bej", false))
++        {
++            slot_data.anim_struct.gnx_bej = true;
++            var _pf5 = gnx_cell_speed_frames();
++            slot_data.anim_struct.frame_c = (_pf5 != undefined && _pf5[5] >= 1) ? _pf5[5] : gnx_cell_frames(4, 2);
++            slot_data.anim_struct.spr_spd = 1;
++            slot_data.anim_struct.anim_spd = slot_data.anim_struct.spr_spd / 60;
++            scr_set_slot_spr_part(4);
++        }
++        
+         _prop_num = array_length(slot_data.prop);
          
          for (var i = 0; i < _prop_num; i++)
          {
@@ -1286,7 +1322,24 @@
              {
                  slot_data.prop[i].prop_id.image_index++;
                  i = _prop_num;
-@@ -2070,7 +2198,7 @@
+@@ -2067,19 +2209,36 @@
+     var _next = false;
+     var _birth_end_index = 6;
+     var _prop_num = array_length(slot_data.prop);
++    var _own = gnx_bej_on();
++    var _own_pos = 0;
++    
++    // F60: own art: the strip sets the pace, the newborn prop follows it (frames 1 to 6)
++    if (_own)
++    {
++        var _fc = max(1, slot_data.anim_struct.frame_c);
++        slot_data.anim_struct.index += slot_data.anim_struct.anim_spd * global.w_spd;
++        _own_pos = slot_data.anim_struct.index / _fc;
++        
++        // the last frame stays on screen until the scene ends this step
++        if (slot_data.anim_struct.index >= _fc)
++            slot_data.anim_struct.index = _fc - 1;
++    }
      
      for (var i = 0; i < _prop_num; i++)
      {
@@ -1295,7 +1348,12 @@
          {
              with (slot_data.prop[i].prop_id)
              {
-@@ -2079,7 +2207,7 @@
+-                image_index += (0.13333333333333333 * global.w_spd);
++                if (_own)
++                    image_index = (_own_pos >= 1) ? _birth_end_index : min(_birth_end_index - 0.01, 1 + ((_birth_end_index - 1) * _own_pos));
++                else
++                    image_index += (0.13333333333333333 * global.w_spd);
+                 
                  if (image_index >= _birth_end_index)
                  {
                      _next = true;
@@ -1304,7 +1362,7 @@
                      
                      with (slot_id)
                      {
-@@ -2087,7 +2215,7 @@
+@@ -2087,7 +2246,7 @@
                          
                          for (i = 0; i < _num; i++)
                          {
@@ -1313,7 +1371,7 @@
                                  array_delete(slot_data.prop, i, 1);
                          }
                      }
-@@ -2105,7 +2233,7 @@
+@@ -2105,9 +2264,10 @@
          slot_data.h_step = 0;
          slot_data.h_wait = 0;
          slot_data.h_loop = 0;
@@ -1321,8 +1379,11 @@
 +        slot_data.anim_struct.char_state = 0;
          slot_data.anim_struct.ff = true;
          slot_data.h_wait = irandom_range(240, 360);
++        slot_data.anim_struct.gnx_bej = false;
          scr_check_frog_unit_swap(slot_data.h_type);
-@@ -2117,7 +2245,7 @@
+     }
+ }
+@@ -2117,7 +2277,7 @@
      if (slot_data.anim_struct.ff)
      {
          slot_data.anim_struct.ff = false;
@@ -1331,7 +1392,7 @@
          slot_data.anim_struct.index = 0;
          slot_data.anim_struct.frame_c = 2;
          slot_data.anim_struct.spr_spd = 1 * (sign(unit_data.tired_c) + 1);
-@@ -2134,7 +2262,7 @@
+@@ -2134,7 +2294,7 @@
          
          switch (slot_data.anim_struct.sp_state)
          {
@@ -1340,7 +1401,7 @@
                  slot_data.anim_struct.sp_index = min(3, slot_data.anim_struct.sp_index + (0.08333333333333333 * global.w_spd));
                  
                  if (slot_data.anim_struct.sp_index >= 3)
-@@ -2143,14 +2271,14 @@
+@@ -2143,14 +2303,14 @@
                      
                      if (slot_data.anim_struct.sp_timer <= 0)
                      {
@@ -1357,7 +1418,7 @@
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
                  if (slot_data.anim_struct.sp_timer <= 0)
-@@ -2161,14 +2289,14 @@
+@@ -2161,14 +2321,14 @@
                      if (slot_data.anim_struct.sp_index >= 6)
                      {
                          slot_data.anim_struct.sp_timer = irandom_range(120, 360);
@@ -1374,7 +1435,7 @@
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -2194,15 +2322,15 @@
+@@ -2194,15 +2354,15 @@
          slot_data.anim_struct.frame_c = 5;
          slot_data.anim_struct.spr_spd = 9;
          slot_data.anim_struct.anim_spd = slot_data.anim_struct.spr_spd / 60;
@@ -1393,7 +1454,7 @@
              }
          }
          
-@@ -2259,7 +2387,7 @@
+@@ -2259,7 +2419,7 @@
          
          switch (slot_data.anim_struct.sp_state)
          {
@@ -1402,7 +1463,7 @@
                  slot_data.anim_struct.sp_index = min(3, slot_data.anim_struct.sp_index + (0.08333333333333333 * global.w_spd));
                  
                  if (slot_data.anim_struct.sp_index >= 3)
-@@ -2268,21 +2396,21 @@
+@@ -2268,21 +2428,21 @@
                      
                      if (slot_data.anim_struct.sp_timer <= 0)
                      {
@@ -1427,7 +1488,7 @@
                      
                      if (slot_data.anim_struct.sp_index >= 6)
                      {
-@@ -2293,7 +2421,7 @@
+@@ -2293,7 +2453,7 @@
                  
                  break;
              
@@ -1436,7 +1497,7 @@
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -2318,15 +2446,15 @@
+@@ -2318,15 +2478,15 @@
          slot_data.anim_struct.spr_spd = 11;
          slot_data.anim_struct.anim_spd = slot_data.anim_struct.spr_spd / 60;
          slot_data.set_timer += 300;
@@ -1455,7 +1516,7 @@
              }
          }
          
-@@ -2377,7 +2505,7 @@
+@@ -2377,7 +2537,7 @@
          
          switch (slot_data.anim_struct.sp_state)
          {
@@ -1464,7 +1525,7 @@
                  slot_data.anim_struct.sp_index = min(3, slot_data.anim_struct.sp_index + (0.08333333333333333 * global.w_spd));
                  
                  if (slot_data.anim_struct.sp_index >= 3)
-@@ -2386,21 +2514,21 @@
+@@ -2386,21 +2546,21 @@
                      
                      if (slot_data.anim_struct.sp_timer <= 0)
                      {
@@ -1489,7 +1550,7 @@
                      
                      if (slot_data.anim_struct.sp_index >= 6)
                      {
-@@ -2411,7 +2539,7 @@
+@@ -2411,7 +2571,7 @@
                  
                  break;
              
@@ -1498,7 +1559,7 @@
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -2447,15 +2575,15 @@
+@@ -2447,15 +2607,15 @@
              scr_create_sq_effect_pos(38.5, -16, 2, 0.5, 60, slot_data.slot_floor, 270, 1);
          
          scr_play_ej_sfx();
@@ -1517,7 +1578,7 @@
              }
          }
      }
-@@ -2503,7 +2631,7 @@
+@@ -2503,7 +2663,7 @@
          
          switch (slot_data.anim_struct.sp_state)
          {
@@ -1526,7 +1587,7 @@
                  slot_data.anim_struct.sp_index = min(3, slot_data.anim_struct.sp_index + (0.08333333333333333 * global.w_spd));
                  
                  if (slot_data.anim_struct.sp_index >= 3)
-@@ -2512,21 +2640,21 @@
+@@ -2512,21 +2672,21 @@
                      
                      if (slot_data.anim_struct.sp_timer <= 0)
                      {
@@ -1551,7 +1612,7 @@
                      
                      if (slot_data.anim_struct.sp_index >= 6)
                      {
-@@ -2537,7 +2665,7 @@
+@@ -2537,7 +2697,7 @@
                  
                  break;
              
@@ -1560,7 +1621,7 @@
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -2563,15 +2691,15 @@
+@@ -2563,15 +2723,15 @@
          slot_data.anim_struct.frame_c = 5;
          slot_data.anim_struct.spr_spd = 9;
          slot_data.anim_struct.anim_spd = slot_data.anim_struct.spr_spd / 60;
@@ -1579,7 +1640,7 @@
              }
          }
          
-@@ -2632,15 +2760,15 @@
+@@ -2632,15 +2792,15 @@
          slot_data.anim_struct.spr_spd = 11;
          slot_data.anim_struct.anim_spd = slot_data.anim_struct.spr_spd / 60;
          slot_data.set_timer += 300;
@@ -1598,7 +1659,7 @@
              }
          }
          
-@@ -2703,15 +2831,15 @@
+@@ -2703,15 +2863,15 @@
              scr_create_sq_effect_pos(38.5, -25, 2, 0.5, 60, slot_data.slot_floor, 270, 1);
          
          scr_play_ej_sfx();
@@ -1617,7 +1678,7 @@
              }
          }
      }
-@@ -2765,7 +2893,7 @@
+@@ -2765,7 +2925,7 @@
          var _food = 0;
          _food = (global.val.add_range + 1) * 3;
          global.val.food += _food;
@@ -1626,7 +1687,7 @@
      }
  }
  
-@@ -2788,16 +2916,26 @@
+@@ -2788,16 +2948,26 @@
      if (slot_data.anim_struct.ff)
      {
          slot_data.anim_struct.ff = false;
@@ -1656,7 +1717,7 @@
          }
      }
      
-@@ -2825,7 +2963,7 @@
+@@ -2825,7 +2995,7 @@
      if (slot_data.anim_struct.ff)
      {
          slot_data.anim_struct.ff = false;
@@ -1665,7 +1726,7 @@
          slot_data.anim_struct.index = 0;
          slot_data.anim_struct.frame_c = 2;
          slot_data.anim_struct.spr_spd = 1 * (sign(unit_data.tired_c) + 1);
-@@ -2842,7 +2980,7 @@
+@@ -2842,7 +3012,7 @@
          
          switch (slot_data.anim_struct.sp_state)
          {
@@ -1674,7 +1735,7 @@
                  slot_data.anim_struct.sp_index = min(3, slot_data.anim_struct.sp_index + (0.08333333333333333 * global.w_spd));
                  
                  if (slot_data.anim_struct.sp_index >= 3)
-@@ -2851,14 +2989,14 @@
+@@ -2851,14 +3021,14 @@
                      
                      if (slot_data.anim_struct.sp_timer <= 0)
                      {
@@ -1691,7 +1752,7 @@
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
                  if (slot_data.anim_struct.sp_timer <= 0)
-@@ -2869,14 +3007,14 @@
+@@ -2869,14 +3039,14 @@
                      if (slot_data.anim_struct.sp_index >= 6)
                      {
                          slot_data.anim_struct.sp_timer = irandom_range(120, 360);
@@ -1708,7 +1769,7 @@
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -2902,15 +3040,15 @@
+@@ -2902,15 +3072,15 @@
          slot_data.anim_struct.frame_c = 5;
          slot_data.anim_struct.spr_spd = 9;
          slot_data.anim_struct.anim_spd = slot_data.anim_struct.spr_spd / 60;
@@ -1727,7 +1788,7 @@
              }
          }
          
-@@ -2966,7 +3104,7 @@
+@@ -2966,7 +3136,7 @@
          
          switch (slot_data.anim_struct.sp_state)
          {
@@ -1736,7 +1797,7 @@
                  slot_data.anim_struct.sp_index = min(3, slot_data.anim_struct.sp_index + (0.08333333333333333 * global.w_spd));
                  
                  if (slot_data.anim_struct.sp_index >= 3)
-@@ -2975,21 +3113,21 @@
+@@ -2975,21 +3145,21 @@
                      
                      if (slot_data.anim_struct.sp_timer <= 0)
                      {
@@ -1761,7 +1822,7 @@
                      
                      if (slot_data.anim_struct.sp_index >= 6)
                      {
-@@ -3000,7 +3138,7 @@
+@@ -3000,7 +3170,7 @@
                  
                  break;
              
@@ -1770,7 +1831,7 @@
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -3025,15 +3163,15 @@
+@@ -3025,15 +3195,15 @@
          slot_data.anim_struct.spr_spd = 11;
          slot_data.anim_struct.anim_spd = slot_data.anim_struct.spr_spd / 60;
          slot_data.set_timer += 300;
@@ -1789,7 +1850,7 @@
              }
          }
          
-@@ -3084,7 +3222,7 @@
+@@ -3084,7 +3254,7 @@
          
          switch (slot_data.anim_struct.sp_state)
          {
@@ -1798,7 +1859,7 @@
                  slot_data.anim_struct.sp_index = min(3, slot_data.anim_struct.sp_index + (0.08333333333333333 * global.w_spd));
                  
                  if (slot_data.anim_struct.sp_index >= 3)
-@@ -3093,21 +3231,21 @@
+@@ -3093,21 +3263,21 @@
                      
                      if (slot_data.anim_struct.sp_timer <= 0)
                      {
@@ -1823,7 +1884,7 @@
                      
                      if (slot_data.anim_struct.sp_index >= 6)
                      {
-@@ -3118,7 +3256,7 @@
+@@ -3118,7 +3288,7 @@
                  
                  break;
              
@@ -1832,7 +1893,7 @@
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -3154,15 +3292,15 @@
+@@ -3154,15 +3324,15 @@
              scr_create_sq_effect_pos(38.5, -16, 2, 0.5, 60, slot_data.slot_floor, 270, 1);
          
          scr_play_ej_sfx();
@@ -1851,7 +1912,7 @@
              }
          }
      }
-@@ -3210,7 +3348,7 @@
+@@ -3210,7 +3380,7 @@
          
          switch (slot_data.anim_struct.sp_state)
          {
@@ -1860,7 +1921,7 @@
                  slot_data.anim_struct.sp_index = min(3, slot_data.anim_struct.sp_index + (0.08333333333333333 * global.w_spd));
                  
                  if (slot_data.anim_struct.sp_index >= 3)
-@@ -3219,21 +3357,21 @@
+@@ -3219,21 +3389,21 @@
                      
                      if (slot_data.anim_struct.sp_timer <= 0)
                      {
@@ -1885,7 +1946,7 @@
                      
                      if (slot_data.anim_struct.sp_index >= 6)
                      {
-@@ -3244,7 +3382,7 @@
+@@ -3244,7 +3414,7 @@
                  
                  break;
              
@@ -1894,7 +1955,7 @@
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -3261,20 +3399,1654 @@
+@@ -3261,20 +3431,1672 @@
      scr_slot_call_mon(true);
  }
  
@@ -1972,9 +2033,27 @@
 +    return irandom_range(_r[0], _r[1]) - 1;
 +}
 +
-+/// GNX-FRAMES: frame count of phase arg0 (0 start, 1 idle, 2 loop, 3 ej, 4 birth) for the current cell.
-+/// arg1 = what a vanilla cell keeps. A cell with own frames gets its count, or the vanilla count of
-+/// that phase when the JSON leaves the phase out.
++/// F60: a value the cell's physical holds for the GIANT birth scripts (arg0 = field name), arg1 when the cell
++/// has none (vanilla GIANT, cells without the key)
++function gnx_giant_cfg(arg0, arg1)
++{
++    var _cell = ds_map_find_value(global.cell_registry, slot_data.h_type);
++    
++    if (_cell == undefined || !variable_struct_exists(_cell.physical, arg0))
++        return arg1;
++    
++    return variable_struct_get(_cell.physical, arg0);
++}
++
++/// F60: true while the captive plays her phase_birth_ej strip (set by scr_slot_h_giant_birth_ej)
++function gnx_bej_on()
++{
++    return variable_struct_exists(slot_data.anim_struct, "gnx_bej") && slot_data.anim_struct.gnx_bej;
++}
++
++/// GNX-FRAMES: frame count of phase arg0 (0 start, 1 idle, 2 loop, 3 ej, 4 birth, 5 birth_ej) for the
++/// current cell. arg1 = what a vanilla cell keeps. A cell with own frames gets its count, or the vanilla
++/// count of that phase when the JSON leaves the phase out.
 +function gnx_cell_frames(arg0, arg1)
 +{
 +    var _pf = gnx_cell_speed_frames();
@@ -2256,21 +2335,7 @@
 +/// 2, 3, 4, 5, 2; other counts move in proportion, or physical.ej_start / ej_hold / ej_return). After
 +/// the last hold the cell pays out and rolls the pregnancy.
 +function scr_slot_h_gnx_ug_ej()
- {
--    Value_0,
--    Value_1,
--    Value_2,
--    Value_3,
--    Value_4,
--    Value_5,
--    Value_8 = 8,
--    Value_9,
--    Value_12 = 12,
--    Value_13,
--    Value_27 = 27,
--    Value_28,
--    Value_39 = 39,
--    Value_40
++{
 +    var _cfg = gnx_ug_cfg();
 +    
 +    if (_cfg == undefined)
@@ -3030,7 +3095,21 @@
 +/// another monster comes in meanwhile, keeps the frame the ej ended on during its ej_end, and goes back to
 +/// her loop (or idle, when the cell is empty) once it has left.
 +function scr_slot_h_gnx_places()
-+{
+ {
+-    Value_0,
+-    Value_1,
+-    Value_2,
+-    Value_3,
+-    Value_4,
+-    Value_5,
+-    Value_8 = 8,
+-    Value_9,
+-    Value_12 = 12,
+-    Value_13,
+-    Value_27 = 27,
+-    Value_28,
+-    Value_39 = 39,
+-    Value_40
 +    // F58: called by gnx_join_post with argument[0] true for a tentacle cell that monsters join: the
 +    // tentacle scene owns the captive, so only the monsters run here; argument[1] false = the tentacles
 +    // rest or give birth: nobody is called and the monsters inside leave, one per step
