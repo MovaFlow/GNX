@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_nest.gml
 +++ gml/gml_GlobalScript_s_gnx_nest.gml
-@@ -0,0 +1,1406 @@
+@@ -0,0 +1,1513 @@
 +// GNX: nest features: floor edit and copy, save slots, prison sort, mod birth list
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1392,6 +1392,113 @@
 +    return false;
 +}
 +
++
++
++/// F27: cell arg0's lasting number (slot_data.gnx_uid), given the first time it is needed; a captive's home
++/// (unit_data.gnx_home) holds it, so the link survives saves and cells built or sold next to it
++function gnx_cell_uid(arg0)
++{
++    if (!variable_struct_exists(arg0.slot_data, "gnx_uid"))
++    {
++        if (!variable_struct_exists(global.val, "gnx_uid_next"))
++            global.val.gnx_uid_next = 1;
++        
++        arg0.slot_data.gnx_uid = global.val.gnx_uid_next++;
++    }
++    
++    return arg0.slot_data.gnx_uid;
++}
++
++
++/// F27: true when cell arg0 is the home of the captive in it
++function gnx_is_home(arg0)
++{
++    var _u = arg0.unit_data;
++    return is_struct(_u) && variable_struct_exists(_u, "gnx_home") && variable_struct_exists(arg0.slot_data, "gnx_uid") && _u.gnx_home == arg0.slot_data.gnx_uid;
++}
++
++
++/// F27: whether cell arg0's window offers the HOME row: a work cell (breeding allowed) with a captive in it
++function gnx_home_row_offered(arg0)
++{
++    return arg0.slot_data.slot_type != 3 && arg0.slot_data.allow_preg && is_struct(arg0.unit_data);
++}
++
++
++/// F27: the window's HOME row pressed (self = its oval button; source_id = the window, its source_id = the cell): the
++/// cell becomes the captive's home, or stops being it. A cell is the home of one captive: any other loses it.
++function gnx_home_toggle()
++{
++    var _cell = source_id.source_id;
++    var _u = _cell.unit_data;
++    
++    if (!is_struct(_u))
++        exit;
++    
++    if (gnx_is_home(_cell))
++    {
++        variable_struct_remove(_u, "gnx_home");
++    }
++    else
++    {
++        var _id = gnx_cell_uid(_cell);
++        
++        with (obj_slot)
++        {
++            if (is_struct(unit_data) && unit_data != _u && variable_struct_exists(unit_data, "gnx_home") && unit_data.gnx_home == _id)
++                variable_struct_remove(unit_data, "gnx_home");
++        }
++        
++        for (var i = 0; i < ds_list_size(global.unit_list); i++)
++        {
++            var _o = ds_list_find_value(global.unit_list, i);
++            
++            if (is_struct(_o) && _o != _u && variable_struct_exists(_o, "gnx_home") && _o.gnx_home == _id)
++                variable_struct_remove(_o, "gnx_home");
++        }
++        
++        _u.gnx_home = _id;
++    }
++    
++    sprite_index = gnx_is_home(_cell) ? spr_button_oval_2 : spr_button_oval;
++    scr_gnx_pop_up_create(gnx_is_home(_cell) ? "Home: TRANSFER brings her back to this cell" : "Home cleared");
++}
++
++
++/// F27: where TRANSFER takes the captive of cell arg0 instead of arg1 (a work cell: breeding allowed, or her
++/// class's own cell): her home cell, when it is on floor arg2, within reach of list place arg3 (arg4 = the carry
++/// count, reach arg4 / 2), free, not arg0 itself and open to her class. -1 = keep arg1.
++function gnx_home_redirect(arg0, arg1, arg2, arg3, arg4)
++{
++    var _u = arg0.unit_data;
++    
++    if (!is_struct(_u) || !variable_struct_exists(_u, "gnx_home"))
++        return -1;
++    
++    // only a trip back to work: a pregnant or milking captive still goes to birth or milking
++    if (!arg1.slot_data.allow_preg && !gnx_cell_is_home(arg1.slot_data.h_type, _u.class))
++        return -1;
++    
++    var _list = global.slot_list[arg2];
++    
++    for (var i = 0; i < ds_list_size(_list); i++)
++    {
++        var _h = ds_list_find_value(_list, i);
++        
++        if (!variable_struct_exists(_h.slot_data, "gnx_uid") || _h.slot_data.gnx_uid != _u.gnx_home)
++            continue;
++        
++        if (_h == arg0 || _h == arg1 || abs(i - arg3) > (arg4 div 2))
++            return -1;
++        
++        if (_h.slot_data.anim_struct == -1 || _h.unit_data != -1 || _h.slot_head_id != -1 || _h.slot_data.carry || !scr_gnx_carry_class_ok(_h, _u.class))
++            return -1;
++        
++        return _h;
++    }
++    
++    return -1;
++}
 +
 +enum UnknownEnum
 +{

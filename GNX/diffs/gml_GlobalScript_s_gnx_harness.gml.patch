@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10602 @@
+@@ -0,0 +1,10670 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4516,7 +4516,7 @@
 +        if (variable_instance_exists(id, "icon_array") && is_array(icon_array) && variable_instance_exists(id, "pos_array"))
 +        {
 +            for (var i = 0; i < array_length(icon_array); i++)
-+                _t += ((i > 0) ? "," : "") + ((pos_array[i] == -1) ? "off" : ((pos_array[i] == -2) ? "frog" : ((pos_array[i] == -3) ? "loop" : string(_order[icon_array[i]]))));
++                _t += ((i > 0) ? "," : "") + ((pos_array[i] == -1) ? "off" : ((pos_array[i] == -2) ? "frog" : ((pos_array[i] == -3) ? "loop" : ((pos_array[i] == -4) ? "home" : string(_order[icon_array[i]])))));
 +        }
 +    }
 +    
@@ -5772,6 +5772,74 @@
 +    }
 +
 +    return 0;
++}
++
++
++// F27: TRANSFER's pick for the captive of the occupied cell (global.gnx_scn_occupied, a BIRTH cell): the floor's
++// last cells are [.., WALL near, WALL far, TRANSFER] (gnx_scn_build_after_occupied). arg0: 1 = make the far WALL her
++// home first, 0 = leave it, -1 = clear her home, 2 = home far and put a captive into it. Returns where TRANSFER
++// would carry her: 1 = the near WALL, 2 = the far one, 0 = nowhere, 9 = elsewhere
++function gnx_scn_home_pick(arg0)
++{
++    var _c = global.gnx_scn_occupied;
++
++    // after a reload the cell is a new instance: the BIRTH cell whose captive has a home
++    if (!instance_exists(_c))
++    {
++        with (obj_slot)
++        {
++            if (is_struct(slot_data) && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == 5 && is_struct(unit_data) && variable_struct_exists(unit_data, "gnx_home"))
++                global.gnx_scn_occupied = id;
++        }
++
++        _c = global.gnx_scn_occupied;
++    }
++
++    if (!instance_exists(_c) || !is_struct(_c.unit_data))
++        return -1;
++
++    var _l = global.slot_list[_c.slot_data.slot_floor];
++    var _near = -1;
++    var _far = -1;
++    var _tr = -1;
++
++    // after the occupied cell: the first two WALL 1 cells and the TRANSFER (a big cell takes two list places)
++    for (var i = ds_list_find_index(_l, _c) + 1; i < ds_list_size(_l); i++)
++    {
++        var _s = ds_list_find_value(_l, i);
++
++        if (!variable_struct_exists(_s.slot_data, "h_type"))
++            continue;
++
++        if (_s.slot_data.h_type == 1 && _near == -1)
++            _near = _s;
++        else if (_s.slot_data.h_type == 1 && _far == -1)
++            _far = _s;
++        else if (_s.slot_data.h_type == 17 && _tr == -1)
++            _tr = _s;
++    }
++
++    if (_near == -1 || _far == -1 || _tr == -1)
++        return -2;
++
++    if (arg0 == -1 && variable_struct_exists(_c.unit_data, "gnx_home"))
++        variable_struct_remove(_c.unit_data, "gnx_home");
++
++    if (arg0 >= 1)
++        _c.unit_data.gnx_home = gnx_cell_uid(_far);
++
++    if (arg0 == 2 && _far.unit_data == -1)
++        scr_occupy_slot(_far, scr_create_unit_base(0, 1), false, -1);
++
++    var _pick = -1;
++
++    with (_tr)
++        _pick = scr_check_carry_slot_range(slot_range);
++
++    if (!is_array(_pick))
++        return 0;
++
++    return (_pick[1] == _near) ? 1 : ((_pick[1] == _far) ? 2 : 9);
 +}
 +
 +

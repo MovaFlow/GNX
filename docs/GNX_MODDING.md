@@ -2068,6 +2068,8 @@ These keys go into the cell's `physical` block, next to its other keys.
 
 The rows appear only for what the cell can show, in this order: hand pose, leg pose, breast, hands, legs. Vanilla's PATROL has no such options, because the game has no clothed art for a carried captive.
 
+**HOME** (new in 1.5.6): a cell with a captive in it, where breeding is allowed, gets a HOME row. On, the cell becomes her home: after a birth, milking or RECOVER, TRANSFER carries her back to it instead of the nearest free cell, when it is free, on her floor and within the TRANSFER's reach (otherwise she goes where she would have gone). A cell is the home of one captive; choosing it for another takes it from the first. The home is saved with her. Dragging her by hand does not change it.
+
 **LOOP** (new in 1.5.6): every cell whose scene has `scr_slot_h_base_sloop` (most breed and pleasure cells, vanilla ones too) gets a LOOP row at the bottom of its window. While it is on, the monster stays after its ejaculation and the scene plays its loop again; each round pays and can make her pregnant, as [`scene_repeat`](#99-optional-keys) does. Off, the monster leaves after the round it is in. The switch is saved with the cell. A breed-and-birth cell ([9.5](#95-scr_idle-and-scr_h-the-scene-scripts)) gives birth only once LOOP is off and the monster has left.
 
 **Draw order.** The first entry is at the back, the last in front. Before the layers, the game draws the plain cell background and then the `wall` sprite, if any ([8.7](#87-sprites-and-the-wall-key)).
