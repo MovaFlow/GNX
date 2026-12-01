@@ -126,7 +126,7 @@ if (assetsDir != null)
             UndertaleSprite refSpr = Data.Sprites.ByName("spr_big_slot_back_rock");
             if (refSpr != null) { ox = refSpr.OriginX; oy = refSpr.OriginY; }
         }
-        else if (baseName == "gnx_power_icon" || baseName == "gnx_frog_icon" || baseName == "gnx_frog_off_icon")
+        else if (baseName == "gnx_power_icon" || baseName == "gnx_frog_icon" || baseName == "gnx_frog_off_icon" || baseName == "gnx_loop_icon")
         {
             // drawn where the cell window's spr_mod_icon rows are
             UndertaleSprite refSpr = Data.Sprites.ByName("spr_mod_icon");

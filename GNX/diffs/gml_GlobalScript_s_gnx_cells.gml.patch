@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,4120 @@
+@@ -0,0 +1,4205 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -698,6 +698,91 @@
 +
 +    if (variable_struct_exists(arg0, "remove_bosses"))
 +        arg1.gnx_remove_bosses = (arg0.remove_bosses == true);
++    
++    // F41: scene_repeat = rounds of the loop and ej one monster plays before it leaves: n or [min, max], 1 to 20
++    if (variable_struct_exists(arg0, "scene_repeat"))
++    {
++        var _r = arg0.scene_repeat;
++        var _lo = is_array(_r) ? ((array_length(_r) > 0) ? _r[0] : 1) : _r;
++        var _hi = (is_array(_r) && array_length(_r) > 1) ? _r[1] : _lo;
++        _lo = clamp(floor(gnx_json_num(_lo, 1)), 1, 20);
++        _hi = clamp(floor(gnx_json_num(_hi, _lo)), _lo, 20);
++        arg1.gnx_scene_repeat = [_lo, _hi];
++    }
++}
++
++
++/// F41: the first step of cell arg0's scene list that plays the loop (scr_slot_h_base_sloop), -1 = none: a scene
++/// without it cannot be repeated
++function gnx_repeat_step(arg0)
++{
++    if (!is_struct(arg0.scr_slot) || !variable_struct_exists(arg0.scr_slot, "h"))
++        return -1;
++    
++    return array_get_index(arg0.scr_slot.h, asset_get_index("scr_slot_h_base_sloop"));
++}
++
++
++/// F41: whether the player's LOOP switch is on in cell arg0
++function gnx_loop_on(arg0)
++{
++    return variable_struct_exists(arg0.slot_data, "gnx_loop") && arg0.slot_data.gnx_loop;
++}
++
++
++/// F41: whether cell arg0's window offers the LOOP row: a monster cell whose scene can go back to its loop
++function gnx_loop_row_offered(arg0)
++{
++    return arg0.slot_data.slot_type != 3 && arg0.slot_data.max_mon_num >= 1 && !gnx_cell_places(arg0.slot_data.h_type) && gnx_repeat_step(arg0) >= 0;
++}
++
++
++/// F41: called at the end of an ej (self = the cell) where the monster would leave. When the cell's scene_repeat
++/// rounds are not all played, or the player's LOOP switch is on, the round pays (gnx_scene_pay), the monster stays
++/// and the scene goes back to its loop: true. Otherwise false, and the scene ends as before.
++function gnx_scene_repeat()
++{
++    var _loop = gnx_loop_on(id);
++    var _cfg = gnx_giant_cfg("gnx_scene_repeat", -1);
++    
++    // ! = not: neither the switch nor the key; || = or
++    if ((!_loop && !is_array(_cfg)) || array_length(h_unit_list) == 0)
++        return false;
++    
++    var _step = gnx_repeat_step(id);
++    
++    if (_step < 0)
++        return false;
++    
++    if (!variable_struct_exists(slot_data, "gnx_rep"))
++        slot_data.gnx_rep = 0;
++    
++    // the number of rounds is picked when the first one ends
++    if (slot_data.gnx_rep == 0)
++        slot_data.gnx_rep_n = is_array(_cfg) ? irandom_range(_cfg[0], _cfg[1]) : 1;
++    
++    slot_data.gnx_rep++;
++    
++    if (!_loop && slot_data.gnx_rep >= slot_data.gnx_rep_n)
++    {
++        slot_data.gnx_rep = 0;
++        return false;
++    }
++    
++    gnx_scene_pay(true, 0, false);
++    slot_data.h_step = _step;
++    slot_data.anim_struct.ff = true;
++    return true;
++}
++
++
++/// F41: the window's LOOP row pressed (self = its oval button; source_id = the window, its source_id = the cell)
++function gnx_loop_toggle()
++{
++    var _cell = source_id.source_id;
++    _cell.slot_data.gnx_loop = !gnx_loop_on(_cell);
++    sprite_index = _cell.slot_data.gnx_loop ? spr_button_oval_2 : spr_button_oval;
++    scr_gnx_pop_up_create(_cell.slot_data.gnx_loop ? "Loop: the monster stays and the scene repeats" : "Loop off: the scene ends after this round");
 +}
 +
 +

@@ -2068,6 +2068,8 @@ These keys go into the cell's `physical` block, next to its other keys.
 
 The rows appear only for what the cell can show, in this order: hand pose, leg pose, breast, hands, legs. Vanilla's PATROL has no such options, because the game has no clothed art for a carried captive.
 
+**LOOP** (new in 1.5.6): every cell whose scene has `scr_slot_h_base_sloop` (most breed and pleasure cells, vanilla ones too) gets a LOOP row at the bottom of its window. While it is on, the monster stays after its ejaculation and the scene plays its loop again; each round pays and can make her pregnant, as [`scene_repeat`](#99-optional-keys) does. Off, the monster leaves after the round it is in. The switch is saved with the cell. A breed-and-birth cell ([9.5](#95-scr_idle-and-scr_h-the-scene-scripts)) gives birth only once LOOP is off and the monster has left.
+
 **Draw order.** The first entry is at the back, the last in front. Before the layers, the game draws the plain cell background and then the `wall` sprite, if any ([8.7](#87-sprites-and-the-wall-key)).
 
 **Auto-added layers.** For `fixed` and `class_map` cells ([§10](#10-cell-sprites-human_spr-and-monster_art)), GNX appends any missing layer of type 10, 6, 7, 8 or 9 at the **end** of the list, in front of everything. base+class cells get nothing added: without your body layers the captive is not drawn. To control the order, list all body layers yourself.
@@ -2174,6 +2176,7 @@ Positions are pixels from the cell's bottom-left corner: x to the right, negativ
 | `frames`, `start_loops`, `ej_start`, `ej_hold`, `ej_holds`, `loop_scale` | The cell's own frame counts and scene timing ([§22](#22-scene-timing-frame-counts-start-ej-and-loop-strips)). New in 1.5. | object, number or list | vanilla |
 | `intermissions` | Short extra phases between the main phases ([§23](#23-intermissions)). New in 1.5. | object | none |
 | `underground`, `underground_gap`, `speed`, `milk_items`, `milk_interval`, `birth_rounds`, `birth_rest`, `infant_*` | Underground cells ([§24](#24-underground-cells)). New in 1.5. `birth_rounds` also works in cells on the GIANT birth scripts ([9.5](#95-scr_idle-and-scr_h-the-scene-scripts)) since 1.5.6. | number or object | see §24 |
+| `scene_repeat` | Rounds one monster plays before it leaves: after each ejaculation the round pays its gold and mood and rolls the pregnancy as a finished scene does, the monster stays and the scene goes back to its first `scr_slot_h_base_sloop` step. A number or `[min, max]` (picked once per scene), 1 to 20. Only scenes with `scr_slot_h_base_sloop` and `scr_slot_h_base_ej` or `_ej_2`; not with independent places. A patch can add it to a vanilla cell ([§12](#12-patching-vanilla-cells-and-classes)). New in 1.5.6. | number or list | `1` |
 | `remove_spent` | `true` = a spent captive (no pregnancy left, not pregnant) leaves the game when a scene ends in this cell; the cell is left empty (below). New in 1.5.6. | true/false | `false` |
 | `remove_bosses` | With `remove_spent`: `true` = bosses (Lilith, Hathor, Nyx, Selene, Morrigan, Bastet, the Princess) and `is_special` classes are removed too. New in 1.5.6. | true/false | `false` |
 | `monsters_join`, `join_preg` | Monsters join the scene of a cell on the tentacle scripts ([9.11](#911-self-running-cells-the-tentacle-scripts)). New in 1.5.6. | true/false, text | `false`, `"tentacle"` |

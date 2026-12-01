@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10519 @@
+@@ -0,0 +1,10602 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -29,7 +29,10 @@
 +
 +    if (_ph != arg0.last)
 +    {
-+        array_push(arg0.events, { phase: _ph, frame_c: _a.frame_c, h_step: arg0.cell.slot_data.h_step });
++        // F41: mon = the scene's first monster (-1 = none), pays = rounds the cell has paid so far
++        var _tm = (is_array(arg0.cell.h_unit_list) && array_length(arg0.cell.h_unit_list) > 0) ? real(arg0.cell.h_unit_list[0]) : -1;
++        var _tp = variable_struct_exists(arg0.cell.slot_data, "gnx_pays") ? arg0.cell.slot_data.gnx_pays : 0;
++        array_push(arg0.events, { phase: _ph, frame_c: _a.frame_c, h_step: arg0.cell.slot_data.h_step, mon: _tm, pays: _tp });
 +        arg0.last = _ph;
 +    }
 +    else if (_a.index < arg0.last_index - 0.5)
@@ -4513,7 +4516,7 @@
 +        if (variable_instance_exists(id, "icon_array") && is_array(icon_array) && variable_instance_exists(id, "pos_array"))
 +        {
 +            for (var i = 0; i < array_length(icon_array); i++)
-+                _t += ((i > 0) ? "," : "") + ((pos_array[i] == -1) ? "off" : string(_order[icon_array[i]]));
++                _t += ((i > 0) ? "," : "") + ((pos_array[i] == -1) ? "off" : ((pos_array[i] == -2) ? "frog" : ((pos_array[i] == -3) ? "loop" : string(_order[icon_array[i]]))));
 +        }
 +    }
 +    
@@ -5769,6 +5772,86 @@
 +    }
 +
 +    return 0;
++}
++
++
++// F41: ej rounds (phase 3 entries) the first traced monster played, x 10, + the rounds the cell paid while it was
++// there (paid by the time the next monster's first phase was seen, else now): 33 = 3 rounds, 3 payouts
++function gnx_scn_trace_first_mon()
++{
++    var _tr = global.gnx_scn.trace;
++    var _m = -1;
++    var _ej = 0;
++    var _pays = -1;
++
++    for (var i = 0; i < array_length(_tr.events); i++)
++    {
++        var _e = _tr.events[i];
++
++        if (!variable_struct_exists(_e, "mon") || _e.mon == -1)
++            continue;
++
++        if (_m == -1)
++            _m = _e.mon;
++
++        if (_e.mon != _m)
++        {
++            _pays = _e.pays;
++            break;
++        }
++
++        if (_e.phase == 3)
++            _ej++;
++    }
++
++    if (_pays == -1)
++    {
++        var _c = _tr.cell;
++        _pays = (_c != -1 && instance_exists(_c) && variable_struct_exists(_c.slot_data, "gnx_pays")) ? _c.slot_data.gnx_pays : 0;
++    }
++
++    return (_ej * 10) + _pays;
++}
++
++
++// F41: the LOOP switch of the first occupied cell of type arg0: arg1 = 1 on, 0 off, -1 = only read it. Returns the
++// switch (1/0), or 2 + it when the cell's window offers the LOOP row
++function gnx_scn_loop(arg0, arg1)
++{
++    var _c = gnx_scn_occupied_cell(gnx_scn_ref(arg0));
++
++    if (_c == -1)
++        return -1;
++
++    if (arg1 != -1)
++        _c.slot_data.gnx_loop = (arg1 == 1);
++
++    return (gnx_loop_on(_c) ? 1 : 0);
++}
++
++
++// F41: 1 when the first occupied cell of type arg0 offers the LOOP row in its window
++function gnx_scn_loop_row(arg0)
++{
++    var _c = gnx_scn_occupied_cell(gnx_scn_ref(arg0));
++    return (_c != -1 && gnx_loop_row_offered(_c)) ? 1 : 0;
++}
++
++
++// F41: 1 when the first occupied cell of type arg0 still holds the first monster the trace saw there
++function gnx_scn_first_mon_in()
++{
++    var _tr = global.gnx_scn.trace;
++    var _m = -1;
++
++    for (var i = 0; i < array_length(_tr.events) && _m == -1; i++)
++    {
++        if (variable_struct_exists(_tr.events[i], "mon"))
++            _m = _tr.events[i].mon;
++    }
++
++    var _c = _tr.cell;
++    return (_m != -1 && _c != -1 && instance_exists(_c) && array_length(_c.h_unit_list) > 0 && real(_c.h_unit_list[0]) == _m) ? 1 : 0;
 +}
 +
 +
