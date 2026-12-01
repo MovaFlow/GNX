@@ -18212,7 +18212,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10476 @@
+@@ -0,0 +1,10483 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -26299,6 +26299,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +function gnx_scn_travel_tier(arg0)
 +{
 +    return gnx_travel_tier(arg0);
++}
++
++
++// F61: {"call": "gnx_scn_lock_class", "args": [class]}: the quest side effect lock_class, as a quest applies it
++function gnx_scn_lock_class(arg0)
++{
++    scr_gnx_apply_side_effects([{ type: "lock_class", class: arg0 }], "harness");
 +}
 +
 +
@@ -35935,7 +35942,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_quests.gml
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,1922 @@
+@@ -0,0 +1,1944 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -37005,6 +37012,28 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +
 +                if (!array_contains(global.unlock.gnx_classes, _cls))
 +                    array_push(global.unlock.gnx_classes, _cls);
++
++                break;
++
++            case "lock_class":  // F61: undoes unlock_class (class_unlocked is false again); a class never unlocked stays as it is
++                var _lcls = _se.class;
++
++                if (!is_real(_lcls) || (_lcls >= 14 && !ds_map_exists(global.class_registry, _lcls)))
++                {
++                    var _ll = gnx_log_open();
++                    gnx_log_write(_ll, "[GNX-WARN] lock_class: unknown class " + string(_lcls) + " (mod " + string(arg1) + ")\n");
++                    gnx_log_close(_ll);
++                    break;
++                }
++
++                if (variable_struct_exists(global.unlock, "gnx_classes") && is_array(global.unlock.gnx_classes))
++                {
++                    for (var _li = array_length(global.unlock.gnx_classes) - 1; _li >= 0; _li--)
++                    {
++                        if (global.unlock.gnx_classes[_li] == _lcls)
++                            array_delete(global.unlock.gnx_classes, _li, 1);
++                    }
++                }
 +
 +                break;
 +        }
@@ -48027,7 +48056,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
      global.base_raid_time = [2760, 3240, 4000, 5100, 4800];
      var _goblin_alpha_c = make_color_rgb(35, 101, 0);
      var _hobgoblin_alpha_c = make_color_rgb(11, 105, 183);
-@@ -167,12 +192,3265 @@
+@@ -167,12 +192,3271 @@
      scr_set_mon_range();
      scr_stage_raid_reward();
      scr_set_trade_list();
@@ -48071,6 +48100,12 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
 +    // GNX: sprite-dispatch coverage counters cost a map write per sprite choice: harness runs only (its
 +    // cell_state step reads them); players' games skip them
 +    global.gnx_coverage_on = gnx_cli_has("-gnx-autotest") || gnx_cli_value("-gnx-scenario") != "";
++
++    // harness: -gnx-today MMDD stands in for today's date (mods' active_dates), set before the mods load, so a
++    // date-bound scenario gives the same result in any month (scenario key "today")
++    // (only the first time: a scenario's later gnx_scn_set_today must survive an APPLY / menu reload)
++    if (!variable_global_exists("gnx_today_override") && gnx_cli_value("-gnx-today") != "")
++        global.gnx_today_override = real(gnx_cli_value("-gnx-today"));
 +    global.use_legacy_dispatch = false;
 +    var _cell = 
 +    {
@@ -51295,7 +51330,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
  }
  
  enum UnknownEnum
-@@ -183,42 +3461,9 @@
+@@ -183,42 +3467,9 @@
      Value_3,
      Value_4,
      Value_5,

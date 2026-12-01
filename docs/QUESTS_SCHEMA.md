@@ -210,7 +210,7 @@ stopped the game on a missing key when the condition was checked).
 | `stage_cleared` | **`stage`** (as above), **`min_level`** | that stage's highest open level >= `min_level`, counted from 0: `"min_level": 2` holds once lvl 3 is open, that is after lvl 2 was won |
 | `last_raid` | `stage`, `level`, `won` (each optional) | the last raid on this map, once the cart is home: went to that stage (any stage name, as above), at that level (0 = lvl 1), and was won (`true`) or lost (`false`); keys left out match anything. Use it with the `post_raid` / `post_raid_win` hooks ("win at the Crypt") |
 | `boss_captured` | **`class`** (string ref or int) | unit with that class exists in cage |
-| `class_unlocked` | **`class`** (string ref or int) | an `unlock_class` side effect has unlocked that class in this save |
+| `class_unlocked` | **`class`** (string ref or int) | an `unlock_class` side effect has unlocked that class in this save (and no `lock_class` has locked it again since) |
 | `raid_won` | (none) | always true (only meaningful at post_raid_win hook) |
 | `on_map` | **`map`** | the player is on that map (`"vanilla"` = the village) |
 | `map_visited` | **`map`** | the player has been on that map (or is on it now) |
@@ -240,6 +240,7 @@ and ignores `value` in `cell_occupied`.
 | `take_item` | `item`, `amount` (default 1) | takes that many out (as many as there are) |
 | `unlock_cell` | `h_type` (string ref or int) | unlocks cell in build menu |
 | `unlock_class` | `class` (string ref or int) | unlocks the class: saved, and shared by every map like the game's own unlocks. On its own it changes nothing in raids; gate a `raid_spawns` entry on it with `"condition": {"type": "class_unlocked", "class": "my_mod.NAME"}` so the class only appears once unlocked |
+| `lock_class` | `class` (string ref or int) | undoes `unlock_class`: `class_unlocked` is false again (saved, shared by every map), so `raid_spawns` entries and triggers gated on it stop. A class never unlocked stays as it is; a later `unlock_class` unlocks it again. New in 1.5.6. It does not touch classes the game unlocks itself, and a captive of that class you already have stays |
 | `unlock_map` | `map` | opens a mod map in the travel menu for good, as its `map_info.unlock` would (saved, shared by every map, announced with `New map: <label>`). A map without a travel entry (its mod is off) is logged and ignored |
 | `raise_travel` | `map`, `travel` | raises that mod map's travel tier (`map_info.travel`) to `"advanced"` or `"complex"` for good: saved, shared by every map, never lowered (a lower tier does nothing). New in 1.5.6. A missing `map` or a `travel` other than the three words is a mod error and the effect is skipped |
 | `create_unit` | `class` (string ref or int), `level` (default 1; `lvl` also works) | puts a new captive into the prison when the side effect runs and shows `<class> added!`; with the prison full she is lost and the player sees `Prison is full!` (GNX 1.5.2). `level`: 0-4 or 6 for a normal class, anything higher becomes 4; a special class gets 5 unless you write 6 or 7 |
