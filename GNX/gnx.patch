@@ -10544,7 +10544,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,5977 @@
+@@ -0,0 +1,5982 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -10757,7 +10757,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +                _am.strip_loads++;
 +        }
 +        
-+        _loaded = sprite_add(_path, _n_imgs, false, false, _xo, _yo);
++        // GNX-ASYNC: one texture per strip instead of one per frame (see gnx_strip_add)
++        if (variable_global_exists("gnx_strip_async") && global.gnx_strip_async)
++            _loaded = gnx_strip_add(_path, _n_imgs, _xo, _yo, variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "", _s.strip);
++        else
++            _loaded = sprite_add(_path, _n_imgs, false, false, _xo, _yo);
 +        
 +        if (_loaded != -1)
 +        {
@@ -11543,10 +11547,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +                    // a mod strip (a game sprite named by string keeps its origin and speed): the like's walk speed, and without
 +                    // xorig / yorig the origin at the bottom centre. This sets the origin on the handle itself, which the strip
 +                    // cache (or the baked atlas entry) shares: another use of the same file gets this origin too
-+                    sprite_set_speed(_spr, sprite_get_speed(_like_walk[_lk]), sprite_get_speed_type(_like_walk[_lk]));
-+                    var _ox = (_ofr || variable_struct_exists(_v, "xorig")) ? sprite_get_xoffset(_spr) : floor(sprite_get_width(_spr) / 2);
-+                    var _oy = (_ofr || variable_struct_exists(_v, "yorig")) ? sprite_get_yoffset(_spr) : sprite_get_height(_spr);
-+                    sprite_set_offset(_spr, _ox, _oy);
++                    // GNX-ASYNC: gnx_set_speed / gnx_spr_* / gnx_set_offset: right while the strip still loads
++                    gnx_set_speed(_spr, sprite_get_speed(_like_walk[_lk]), sprite_get_speed_type(_like_walk[_lk]));
++                    var _ox = (_ofr || variable_struct_exists(_v, "xorig")) ? gnx_spr_xo(_spr) : floor(gnx_spr_w(_spr) / 2);
++                    var _oy = (_ofr || variable_struct_exists(_v, "yorig")) ? gnx_spr_yo(_spr) : gnx_spr_h(_spr);
++                    gnx_set_offset(_spr, _ox, _oy);
 +                }
 +                else if (_s >= 3 && !is_struct(_spr) && _spr != -1 && sprite_exists(_spr))
 +                {
@@ -11557,9 +11562,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +                    // left corner), for every object form (strip, path, folder, frames). Like the branch above, this sets the
 +                    // origin on the shared cached handle
 +                    var _van = (_s == 3) ? spr_mon_icon : ((_s == 4) ? spr_mon_icon_head : ((_s == 5) ? spr_infant_ui_head : ((_s == 6) ? spr_h_tent_mon : spr_h_tent_ej_mon)));
-+                    var _iox = (_ofr || variable_struct_exists(_v, "xorig")) ? sprite_get_xoffset(_spr) : sprite_get_xoffset(_van);
-+                    var _ioy = (_ofr || variable_struct_exists(_v, "yorig")) ? sprite_get_yoffset(_spr) : sprite_get_yoffset(_van);
-+                    sprite_set_offset(_spr, _iox, _ioy);
++                    var _iox = (_ofr || variable_struct_exists(_v, "xorig")) ? gnx_spr_xo(_spr) : sprite_get_xoffset(_van);
++                    var _ioy = (_ofr || variable_struct_exists(_v, "yorig")) ? gnx_spr_yo(_spr) : sprite_get_yoffset(_van);
++                    gnx_set_offset(_spr, _iox, _ioy);
 +                }
 +            }
 +
@@ -11598,9 +11603,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +                    else
 +                    {
 +                        var _src = _spr;
-+                        _spr = sprite_duplicate(_src);
++                        _spr = sprite_duplicate(gnx_atlas_page_now(_src));  // GNX-ASYNC: a loading strip copies as 1 x 1 for good
 +                        array_push(global.gnx_runtime_sprites, _spr);  // freed with the other runtime sprites at quit
-+                        sprite_set_offset(_spr, sprite_get_xoffset(_src) - _shx, sprite_get_yoffset(_src) - _shy);
++                        sprite_set_offset(_spr, gnx_spr_xo(_src) - _shx, gnx_spr_yo(_src) - _shy);
 +
 +                        if (ds_map_exists(global.gnx_sprite_cache, _shkey))
 +                            ds_map_delete(global.gnx_sprite_cache, _shkey);
@@ -11616,7 +11621,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +                continue;
 +            }
 +
-+            if (_sk == "heads" && sprite_get_number(_spr) < 4)
++            if (_sk == "heads" && gnx_spr_n(_spr) < 4)
 +            {
 +                gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' heads: needs 4 frames (one per class), like's heads used\n");
 +                continue;
@@ -11625,7 +11630,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +            // F56: a tentacle sheet has a row of frames per vanilla tentacle cell, as the game's sheet
 +            var _tvan = (_sk == "tent") ? spr_h_tent_mon : ((_sk == "tent_ej") ? spr_h_tent_ej_mon : -1);
 +
-+            if (_tvan != -1 && sprite_get_number(_spr) < sprite_get_number(_tvan))
++            if (_tvan != -1 && gnx_spr_n(_spr) < sprite_get_number(_tvan))
 +            {
 +                gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": needs " + string(sprite_get_number(_tvan)) + " frames (as " + sprite_get_name(_tvan) + "), the tinted tentacle used\n");
 +                continue;
@@ -16525,7 +16530,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw.gml
 --- gml_138/gml_GlobalScript_s_gnx_draw.gml
 +++ gml/gml_GlobalScript_s_gnx_draw.gml
-@@ -0,0 +1,1826 @@
+@@ -0,0 +1,2001 @@
 +// GNX: draw wrappers (atlas-aware SprRefs), sprite helpers
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -16951,7 +16956,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    if (is_sprref(arg0))
 +        return (arg0.kind == "legacy") ? sprite_get_number(arg0.spr) : array_length(arg0.frames);
 +    
-+    return sprite_get_number(arg0);
++    return gnx_spr_n(arg0);  // GNX-ASYNC: right while a strip loads
 +}
 +
 +
@@ -16989,7 +16994,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        return variable_struct_exists(arg0, "fw") ? arg0.fw : arg0.frames[_i].w;
 +    }
 +    
-+    return sprite_get_width(arg0);
++    return gnx_spr_w(arg0);
 +}
 +
 +
@@ -17008,7 +17013,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        return variable_struct_exists(arg0, "fh") ? arg0.fh : arg0.frames[_i].h;
 +    }
 +    
-+    return sprite_get_height(arg0);
++    return gnx_spr_h(arg0);
 +}
 +
 +
@@ -17017,7 +17022,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    if (is_sprref(arg0))
 +        return (arg0.kind == "legacy") ? sprite_get_xoffset(arg0.spr) : arg0.xo;
 +    
-+    return sprite_get_xoffset(arg0);
++    return gnx_spr_xo(arg0);
 +}
 +
 +
@@ -17026,7 +17031,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    if (is_sprref(arg0))
 +        return (arg0.kind == "legacy") ? sprite_get_yoffset(arg0.spr) : arg0.yo;
 +    
-+    return sprite_get_yoffset(arg0);
++    return gnx_spr_yo(arg0);
 +}
 +
 +
@@ -17411,9 +17416,143 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        w: _size[0],
 +        h: _size[1],
 +        temp: -1,
-+        t0: get_timer()
++        t0: get_timer(),
++        kind: "page",
++        frames: 1,
++        xo: 0,
++        yo: 0,
++        rw: _size[0],
++        off: undefined
 +    });
 +    return _spr;
++}
++
++
++// GNX-ASYNC: strip arg0 (arg1 frames, origin arg2, arg3) of mod folder arg4 (file name arg5) loads in the background
++// with sprite_add_ext: the whole strip is one texture (sprite_add makes one per frame, and the game draws nothing
++// past about 32,740). -1 when it is missing or damaged. Until it is ready it reads 1 x 1 with 0 frames, so the
++// game waits for it (gnx_pending_count) before it plays; code that runs while loading uses gnx_spr_w/h/n,
++// gnx_set_offset and gnx_atlas_page_now (a synchronous copy).
++function gnx_strip_add(arg0, arg1, arg2, arg3, arg4, arg5)
++{
++    var _size = gnx_png_size(arg0);
++
++    if (_size == undefined || !gnx_png_intact(arg0))
++        return -1;
++
++    // prefetch off: the strip goes to video memory when it is first drawn, as with sprite_add. Measured with 4 strip
++    // mods: same loading time, about 240 MB of game RAM at boot instead of 1 GB
++    var _spr = sprite_add_ext(arg0, arg1, arg2, arg3, false);
++
++    if (_spr == -1)
++        return -1;
++
++    if (variable_struct_names_count(global.gnx_atlas_pages) == 0)
++        global.gnx_atlas_pages_t0 = get_timer();
++
++    variable_struct_set(global.gnx_ext_sprites, string(_spr), true);
++    variable_struct_set(global.gnx_atlas_pages, string(_spr),
++    {
++        spr: _spr,
++        path: arg0,
++        folder: arg4,
++        file: arg5,
++        w: _size[0],
++        h: _size[1],
++        temp: -1,
++        t0: get_timer(),
++        kind: "strip",
++        frames: arg1,
++        xo: arg2,
++        yo: arg3,
++        rw: _size[0] div max(1, arg1),
++        off: undefined,
++        spd: undefined
++    });
++    return _spr;
++}
++
++
++// GNX-ASYNC: how many page and strip sprites are still loading
++function gnx_pending_count()
++{
++    // a page or strip past its timeout was reported and no longer holds the game (gnx_atlas_pages_step)
++    if (!variable_global_exists("gnx_atlas_pages"))
++        return 0;
++
++    return variable_struct_names_count(global.gnx_atlas_pages) - (variable_global_exists("gnx_pending_late") ? global.gnx_pending_late : 0);
++}
++
++
++// GNX-ASYNC: size and frames of sprite arg0, right even while it loads (from its PNG header and its JSON)
++function gnx_spr_w(arg0)
++{
++    var _k = string(arg0);
++    return (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k)) ? variable_struct_get(global.gnx_atlas_pages, _k).rw : sprite_get_width(arg0);
++}
++
++
++function gnx_spr_h(arg0)
++{
++    var _k = string(arg0);
++    return (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k)) ? variable_struct_get(global.gnx_atlas_pages, _k).h : sprite_get_height(arg0);
++}
++
++
++function gnx_spr_n(arg0)
++{
++    var _k = string(arg0);
++    return (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k)) ? variable_struct_get(global.gnx_atlas_pages, _k).frames : sprite_get_number(arg0);
++}
++
++
++// GNX-ASYNC: sprite_set_offset that survives the end of loading (the runtime resets a loading sprite's origin when it
++// is ready), and the origin it reads back
++function gnx_set_offset(arg0, arg1, arg2)
++{
++    sprite_set_offset(arg0, arg1, arg2);
++    var _k = string(arg0);
++
++    if (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k))
++        variable_struct_get(global.gnx_atlas_pages, _k).off = [arg1, arg2];
++}
++
++
++function gnx_set_speed(arg0, arg1, arg2)
++{
++    sprite_set_speed(arg0, arg1, arg2);
++    var _k = string(arg0);
++
++    if (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k))
++        variable_struct_get(global.gnx_atlas_pages, _k).spd = [arg1, arg2];
++}
++
++
++function gnx_spr_xo(arg0)
++{
++    var _k = string(arg0);
++
++    if (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k))
++    {
++        var _e = variable_struct_get(global.gnx_atlas_pages, _k);
++        return (_e.off != undefined) ? _e.off[0] : _e.xo;
++    }
++
++    return sprite_get_xoffset(arg0);
++}
++
++
++function gnx_spr_yo(arg0)
++{
++    var _k = string(arg0);
++
++    if (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k))
++    {
++        var _e = variable_struct_get(global.gnx_atlas_pages, _k);
++        return (_e.off != undefined) ? _e.off[1] : _e.yo;
++    }
++
++    return sprite_get_yoffset(arg0);
 +}
 +
 +
@@ -17435,7 +17574,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +// Frames of runtime sprite arg0: a page still loading reads 0, and a page is one frame.
 +function gnx_runtime_frames(arg0)
 +{
-+    return variable_struct_exists(global.gnx_atlas_pages, string(arg0)) ? 1 : sprite_get_number(arg0);
++    // GNX-ASYNC: a sprite_add_ext strip is one texture whatever its frames
++    return (variable_struct_exists(global.gnx_atlas_pages, string(arg0)) || variable_struct_exists(global.gnx_ext_sprites, string(arg0))) ? 1 : sprite_get_number(arg0);
 +}
 +
 +
@@ -17451,7 +17591,12 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    var _pg = variable_struct_get(global.gnx_atlas_pages, _k);
 +
 +    if (_pg.temp == -1)
-+        _pg.temp = sprite_add(_pg.path, 1, false, false, 0, 0);
++    {
++        _pg.temp = sprite_add(_pg.path, _pg.frames, false, false, _pg.xo, _pg.yo);
++
++        if (_pg.temp != -1 && _pg.off != undefined)
++            sprite_set_offset(_pg.temp, _pg.off[0], _pg.off[1]);
++    }
 +
 +    return (_pg.temp != -1) ? _pg.temp : arg0;
 +}
@@ -17461,8 +17606,18 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +{
 +    var _pg = variable_struct_get(global.gnx_atlas_pages, arg0);
 +
++    if (_pg.t0 == infinity && variable_global_exists("gnx_pending_late"))
++        global.gnx_pending_late = max(0, global.gnx_pending_late - 1);
++
 +    if (_pg.temp != -1 && sprite_exists(_pg.temp))
 +        sprite_delete(_pg.temp);
++
++    // GNX-ASYNC: an origin set while it loaded is lost when it gets ready
++    if (_pg.off != undefined && sprite_exists(_pg.spr))
++        sprite_set_offset(_pg.spr, _pg.off[0], _pg.off[1]);
++
++    if (variable_struct_exists(_pg, "spd") && _pg.spd != undefined && sprite_exists(_pg.spr))
++        sprite_set_speed(_pg.spr, _pg.spd[0], _pg.spd[1]);
 +
 +    variable_struct_remove(global.gnx_atlas_pages, arg0);
 +}
@@ -17481,21 +17636,44 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    {
 +        var _pg = variable_struct_get(global.gnx_atlas_pages, _keys[_i]);
 +
-+        if (!sprite_exists(_pg.spr) || sprite_get_width(_pg.spr) == _pg.w)
++        if (!sprite_exists(_pg.spr) || (sprite_get_width(_pg.spr) == _pg.rw && sprite_get_number(_pg.spr) == _pg.frames))
 +        {
 +            gnx_atlas_page_done(_keys[_i]);
 +        }
 +        else if ((get_timer() - _pg.t0) > global.gnx_atlas_page_timeout)
 +        {
-+            var _msg = "Mod '" + _pg.folder + "': atlas page " + _pg.file + " has not loaded yet, its sprites stay invisible until it does.";
++            var _msg = "Mod '" + _pg.folder + "': " + ((_pg.kind == "page") ? "atlas page " : "strip ") + _pg.file + " has not loaded yet, its sprites stay invisible until it does.";
 +            gnx_report_mod_error(_msg);
 +            global.gnx_pending_notice = _msg;
 +            _pg.t0 = infinity;
++            global.gnx_pending_late = (variable_global_exists("gnx_pending_late") ? global.gnx_pending_late : 0) + 1;
 +        }
 +    }
 +
-+    if (variable_struct_names_count(global.gnx_atlas_pages) == 0)
++    if (gnx_pending_count() == 0 && (variable_struct_names_count(global.gnx_atlas_pages) == 0 || (variable_global_exists("gnx_boot_finish_due") && global.gnx_boot_finish_due)))
++    {
 +        gnx_time_log("atlas pages ready", global.gnx_atlas_pages_t0);
++
++        if (variable_global_exists("gnx_boot_finish_due") && global.gnx_boot_finish_due)
++            gnx_boot_finish();
++    }
++}
++
++
++// GNX-ASYNC: the harness's -gnx-autotest exit, once mod art has loaded (a boot run then also covers the strips getting ready)
++function gnx_boot_finish()
++{
++    global.gnx_boot_finish_due = false;
++
++    // tools/gnx_test.py launches with -gnx-autotest: exit cleanly once boot tests are logged
++    if (gnx_cli_has("-gnx-autotest"))
++    {
++        var _at = gnx_log_open();
++        gnx_log_write(_at, "[GNX-TEST] HARNESS DONE\n");
++        gnx_log_close(_at);
++        gnx_log_flush();
++        game_end();
++    }
 +}
 +
 +
@@ -17509,6 +17687,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +
 +    for (var _i = 0; _i < array_length(_keys); _i++)
 +        gnx_atlas_page_done(_keys[_i]);
++
++    global.gnx_ext_sprites = {};  // their ids are free again
 +}
 +
 +
@@ -18043,30 +18223,30 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        return false;
 +    }
 +
-+    var _same_size = sprite_get_width(_art) == sprite_get_width(_orig) && sprite_get_height(_art) == sprite_get_height(_orig);
++    var _same_size = gnx_spr_w(_art) == sprite_get_width(_orig) && gnx_spr_h(_art) == sprite_get_height(_orig);
 +
 +    if (!_same_size && !arg4.allow_size)
 +    {
-+        gnx_report_mod_error(_lab + " is " + string(sprite_get_width(_art)) + " x " + string(sprite_get_height(_art)) + ", the game sprite " + string(sprite_get_width(_orig)) + " x " + string(sprite_get_height(_orig)) + "; left out");
++        gnx_report_mod_error(_lab + " is " + string(gnx_spr_w(_art)) + " x " + string(gnx_spr_h(_art)) + ", the game sprite " + string(sprite_get_width(_orig)) + " x " + string(sprite_get_height(_orig)) + "; left out");
 +        return false;
 +    }
 +
 +    if (!_same_size && !_both)
 +    {
-+        gnx_report_mod_error(_lab + " is " + string(sprite_get_width(_art)) + " x " + string(sprite_get_height(_art)) + ", the game sprite " + string(sprite_get_width(_orig)) + " x " + string(sprite_get_height(_orig)) + ": at another size xorig and yorig are required; left out");
++        gnx_report_mod_error(_lab + " is " + string(gnx_spr_w(_art)) + " x " + string(gnx_spr_h(_art)) + ", the game sprite " + string(sprite_get_width(_orig)) + " x " + string(sprite_get_height(_orig)) + ": at another size xorig and yorig are required; left out");
 +        return false;
 +    }
 +
-+    if (sprite_get_number(_art) != sprite_get_number(_orig))
++    if (gnx_spr_n(_art) != sprite_get_number(_orig))
 +    {
 +        if (arg4.fixed_frames)
 +        {
-+            gnx_report_mod_error(_lab + ": " + arg1 + " has " + string(sprite_get_number(_art)) + " frames, it must keep " + string(sprite_get_number(_orig)) + "; left out");
++            gnx_report_mod_error(_lab + ": " + arg1 + " has " + string(gnx_spr_n(_art)) + " frames, it must keep " + string(sprite_get_number(_orig)) + "; left out");
 +            return false;
 +        }
 +
 +        var _wl = gnx_log_open();
-+        gnx_log_write(_wl, "[GNX-WARN] " + _lab + " has " + string(sprite_get_number(_art)) + " frames, the game sprite " + string(sprite_get_number(_orig)) + " (the game plays the frames it counts)\n");
++        gnx_log_write(_wl, "[GNX-WARN] " + _lab + " has " + string(gnx_spr_n(_art)) + " frames, the game sprite " + string(sprite_get_number(_orig)) + " (the game plays the frames it counts)\n");
 +        gnx_log_close(_wl);
 +    }
 +
@@ -18090,18 +18270,18 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        ds_map_add(global.gnx_sprite_backup, _game, sprite_duplicate(_game));
 +
 +    var _bk = ds_map_find_value(global.gnx_sprite_backup, _game);
-+    sprite_assign(_game, _art);
++    sprite_assign(_game, gnx_atlas_page_now(_art));  // GNX-ASYNC: assigning from a strip still loading leaves the game sprite empty for good
 +    ds_map_delete(global.gnx_draw_swap, _game);  // the mod loaded last wins
 +    global.gnx_draw_swap_n = ds_map_size(global.gnx_draw_swap);
-+    global.gnx_assign_frames += sprite_get_number(_art);
++    global.gnx_assign_frames += gnx_spr_n(_art);
 +
 +    // masks follow sprite_index, and instance_place_list against obj_mon drives patrol speed and TRANSFER dispatch: when the art's
 +    // box (what sprite_assign gave) is not the game sprite's own box, measured from the origin, the game's box is put back. A
 +    // rectangle, so the art's transparent pixels cannot change what collides. The runtime clamps the box to the image
 +    // (measured: a box outside it, such as spr_ogre_walk_carry's, is cut to the art: world art for that sprite is a swap, see
 +    // swap_only above; a sprite_replace of it still gets the cut box)
-+    var _xo = sprite_get_xoffset(_art) - sprite_get_xoffset(_bk);
-+    var _yo = sprite_get_yoffset(_art) - sprite_get_yoffset(_bk);
++    var _xo = gnx_spr_xo(_art) - sprite_get_xoffset(_bk);
++    var _yo = gnx_spr_yo(_art) - sprite_get_yoffset(_bk);
 +    var _bl = sprite_get_bbox_left(_bk) + _xo;
 +    var _bt = sprite_get_bbox_top(_bk) + _yo;
 +    var _br = sprite_get_bbox_right(_bk) + _xo;
@@ -18355,7 +18535,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10695 @@
+@@ -0,0 +1,10773 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -21557,6 +21737,14 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +}
 +
 +
++// for {"assert": "fn"}: gnx_scn_walker_info without the motion: "spr_ogre_walk" and "spr_ogre_idle" both read "spr_ogre"
++function gnx_scn_walker_art()
++{
++    var _r = gnx_scn_walker_info();
++    return string_replace(string_replace(_r, "_walk ", " "), "_idle ", " ");
++}
++
++
 +// for {"assert": "fn"}: live monsters (obj_mon) of type arg0 (name or index)
 +function gnx_scn_mon_live(arg0)
 +{
@@ -23873,6 +24061,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +
 +function scr_gnx_scn_step()
 +{
++    // GNX-ASYNC: nothing plays while mod art is loading (an entry the scenario holds itself does not count)
++    if (gnx_pending_count() - (variable_global_exists("gnx_scn_held") ? global.gnx_scn_held : 0) > 0)
++        exit;
++
 +    var _s = global.gnx_scn;
 +
 +    // after travel/reload, hold until the room has been rebuilt. obj_np is placed in the
@@ -29051,6 +29243,72 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    var _new = variable_struct_get(global.gnx_mon_types[gnx_mon_type_id("mavwolf")], "spr_icon");
 +    return ((_new == global.gnx_scn_mon_old_icon) ? "same" : "other") + " " + (sprite_exists(_new) ? "new" : "missing") + " +" + string(array_length(global.gnx_runtime_sprites) - global.gnx_scn_mon_old_count);
 +}
++
++
++// GNX-ASYNC (scenario strip_async_limit): of the runtime sprites with more than arg0 frames, how many draw frame arg0
++// (a pixel at the origin after drawing into a surface): "drawn N of M". Past the game's texture limit, sprites load
++// but draw nothing
++function gnx_scn_runtime_drawn(arg0)
++{
++    var _l = global.gnx_runtime_sprites;
++    var _n = 0;
++    var _m = 0;
++    var _sf = surface_create(4, 4);
++
++    for (var _i = 0; _i < array_length(_l); _i++)
++    {
++        var _s = _l[_i];
++
++        if (!sprite_exists(_s) || sprite_get_number(_s) <= arg0)
++            continue;
++
++        _m++;
++        surface_set_target(_sf);
++        draw_clear_alpha(c_black, 0);
++        draw_sprite(_s, arg0, sprite_get_xoffset(_s), sprite_get_yoffset(_s));
++        surface_reset_target();
++
++        if (((surface_getpixel_ext(_sf, 0, 0) >> 24) & 255) > 0)
++            _n++;
++    }
++
++    surface_free(_sf);
++    return "drawn " + string(_n) + " of " + string(_m);
++}
++
++
++// GNX-ASYNC (scenario strip_async_gate): arg0 true puts a stand-in for a strip that never finishes loading in the
++// pending list (it holds the title screen like a real one), false takes it out
++function gnx_scn_hold_pending(arg0)
++{
++    if (arg0)
++    {
++        variable_struct_set(global.gnx_atlas_pages, "gnx_scn_held", { spr: spr_mod_icon, path: "", folder: "harness", file: "held", w: 1, h: 1, temp: -1, t0: get_timer() + 1000000000000, kind: "strip", frames: 99, xo: 0, yo: 0, rw: -1, off: undefined, spd: undefined });
++        global.gnx_scn_held = 1;
++    }
++    else
++    {
++        variable_struct_remove(global.gnx_atlas_pages, "gnx_scn_held");
++        global.gnx_scn_held = 0;
++    }
++
++    return 1;
++}
++
++
++// for {"assert": "fn"}: "menu" once the main menu's buttons are up (obj_np.load_state 5), else "title"
++function gnx_scn_load_state()
++{
++    return (instance_exists(obj_np) && obj_np.load_state == 5) ? "menu" : "title";
++}
++
++
++// for {"call"}: the click on the title screen (what menu_continue does each frame, once)
++function gnx_scn_click_title()
++{
++    if (instance_exists(obj_menu) && obj_menu.step < 4)
++        obj_menu.step = 4;
++}
 diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_items.gml
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
 +++ gml/gml_GlobalScript_s_gnx_items.gml
@@ -29373,7 +29631,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3166 @@
+@@ -0,0 +1,3173 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -30784,7 +31042,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    // GNX-FRAMES: how close the loaded mods are to what the game can show (red over it, amber from 90 %)
 +    var _fr = global.gnx_frames_used;
 +    draw_set_color((_fr > global.gnx_frame_limit) ? _red : ((_fr >= (global.gnx_frame_limit * 0.9)) ? _amber : c_white));
-+    draw_text(_px + 10, (_py + _ph) - 16, "SPRITE FRAMES " + string(round((_fr * 100) / global.gnx_frame_limit)) + "% (" + string(_fr) + ")");
++    draw_text(_px + 10, (_py + _ph) - 16, "SPRITE TEXTURES " + string(round((_fr * 100) / global.gnx_frame_limit)) + "% (" + string(_fr) + ")");
 +    draw_set_color(c_white);
 +    var _on_n = 0;
 +    var _inst = 0;
@@ -31139,6 +31397,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +        global.gnx_atlas_pages = {};
 +        global.gnx_atlas_page_timeout = 120000000;  // microseconds
 +    }
++
++    // GNX-ASYNC: strips load with sprite_add_ext (gnx_strip_add) unless the player turned it off: launch option
++    // -gnx-sync-strips or an empty file GNX_mods/sync_strips.txt
++    if (!variable_global_exists("gnx_ext_sprites"))
++        global.gnx_ext_sprites = {};
++
++    global.gnx_strip_async = !(gnx_cli_has("-gnx-sync-strips") || file_exists(global.gnx_mods_root + "sync_strips.txt"));
 +
 +    // GNX-FRAMES: see gnx_frames_check
 +    if (!variable_global_exists("gnx_frame_limit"))
@@ -31738,7 +32003,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +
 +    global.gnx_frames_used = _used;
 +    var _log = gnx_log_open();
-+    gnx_log_write(_log, "[GNX-PERF] sprite frames: " + string(_used) + " of " + string(global.gnx_frame_limit) + "\n");
++    gnx_log_write(_log, "[GNX-PERF] sprite textures: " + string(_used) + " of " + string(global.gnx_frame_limit) + "\n");
 +    gnx_log_close(_log);
 +
 +    if (_used <= global.gnx_frame_limit)
@@ -31764,7 +32029,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +        _top += ((_k > 0) ? ", " : "") + _names[_k] + " (" + string(variable_struct_get(global.gnx_mod_frames, _names[_k])) + ")";
 +    }
 +
-+    gnx_report_mod_error("Too many sprite frames: " + string(_used) + " loaded, the game can show " + string(global.gnx_frame_limit) + ". The rest draw nothing (invisible cells and characters). Turn some mods off in MODS, or ask their authors for an atlas build. Most frames: " + _top);
++    gnx_report_mod_error("Too many sprite textures: " + string(_used) + " loaded, the game can show " + string(global.gnx_frame_limit) + ". The rest draw nothing (invisible cells and characters). Turn some mods off in MODS, or ask their authors for an atlas build. Most frames: " + _top);
 +}
 +
 +
@@ -34060,7 +34325,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_nest.gml gml/gml_GlobalScript_s_gnx_nest
 diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_props.gml
 --- gml_138/gml_GlobalScript_s_gnx_props.gml
 +++ gml/gml_GlobalScript_s_gnx_props.gml
-@@ -0,0 +1,2342 @@
+@@ -0,0 +1,2344 @@
 +// GNX: props.json: registration, effects, reactions, counters, menu groups
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -34980,6 +35245,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +/// cut out again (a point light keeps its middle), so a gem shows through its rings.
 +function gnx_glow_bake(arg0, arg1, arg2 = "glow")
 +{
++    arg1 = gnx_atlas_page_now(arg1);  // GNX-ASYNC: a bake is kept, it cannot wait for a strip still loading
++
 +    var _pt = arg0.kind == 2;
 +    var _lo = round(_pt ? min(arg0.r0, arg0.r1) : min(arg0.s0, arg0.s1));
 +    var _hi = round(_pt ? max(arg0.r0, arg0.r1) : max(arg0.s0, arg0.s1));
@@ -47212,7 +47479,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +
 +        case 1:
 +            // hold black until the new map runs, plus a few frames for map_start / travel carry
-+            if (room == rm_game && obj_np.load_state == 1 && instance_exists(obj_slot) && !global.gnx_trigger_load)
++            if (room == rm_game && obj_np.load_state == 1 && instance_exists(obj_slot) && !global.gnx_trigger_load && gnx_pending_count() == 0)  // GNX-ASYNC: and the map's mod art
 +            {
 +                if (t > 10)
 +                {
@@ -48757,7 +49024,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
      global.base_raid_time = [2760, 3240, 4000, 5100, 4800];
      var _goblin_alpha_c = make_color_rgb(35, 101, 0);
      var _hobgoblin_alpha_c = make_color_rgb(11, 105, 183);
-@@ -167,12 +192,3271 @@
+@@ -167,12 +192,3269 @@
      scr_set_mon_range();
      scr_stage_raid_reward();
      scr_set_trade_list();
@@ -51983,11 +52250,6 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
 +        _gnx_ak = ds_map_find_next(global.cell_registry, _gnx_ak);
 +    }
 +    
-+    var _gnx_tt0 = get_timer();
-+scr_gnx_test_suite();
-+    scr_gnx_test_dispatch_routing();
-+    gnx_time_log("boot tests + dispatch check", _gnx_tt0);
-+
 +    // harness runs (tools/gnx_test.py) are silent: several games may run at once. They also ignore the speed keys
 +    // (SPACE pauses, 1 / 2 set the speed): a harness window that gets the focus while someone types elsewhere
 +    // used to pause the game, and time-based scenarios (day_hook, raid clocks) failed now and then
@@ -51996,15 +52258,18 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
 +    if (global.gnx_harness_run)
 +        audio_master_gain(0);
 +
-+    // tools/gnx_test.py launches with -gnx-autotest: exit cleanly once boot tests are logged
-+    if (gnx_cli_has("-gnx-autotest"))
-+    {
-+        var _at = gnx_log_open();
-+        gnx_log_write(_at, "[GNX-TEST] HARNESS DONE\n");
-+        gnx_log_close(_at);
-+        gnx_log_flush();
-+        game_end();
-+    }
++    // the boot tests check the fresh boot val, so they run here; strips still loading read their size through
++    // gnx_spr_w/h/n (GNX-ASYNC)
++    var _gnx_tt0 = get_timer();
++    scr_gnx_test_suite();
++    scr_gnx_test_dispatch_routing();
++    gnx_time_log("boot tests + dispatch check", _gnx_tt0);
++
++    // GNX-ASYNC: the -gnx-autotest exit waits for strips still loading (gnx_boot_finish, now or from gnx_atlas_pages_step)
++    global.gnx_boot_finish_due = true;
++
++    if (gnx_pending_count() == 0)
++        gnx_boot_finish();
 +
 +    global.gnx_gmlc_env = -1;
      draw_set_font(fnt_base_font_eng);
@@ -52031,7 +52296,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
  }
  
  enum UnknownEnum
-@@ -183,42 +3467,9 @@
+@@ -183,42 +3465,9 @@
      Value_3,
      Value_4,
      Value_5,
@@ -52932,7 +53197,15 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
                      scr_choose_track(last_track);
              }
              
-@@ -172,6 +190,7 @@
+@@ -168,10 +186,15 @@
+             break;
+         
+         case UnknownEnum.Value_4:
++            // GNX-ASYNC: the main menu opens once mod art has loaded (obj_menu draws the count)
++            if (gnx_pending_count() > 0)
++                break;
++            
+             if (!instance_exists(obj_control))
                  instance_create_depth(0, 0, -2000, obj_control);
              
              scr_create_button_layout(240, 181, 0, 4, 1, 0, 20, 0, spr_button_menu, UnknownEnum.Value_51, id, false, scr_create_menu_button, -1, scr_draw_menu_button);
@@ -52940,7 +53213,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
              load_state = UnknownEnum.Value_5;
              break;
          
-@@ -182,10 +201,20 @@
+@@ -182,10 +205,20 @@
              room_goto(rm_game);
              break;
      }
@@ -52961,7 +53234,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
      with (obj_camera)
      {
          var _transition = !abs(global.zoom_target);
-@@ -197,7 +226,7 @@
+@@ -197,7 +230,7 @@
          if (global.zoom_target == 4)
              _border_y = 10000;
          else
@@ -52970,7 +53243,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
          
          y = clamp(y, _start_y, _border_y);
          camera_set_view_pos(camera, x, y);
-@@ -210,6 +239,10 @@
+@@ -210,6 +243,10 @@
          }
      }
      
@@ -52981,7 +53254,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
      if (instance_exists(obj_button))
      {
          with (obj_button)
-@@ -245,11 +278,23 @@
+@@ -245,11 +282,23 @@
      {
          with (obj_tent)
          {
@@ -53007,7 +53280,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
      if (instance_exists(obj_prop))
      {
          with (obj_prop)
-@@ -261,6 +306,10 @@
+@@ -261,6 +310,10 @@
                  x = _source.x + prop_data.shift_x;
                  y = _source.y + prop_data.shift_y;
              }
@@ -53018,7 +53291,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
          }
      }
      
-@@ -268,6 +317,10 @@
+@@ -268,6 +321,10 @@
      {
          with (obj_slot)
          {
@@ -53029,7 +53302,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
              if (h_unit_list != -1 && array_length(h_unit_list) > 0)
              {
                  for (var i = 0; i < array_length(h_unit_list); i++)
-@@ -281,6 +334,12 @@
+@@ -281,6 +338,12 @@
              }
          }
      }
@@ -81828,7 +82101,7 @@ diff -uN gml_138/gml_Object_obj_fg_Draw_0.gml gml/gml_Object_obj_fg_Draw_0.gml
 diff -uN gml_138/gml_Object_obj_menu_Draw_0.gml gml/gml_Object_obj_menu_Draw_0.gml
 --- gml_138/gml_Object_obj_menu_Draw_0.gml
 +++ gml/gml_Object_obj_menu_Draw_0.gml
-@@ -29,4 +29,7 @@
+@@ -29,4 +29,15 @@
  }
  
  draw_set_halign(fa_right);
@@ -81837,6 +82110,14 @@ diff -uN gml_138/gml_Object_obj_menu_Draw_0.gml gml/gml_Object_obj_menu_Draw_0.g
 +
 +if (variable_global_exists("gnx_version"))
 +    draw_text(479, 253, "GNX " + string(global.gnx_version) + gnx_mods_on_text());
++
++// GNX-ASYNC: mod art still loading (the main menu waits for it)
++if (gnx_pending_count() > 0)
++{
++    draw_set_halign(fa_center);
++    draw_text(240, 230, "LOADING MOD ART " + string(gnx_pending_count()) + " LEFT");
++    draw_set_halign(fa_left);
++}
 diff -uN gml_138/gml_Object_obj_mon_Draw_0.gml gml/gml_Object_obj_mon_Draw_0.gml
 --- gml_138/gml_Object_obj_mon_Draw_0.gml
 +++ gml/gml_Object_obj_mon_Draw_0.gml

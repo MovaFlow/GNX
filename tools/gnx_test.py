@@ -705,7 +705,7 @@ def game_dialog(pid):
     return found[0] if found else None  # (title, text, hwnd)
 
 
-def boot(box, timeout, keep_open, scenario=None, expect_dialog=None, today=None):
+def boot(box, timeout, keep_open, scenario=None, expect_dialog=None, today=None, launch=None):
     """Launch once. Plain boot: -gnx-autotest, game exits after the boot tests.
     Scenario: -gnx-scenario NAME, game exits when the scenario writes DONE."""
     box.log.unlink(missing_ok=True)  # the game truncates it at boot anyway; this makes stale logs impossible
@@ -722,6 +722,8 @@ def boot(box, timeout, keep_open, scenario=None, expect_dialog=None, today=None)
         args += ["-gnx-scenario", scenario]
         if today:  # scenario key "today" (MMDD): the date mods' active_dates see, from boot on
             args += ["-gnx-today", str(int(today))]
+        if launch:  # scenario key "launch": extra game options, e.g. ["-gnx-sync-strips"]
+            args += [str(x) for x in launch]
     elif not keep_open:
         args += ["-gnx-autotest"]
     if not keep_open:
@@ -1231,7 +1233,7 @@ def main(argv=None):
                 shutil.copy2(REPO / f["from"], dst)
             box.load_ticket = LOAD.gate(ram_est(name))  # room under the CPU / RAM limit (EXIT_BUSY if it never comes)
             try:
-                r = boot(box, sc.get("timeout", a.timeout), a.keep_open and not name, name, sc.get("expect_dialog"), sc.get("today"))
+                r = boot(box, sc.get("timeout", a.timeout), a.keep_open and not name, name, sc.get("expect_dialog"), sc.get("today"), sc.get("launch"))
             finally:
                 LOAD.done(box.load_ticket)
                 box.load_ticket = None

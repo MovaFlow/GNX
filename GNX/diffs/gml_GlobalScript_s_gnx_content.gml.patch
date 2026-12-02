@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,5977 @@
+@@ -0,0 +1,5982 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -213,7 +213,11 @@
 +                _am.strip_loads++;
 +        }
 +        
-+        _loaded = sprite_add(_path, _n_imgs, false, false, _xo, _yo);
++        // GNX-ASYNC: one texture per strip instead of one per frame (see gnx_strip_add)
++        if (variable_global_exists("gnx_strip_async") && global.gnx_strip_async)
++            _loaded = gnx_strip_add(_path, _n_imgs, _xo, _yo, variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "", _s.strip);
++        else
++            _loaded = sprite_add(_path, _n_imgs, false, false, _xo, _yo);
 +        
 +        if (_loaded != -1)
 +        {
@@ -999,10 +1003,11 @@
 +                    // a mod strip (a game sprite named by string keeps its origin and speed): the like's walk speed, and without
 +                    // xorig / yorig the origin at the bottom centre. This sets the origin on the handle itself, which the strip
 +                    // cache (or the baked atlas entry) shares: another use of the same file gets this origin too
-+                    sprite_set_speed(_spr, sprite_get_speed(_like_walk[_lk]), sprite_get_speed_type(_like_walk[_lk]));
-+                    var _ox = (_ofr || variable_struct_exists(_v, "xorig")) ? sprite_get_xoffset(_spr) : floor(sprite_get_width(_spr) / 2);
-+                    var _oy = (_ofr || variable_struct_exists(_v, "yorig")) ? sprite_get_yoffset(_spr) : sprite_get_height(_spr);
-+                    sprite_set_offset(_spr, _ox, _oy);
++                    // GNX-ASYNC: gnx_set_speed / gnx_spr_* / gnx_set_offset: right while the strip still loads
++                    gnx_set_speed(_spr, sprite_get_speed(_like_walk[_lk]), sprite_get_speed_type(_like_walk[_lk]));
++                    var _ox = (_ofr || variable_struct_exists(_v, "xorig")) ? gnx_spr_xo(_spr) : floor(gnx_spr_w(_spr) / 2);
++                    var _oy = (_ofr || variable_struct_exists(_v, "yorig")) ? gnx_spr_yo(_spr) : gnx_spr_h(_spr);
++                    gnx_set_offset(_spr, _ox, _oy);
 +                }
 +                else if (_s >= 3 && !is_struct(_spr) && _spr != -1 && sprite_exists(_spr))
 +                {
@@ -1013,9 +1018,9 @@
 +                    // left corner), for every object form (strip, path, folder, frames). Like the branch above, this sets the
 +                    // origin on the shared cached handle
 +                    var _van = (_s == 3) ? spr_mon_icon : ((_s == 4) ? spr_mon_icon_head : ((_s == 5) ? spr_infant_ui_head : ((_s == 6) ? spr_h_tent_mon : spr_h_tent_ej_mon)));
-+                    var _iox = (_ofr || variable_struct_exists(_v, "xorig")) ? sprite_get_xoffset(_spr) : sprite_get_xoffset(_van);
-+                    var _ioy = (_ofr || variable_struct_exists(_v, "yorig")) ? sprite_get_yoffset(_spr) : sprite_get_yoffset(_van);
-+                    sprite_set_offset(_spr, _iox, _ioy);
++                    var _iox = (_ofr || variable_struct_exists(_v, "xorig")) ? gnx_spr_xo(_spr) : sprite_get_xoffset(_van);
++                    var _ioy = (_ofr || variable_struct_exists(_v, "yorig")) ? gnx_spr_yo(_spr) : sprite_get_yoffset(_van);
++                    gnx_set_offset(_spr, _iox, _ioy);
 +                }
 +            }
 +
@@ -1054,9 +1059,9 @@
 +                    else
 +                    {
 +                        var _src = _spr;
-+                        _spr = sprite_duplicate(_src);
++                        _spr = sprite_duplicate(gnx_atlas_page_now(_src));  // GNX-ASYNC: a loading strip copies as 1 x 1 for good
 +                        array_push(global.gnx_runtime_sprites, _spr);  // freed with the other runtime sprites at quit
-+                        sprite_set_offset(_spr, sprite_get_xoffset(_src) - _shx, sprite_get_yoffset(_src) - _shy);
++                        sprite_set_offset(_spr, gnx_spr_xo(_src) - _shx, gnx_spr_yo(_src) - _shy);
 +
 +                        if (ds_map_exists(global.gnx_sprite_cache, _shkey))
 +                            ds_map_delete(global.gnx_sprite_cache, _shkey);
@@ -1072,7 +1077,7 @@
 +                continue;
 +            }
 +
-+            if (_sk == "heads" && sprite_get_number(_spr) < 4)
++            if (_sk == "heads" && gnx_spr_n(_spr) < 4)
 +            {
 +                gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' heads: needs 4 frames (one per class), like's heads used\n");
 +                continue;
@@ -1081,7 +1086,7 @@
 +            // F56: a tentacle sheet has a row of frames per vanilla tentacle cell, as the game's sheet
 +            var _tvan = (_sk == "tent") ? spr_h_tent_mon : ((_sk == "tent_ej") ? spr_h_tent_ej_mon : -1);
 +
-+            if (_tvan != -1 && sprite_get_number(_spr) < sprite_get_number(_tvan))
++            if (_tvan != -1 && gnx_spr_n(_spr) < sprite_get_number(_tvan))
 +            {
 +                gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": needs " + string(sprite_get_number(_tvan)) + " frames (as " + sprite_get_name(_tvan) + "), the tinted tentacle used\n");
 +                continue;

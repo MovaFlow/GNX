@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_draw.gml
 +++ gml/gml_GlobalScript_s_gnx_draw.gml
-@@ -0,0 +1,1826 @@
+@@ -0,0 +1,2001 @@
 +// GNX: draw wrappers (atlas-aware SprRefs), sprite helpers
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -426,7 +426,7 @@
 +    if (is_sprref(arg0))
 +        return (arg0.kind == "legacy") ? sprite_get_number(arg0.spr) : array_length(arg0.frames);
 +    
-+    return sprite_get_number(arg0);
++    return gnx_spr_n(arg0);  // GNX-ASYNC: right while a strip loads
 +}
 +
 +
@@ -464,7 +464,7 @@
 +        return variable_struct_exists(arg0, "fw") ? arg0.fw : arg0.frames[_i].w;
 +    }
 +    
-+    return sprite_get_width(arg0);
++    return gnx_spr_w(arg0);
 +}
 +
 +
@@ -483,7 +483,7 @@
 +        return variable_struct_exists(arg0, "fh") ? arg0.fh : arg0.frames[_i].h;
 +    }
 +    
-+    return sprite_get_height(arg0);
++    return gnx_spr_h(arg0);
 +}
 +
 +
@@ -492,7 +492,7 @@
 +    if (is_sprref(arg0))
 +        return (arg0.kind == "legacy") ? sprite_get_xoffset(arg0.spr) : arg0.xo;
 +    
-+    return sprite_get_xoffset(arg0);
++    return gnx_spr_xo(arg0);
 +}
 +
 +
@@ -501,7 +501,7 @@
 +    if (is_sprref(arg0))
 +        return (arg0.kind == "legacy") ? sprite_get_yoffset(arg0.spr) : arg0.yo;
 +    
-+    return sprite_get_yoffset(arg0);
++    return gnx_spr_yo(arg0);
 +}
 +
 +
@@ -886,9 +886,143 @@
 +        w: _size[0],
 +        h: _size[1],
 +        temp: -1,
-+        t0: get_timer()
++        t0: get_timer(),
++        kind: "page",
++        frames: 1,
++        xo: 0,
++        yo: 0,
++        rw: _size[0],
++        off: undefined
 +    });
 +    return _spr;
++}
++
++
++// GNX-ASYNC: strip arg0 (arg1 frames, origin arg2, arg3) of mod folder arg4 (file name arg5) loads in the background
++// with sprite_add_ext: the whole strip is one texture (sprite_add makes one per frame, and the game draws nothing
++// past about 32,740). -1 when it is missing or damaged. Until it is ready it reads 1 x 1 with 0 frames, so the
++// game waits for it (gnx_pending_count) before it plays; code that runs while loading uses gnx_spr_w/h/n,
++// gnx_set_offset and gnx_atlas_page_now (a synchronous copy).
++function gnx_strip_add(arg0, arg1, arg2, arg3, arg4, arg5)
++{
++    var _size = gnx_png_size(arg0);
++
++    if (_size == undefined || !gnx_png_intact(arg0))
++        return -1;
++
++    // prefetch off: the strip goes to video memory when it is first drawn, as with sprite_add. Measured with 4 strip
++    // mods: same loading time, about 240 MB of game RAM at boot instead of 1 GB
++    var _spr = sprite_add_ext(arg0, arg1, arg2, arg3, false);
++
++    if (_spr == -1)
++        return -1;
++
++    if (variable_struct_names_count(global.gnx_atlas_pages) == 0)
++        global.gnx_atlas_pages_t0 = get_timer();
++
++    variable_struct_set(global.gnx_ext_sprites, string(_spr), true);
++    variable_struct_set(global.gnx_atlas_pages, string(_spr),
++    {
++        spr: _spr,
++        path: arg0,
++        folder: arg4,
++        file: arg5,
++        w: _size[0],
++        h: _size[1],
++        temp: -1,
++        t0: get_timer(),
++        kind: "strip",
++        frames: arg1,
++        xo: arg2,
++        yo: arg3,
++        rw: _size[0] div max(1, arg1),
++        off: undefined,
++        spd: undefined
++    });
++    return _spr;
++}
++
++
++// GNX-ASYNC: how many page and strip sprites are still loading
++function gnx_pending_count()
++{
++    // a page or strip past its timeout was reported and no longer holds the game (gnx_atlas_pages_step)
++    if (!variable_global_exists("gnx_atlas_pages"))
++        return 0;
++
++    return variable_struct_names_count(global.gnx_atlas_pages) - (variable_global_exists("gnx_pending_late") ? global.gnx_pending_late : 0);
++}
++
++
++// GNX-ASYNC: size and frames of sprite arg0, right even while it loads (from its PNG header and its JSON)
++function gnx_spr_w(arg0)
++{
++    var _k = string(arg0);
++    return (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k)) ? variable_struct_get(global.gnx_atlas_pages, _k).rw : sprite_get_width(arg0);
++}
++
++
++function gnx_spr_h(arg0)
++{
++    var _k = string(arg0);
++    return (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k)) ? variable_struct_get(global.gnx_atlas_pages, _k).h : sprite_get_height(arg0);
++}
++
++
++function gnx_spr_n(arg0)
++{
++    var _k = string(arg0);
++    return (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k)) ? variable_struct_get(global.gnx_atlas_pages, _k).frames : sprite_get_number(arg0);
++}
++
++
++// GNX-ASYNC: sprite_set_offset that survives the end of loading (the runtime resets a loading sprite's origin when it
++// is ready), and the origin it reads back
++function gnx_set_offset(arg0, arg1, arg2)
++{
++    sprite_set_offset(arg0, arg1, arg2);
++    var _k = string(arg0);
++
++    if (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k))
++        variable_struct_get(global.gnx_atlas_pages, _k).off = [arg1, arg2];
++}
++
++
++function gnx_set_speed(arg0, arg1, arg2)
++{
++    sprite_set_speed(arg0, arg1, arg2);
++    var _k = string(arg0);
++
++    if (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k))
++        variable_struct_get(global.gnx_atlas_pages, _k).spd = [arg1, arg2];
++}
++
++
++function gnx_spr_xo(arg0)
++{
++    var _k = string(arg0);
++
++    if (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k))
++    {
++        var _e = variable_struct_get(global.gnx_atlas_pages, _k);
++        return (_e.off != undefined) ? _e.off[0] : _e.xo;
++    }
++
++    return sprite_get_xoffset(arg0);
++}
++
++
++function gnx_spr_yo(arg0)
++{
++    var _k = string(arg0);
++
++    if (variable_global_exists("gnx_atlas_pages") && variable_struct_exists(global.gnx_atlas_pages, _k))
++    {
++        var _e = variable_struct_get(global.gnx_atlas_pages, _k);
++        return (_e.off != undefined) ? _e.off[1] : _e.yo;
++    }
++
++    return sprite_get_yoffset(arg0);
 +}
 +
 +
@@ -910,7 +1044,8 @@
 +// Frames of runtime sprite arg0: a page still loading reads 0, and a page is one frame.
 +function gnx_runtime_frames(arg0)
 +{
-+    return variable_struct_exists(global.gnx_atlas_pages, string(arg0)) ? 1 : sprite_get_number(arg0);
++    // GNX-ASYNC: a sprite_add_ext strip is one texture whatever its frames
++    return (variable_struct_exists(global.gnx_atlas_pages, string(arg0)) || variable_struct_exists(global.gnx_ext_sprites, string(arg0))) ? 1 : sprite_get_number(arg0);
 +}
 +
 +
@@ -926,7 +1061,12 @@
 +    var _pg = variable_struct_get(global.gnx_atlas_pages, _k);
 +
 +    if (_pg.temp == -1)
-+        _pg.temp = sprite_add(_pg.path, 1, false, false, 0, 0);
++    {
++        _pg.temp = sprite_add(_pg.path, _pg.frames, false, false, _pg.xo, _pg.yo);
++
++        if (_pg.temp != -1 && _pg.off != undefined)
++            sprite_set_offset(_pg.temp, _pg.off[0], _pg.off[1]);
++    }
 +
 +    return (_pg.temp != -1) ? _pg.temp : arg0;
 +}
@@ -936,8 +1076,18 @@
 +{
 +    var _pg = variable_struct_get(global.gnx_atlas_pages, arg0);
 +
++    if (_pg.t0 == infinity && variable_global_exists("gnx_pending_late"))
++        global.gnx_pending_late = max(0, global.gnx_pending_late - 1);
++
 +    if (_pg.temp != -1 && sprite_exists(_pg.temp))
 +        sprite_delete(_pg.temp);
++
++    // GNX-ASYNC: an origin set while it loaded is lost when it gets ready
++    if (_pg.off != undefined && sprite_exists(_pg.spr))
++        sprite_set_offset(_pg.spr, _pg.off[0], _pg.off[1]);
++
++    if (variable_struct_exists(_pg, "spd") && _pg.spd != undefined && sprite_exists(_pg.spr))
++        sprite_set_speed(_pg.spr, _pg.spd[0], _pg.spd[1]);
 +
 +    variable_struct_remove(global.gnx_atlas_pages, arg0);
 +}
@@ -956,21 +1106,44 @@
 +    {
 +        var _pg = variable_struct_get(global.gnx_atlas_pages, _keys[_i]);
 +
-+        if (!sprite_exists(_pg.spr) || sprite_get_width(_pg.spr) == _pg.w)
++        if (!sprite_exists(_pg.spr) || (sprite_get_width(_pg.spr) == _pg.rw && sprite_get_number(_pg.spr) == _pg.frames))
 +        {
 +            gnx_atlas_page_done(_keys[_i]);
 +        }
 +        else if ((get_timer() - _pg.t0) > global.gnx_atlas_page_timeout)
 +        {
-+            var _msg = "Mod '" + _pg.folder + "': atlas page " + _pg.file + " has not loaded yet, its sprites stay invisible until it does.";
++            var _msg = "Mod '" + _pg.folder + "': " + ((_pg.kind == "page") ? "atlas page " : "strip ") + _pg.file + " has not loaded yet, its sprites stay invisible until it does.";
 +            gnx_report_mod_error(_msg);
 +            global.gnx_pending_notice = _msg;
 +            _pg.t0 = infinity;
++            global.gnx_pending_late = (variable_global_exists("gnx_pending_late") ? global.gnx_pending_late : 0) + 1;
 +        }
 +    }
 +
-+    if (variable_struct_names_count(global.gnx_atlas_pages) == 0)
++    if (gnx_pending_count() == 0 && (variable_struct_names_count(global.gnx_atlas_pages) == 0 || (variable_global_exists("gnx_boot_finish_due") && global.gnx_boot_finish_due)))
++    {
 +        gnx_time_log("atlas pages ready", global.gnx_atlas_pages_t0);
++
++        if (variable_global_exists("gnx_boot_finish_due") && global.gnx_boot_finish_due)
++            gnx_boot_finish();
++    }
++}
++
++
++// GNX-ASYNC: the harness's -gnx-autotest exit, once mod art has loaded (a boot run then also covers the strips getting ready)
++function gnx_boot_finish()
++{
++    global.gnx_boot_finish_due = false;
++
++    // tools/gnx_test.py launches with -gnx-autotest: exit cleanly once boot tests are logged
++    if (gnx_cli_has("-gnx-autotest"))
++    {
++        var _at = gnx_log_open();
++        gnx_log_write(_at, "[GNX-TEST] HARNESS DONE\n");
++        gnx_log_close(_at);
++        gnx_log_flush();
++        game_end();
++    }
 +}
 +
 +
@@ -984,6 +1157,8 @@
 +
 +    for (var _i = 0; _i < array_length(_keys); _i++)
 +        gnx_atlas_page_done(_keys[_i]);
++
++    global.gnx_ext_sprites = {};  // their ids are free again
 +}
 +
 +
@@ -1518,30 +1693,30 @@
 +        return false;
 +    }
 +
-+    var _same_size = sprite_get_width(_art) == sprite_get_width(_orig) && sprite_get_height(_art) == sprite_get_height(_orig);
++    var _same_size = gnx_spr_w(_art) == sprite_get_width(_orig) && gnx_spr_h(_art) == sprite_get_height(_orig);
 +
 +    if (!_same_size && !arg4.allow_size)
 +    {
-+        gnx_report_mod_error(_lab + " is " + string(sprite_get_width(_art)) + " x " + string(sprite_get_height(_art)) + ", the game sprite " + string(sprite_get_width(_orig)) + " x " + string(sprite_get_height(_orig)) + "; left out");
++        gnx_report_mod_error(_lab + " is " + string(gnx_spr_w(_art)) + " x " + string(gnx_spr_h(_art)) + ", the game sprite " + string(sprite_get_width(_orig)) + " x " + string(sprite_get_height(_orig)) + "; left out");
 +        return false;
 +    }
 +
 +    if (!_same_size && !_both)
 +    {
-+        gnx_report_mod_error(_lab + " is " + string(sprite_get_width(_art)) + " x " + string(sprite_get_height(_art)) + ", the game sprite " + string(sprite_get_width(_orig)) + " x " + string(sprite_get_height(_orig)) + ": at another size xorig and yorig are required; left out");
++        gnx_report_mod_error(_lab + " is " + string(gnx_spr_w(_art)) + " x " + string(gnx_spr_h(_art)) + ", the game sprite " + string(sprite_get_width(_orig)) + " x " + string(sprite_get_height(_orig)) + ": at another size xorig and yorig are required; left out");
 +        return false;
 +    }
 +
-+    if (sprite_get_number(_art) != sprite_get_number(_orig))
++    if (gnx_spr_n(_art) != sprite_get_number(_orig))
 +    {
 +        if (arg4.fixed_frames)
 +        {
-+            gnx_report_mod_error(_lab + ": " + arg1 + " has " + string(sprite_get_number(_art)) + " frames, it must keep " + string(sprite_get_number(_orig)) + "; left out");
++            gnx_report_mod_error(_lab + ": " + arg1 + " has " + string(gnx_spr_n(_art)) + " frames, it must keep " + string(sprite_get_number(_orig)) + "; left out");
 +            return false;
 +        }
 +
 +        var _wl = gnx_log_open();
-+        gnx_log_write(_wl, "[GNX-WARN] " + _lab + " has " + string(sprite_get_number(_art)) + " frames, the game sprite " + string(sprite_get_number(_orig)) + " (the game plays the frames it counts)\n");
++        gnx_log_write(_wl, "[GNX-WARN] " + _lab + " has " + string(gnx_spr_n(_art)) + " frames, the game sprite " + string(sprite_get_number(_orig)) + " (the game plays the frames it counts)\n");
 +        gnx_log_close(_wl);
 +    }
 +
@@ -1565,18 +1740,18 @@
 +        ds_map_add(global.gnx_sprite_backup, _game, sprite_duplicate(_game));
 +
 +    var _bk = ds_map_find_value(global.gnx_sprite_backup, _game);
-+    sprite_assign(_game, _art);
++    sprite_assign(_game, gnx_atlas_page_now(_art));  // GNX-ASYNC: assigning from a strip still loading leaves the game sprite empty for good
 +    ds_map_delete(global.gnx_draw_swap, _game);  // the mod loaded last wins
 +    global.gnx_draw_swap_n = ds_map_size(global.gnx_draw_swap);
-+    global.gnx_assign_frames += sprite_get_number(_art);
++    global.gnx_assign_frames += gnx_spr_n(_art);
 +
 +    // masks follow sprite_index, and instance_place_list against obj_mon drives patrol speed and TRANSFER dispatch: when the art's
 +    // box (what sprite_assign gave) is not the game sprite's own box, measured from the origin, the game's box is put back. A
 +    // rectangle, so the art's transparent pixels cannot change what collides. The runtime clamps the box to the image
 +    // (measured: a box outside it, such as spr_ogre_walk_carry's, is cut to the art: world art for that sprite is a swap, see
 +    // swap_only above; a sprite_replace of it still gets the cut box)
-+    var _xo = sprite_get_xoffset(_art) - sprite_get_xoffset(_bk);
-+    var _yo = sprite_get_yoffset(_art) - sprite_get_yoffset(_bk);
++    var _xo = gnx_spr_xo(_art) - sprite_get_xoffset(_bk);
++    var _yo = gnx_spr_yo(_art) - sprite_get_yoffset(_bk);
 +    var _bl = sprite_get_bbox_left(_bk) + _xo;
 +    var _bt = sprite_get_bbox_top(_bk) + _yo;
 +    var _br = sprite_get_bbox_right(_bk) + _xo;

@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10695 @@
+@@ -0,0 +1,10773 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -3202,6 +3202,14 @@
 +}
 +
 +
++// for {"assert": "fn"}: gnx_scn_walker_info without the motion: "spr_ogre_walk" and "spr_ogre_idle" both read "spr_ogre"
++function gnx_scn_walker_art()
++{
++    var _r = gnx_scn_walker_info();
++    return string_replace(string_replace(_r, "_walk ", " "), "_idle ", " ");
++}
++
++
 +// for {"assert": "fn"}: live monsters (obj_mon) of type arg0 (name or index)
 +function gnx_scn_mon_live(arg0)
 +{
@@ -5518,6 +5526,10 @@
 +
 +function scr_gnx_scn_step()
 +{
++    // GNX-ASYNC: nothing plays while mod art is loading (an entry the scenario holds itself does not count)
++    if (gnx_pending_count() - (variable_global_exists("gnx_scn_held") ? global.gnx_scn_held : 0) > 0)
++        exit;
++
 +    var _s = global.gnx_scn;
 +
 +    // after travel/reload, hold until the room has been rebuilt. obj_np is placed in the
@@ -10695,4 +10707,70 @@
 +    scr_gnx_load_monsters(arg0, "monsters.json");
 +    var _new = variable_struct_get(global.gnx_mon_types[gnx_mon_type_id("mavwolf")], "spr_icon");
 +    return ((_new == global.gnx_scn_mon_old_icon) ? "same" : "other") + " " + (sprite_exists(_new) ? "new" : "missing") + " +" + string(array_length(global.gnx_runtime_sprites) - global.gnx_scn_mon_old_count);
++}
++
++
++// GNX-ASYNC (scenario strip_async_limit): of the runtime sprites with more than arg0 frames, how many draw frame arg0
++// (a pixel at the origin after drawing into a surface): "drawn N of M". Past the game's texture limit, sprites load
++// but draw nothing
++function gnx_scn_runtime_drawn(arg0)
++{
++    var _l = global.gnx_runtime_sprites;
++    var _n = 0;
++    var _m = 0;
++    var _sf = surface_create(4, 4);
++
++    for (var _i = 0; _i < array_length(_l); _i++)
++    {
++        var _s = _l[_i];
++
++        if (!sprite_exists(_s) || sprite_get_number(_s) <= arg0)
++            continue;
++
++        _m++;
++        surface_set_target(_sf);
++        draw_clear_alpha(c_black, 0);
++        draw_sprite(_s, arg0, sprite_get_xoffset(_s), sprite_get_yoffset(_s));
++        surface_reset_target();
++
++        if (((surface_getpixel_ext(_sf, 0, 0) >> 24) & 255) > 0)
++            _n++;
++    }
++
++    surface_free(_sf);
++    return "drawn " + string(_n) + " of " + string(_m);
++}
++
++
++// GNX-ASYNC (scenario strip_async_gate): arg0 true puts a stand-in for a strip that never finishes loading in the
++// pending list (it holds the title screen like a real one), false takes it out
++function gnx_scn_hold_pending(arg0)
++{
++    if (arg0)
++    {
++        variable_struct_set(global.gnx_atlas_pages, "gnx_scn_held", { spr: spr_mod_icon, path: "", folder: "harness", file: "held", w: 1, h: 1, temp: -1, t0: get_timer() + 1000000000000, kind: "strip", frames: 99, xo: 0, yo: 0, rw: -1, off: undefined, spd: undefined });
++        global.gnx_scn_held = 1;
++    }
++    else
++    {
++        variable_struct_remove(global.gnx_atlas_pages, "gnx_scn_held");
++        global.gnx_scn_held = 0;
++    }
++
++    return 1;
++}
++
++
++// for {"assert": "fn"}: "menu" once the main menu's buttons are up (obj_np.load_state 5), else "title"
++function gnx_scn_load_state()
++{
++    return (instance_exists(obj_np) && obj_np.load_state == 5) ? "menu" : "title";
++}
++
++
++// for {"call"}: the click on the title screen (what menu_continue does each frame, once)
++function gnx_scn_click_title()
++{
++    if (instance_exists(obj_menu) && obj_menu.step < 4)
++        obj_menu.step = 4;
 +}
