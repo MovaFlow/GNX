@@ -1,0 +1,142 @@
+# Contributing a feature to GNX
+
+This guide is for people who forked GNX and want a feature merged back into it.
+
+Before you start, check whether you need a fork at all. Most content (classes, cells, quests, raids, props,
+sounds, maps, monster types) is JSON in a mod folder, see [GNX_MODDING.md](GNX_MODDING.md). A fork is for
+changes to GNX itself: a new key, a new screen, a fix in the framework.
+
+## 1. Talk first
+
+Post your idea in the GNX thread on the [Goblin Nest Discord](https://discord.gg/7HEAnEmyW2) or open a GitHub
+issue before you write code. Say what a modder or player gets and which part of GNX it touches. Someone may
+already be working on it, or there may be a simpler way with keys that exist.
+
+## 2. Get the sources
+
+The repository does not hold the GML source. GNX is patched into the game's decompiled code, and that code
+belongs to BadColor, so only the changes are public (`GNX/diffs/`, `GNX/gnx.patch`).
+
+Ask MovaFlow on Discord for the sources zip of the current release (for example `GNX_1.5.4_sources.zip`). It
+holds `gml/` (every file GNX changes, with comments), `GNX_assets/`, `install_foundation.csx` and
+`GNX_SOURCE_MAP.md`. Do not share the zip or the files in it, and do not commit them.
+
+Set up your fork:
+
+1. Clone your fork.
+2. Unzip the zip's `gml/` folder twice: into `GNX/gml/` (you edit this one) and into `GNX/gml_base/` (you never
+   touch it; it is the base of your patch).
+3. Add `GNX/gml_base/` to `.git/info/exclude`. `GNX/gml/` is already in `.gitignore`.
+4. Check that `GNX/GNX_assets/` and `GNX/install_foundation.csx` match the zip. Start from the release the zip
+   was made for, not from a later `main`.
+
+## 3. Find your way in the code
+
+- `docs/GNX_SOURCE_MAP.md` lists every GNX function and its file.
+- GNX's own code lives in `gml_GlobalScript_s_gnx_<topic>.gml` (content, cells, props, mods, travel, raid,
+  quests, items, tools, sound, draw, nest, util, art, tests, harness). Every other file is a vanilla script
+  with GNX hooks in it.
+- The decompiler removed the game's enum names: they read `UnknownEnum.Value_N`. Each file ends with its own
+  copy of `enum UnknownEnum`; a file that uses a new value needs it in its own copy.
+
+## 4. Rules for GML changes
+
+These come from bugs that already happened once.
+
+- **New functions** go in the topic file they belong to. A new file starts with `// GNX: <topic>` and ends with
+  its own `enum UnknownEnum` copy.
+- **Vanilla files:** change as few lines as you can, and mark each hook with a short comment that says what
+  GNX does there. Every changed line ends up in the public patch.
+- **Players without your feature** must see no change: same saves, same screens, same behaviour. Add new save
+  fields only when they are used, and read old saves without them.
+- **JSON:** `json_parse` turns `true` into the number 1. Read flags with `gnx_json_num(value, 0) != 0` and report
+  a bad value with `gnx_report_mod_error`, never crash on it.
+- **Optional arguments:** a named argument (`arg0`...) cannot be left out by a caller. Use `argument[]` and
+  `argument_count`.
+- **Sprites** are references: check them with `sprite_exists()`, never `is_real()`.
+- **ds_map writes:** `map[? key] = value` crashes in this runtime. Use `ds_map_add` or `ds_map_replace`.
+- **Struct keys:** the compiler has no `s[$ "key"]`. Use `variable_struct_get` and `variable_struct_set`.
+- **Logging:** never open `gnx_debug.txt` per line. Use `gnx_log_open`, `gnx_log_write`, `gnx_log_writeln`,
+  `gnx_log_close`. High-frequency traces go behind `global.gnx_debug_verbose`.
+- **UI:** GNX buttons and windows use interact types 9000 and up. Low numbers belong to the game.
+- **Singletons:** never destroy `obj_np.obj_raid` or the dungeon HUD button groups in a cleanup. Other code
+  keeps references to them.
+- **Text files:** UTF-8, LF line ends.
+
+New images go in `GNX/GNX_assets/` as PNG; the patcher adds each one as a sprite named `spr_<file name>`. Its
+origin is (0, 0) unless you add it to the origin rules in `install_foundation.csx` (they copy the origin of a
+vanilla sprite).
+
+## 5. Build and test
+
+You need Python 3 with `psutil`, the UTMT CLI v0.9.2.0 in `UTMT_CLI_v0.9.2.0-Windows/` at the repo root (or pass
+`--utmt <path to UndertaleModCli.exe>`), and an unpatched copy of Goblin Nest 1.40.
+
+Set up the test copy of the game once (it copies the exe and `data.win` into `harness_game/`, which git ignores):
+
+```powershell
+py tools/gnx_test.py --init "D:\Games\Goblin Nest"
+```
+
+Then, after every GML change:
+
+```powershell
+py tools/gnx_test.py
+```
+
+It patches your `GNX/gml` into the test copy, boots the game minimized and prints a verdict: 0 is a pass, 2 is
+a compile error (the UTMT error is printed), 4 is a crash (the game's error text is printed).
+
+Scenarios play the game through scripted steps (`tools/scenarios/*.json`, test mods in
+`tools/scenarios/mods/`). Run them with:
+
+```powershell
+py tools/gnx_test.py --all --quick
+```
+
+Some scenarios need save fixtures or community mods that are not in the repository. They report SKIP, not FAIL.
+
+Your feature needs its own scenario, with its own small test mod when it adds JSON keys. Break your code on
+purpose once and check that the scenario fails; a test that cannot fail proves nothing.
+
+## 6. Document it
+
+- `docs/GNX_MODDING.md`: every new key, with a short example, a table row per key and what happens with a bad
+  value. Write for modders, not programmers.
+- `CHANGELOG.md`: one line under `## Unreleased`, in `### New Features` or `### Bug Fixes`.
+- `GNX/example_mod/` and `tools/schemas/` when you add JSON keys a modder can use.
+
+## 7. Open the pull request
+
+Make the patch of your GML changes, from `GNX/` (create the repo's `contrib/` folder first):
+
+```powershell
+git diff --no-index --output=../contrib/<feature>.patch gml_base gml
+```
+
+Use `--output` rather than `>`: Windows PowerShell 5.1 writes `>` as UTF-16, which no tool can apply.
+
+Open the file and check that it holds only your changes. The pull request contains:
+
+- `contrib/<feature>.patch`
+- your changes to tracked files: docs, CHANGELOG, scenarios, test mods, `GNX_assets`, `install_foundation.csx`,
+  tools
+- in the description: what the feature does, the sources zip you started from, the scenarios you ran and their
+  result
+
+Do not edit `GNX/diffs/` or `GNX/gnx.patch`: they are made from the full sources. The maintainer applies your
+patch to the commented sources, regenerates them, runs the whole suite and removes `contrib/` before the merge.
+
+If GNX has a newer release by then, you may be asked to rebase: put the new sources zip's `gml/` into both
+`GNX/gml/` and `GNX/gml_base/`, apply your patch from the repo root, fix the parts it could not place
+(`*.rej` files) and make the patch again:
+
+```powershell
+git apply -p2 --directory=GNX/gml --reject contrib/<feature>.patch
+```
+
+## License
+
+Contributions are accepted under the same terms as GNX: MPL 2.0 with the Commons Clause for code, tools and
+docs, CC BY-NC-SA 4.0 for art in `GNX/GNX_assets/`. See the License section of the [README](../README.md).
+Contributors are credited in [CREDITS.md](../CREDITS.md).

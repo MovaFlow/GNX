@@ -132,8 +132,9 @@ Mods can define custom tools, keybinds, and toggles via `tools.json`. See [`docs
 
 ## Development
 
-The GML source of every file GNX changes is in the GNX package. The changes against the vanilla game are in
-[`GNX/diffs/`](GNX/diffs/) in this repository.
+The changes against the vanilla game are in [`GNX/diffs/`](GNX/diffs/) in this repository. The full GML source
+of the files GNX changes is available on request. To get a feature of your fork merged into GNX, see
+[`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).
 
 ---
 
