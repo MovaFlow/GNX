@@ -1,6 +1,6 @@
 # GNX Modding Guide
 
-Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.5.x (current release 1.5.5), game version 1.40. Written by Mav. Quests have their own reference in `QUESTS_SCHEMA.md`; a step-by-step walkthrough is in `TUTORIAL.md`.
+Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.5.x (current release 1.5.6), game version 1.40. Written by Mav. Quests have their own reference in `QUESTS_SCHEMA.md`; a step-by-step walkthrough is in `TUTORIAL.md`.
 
 ## Contents
 

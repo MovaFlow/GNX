@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.5.6
+
+**Game version:** 1.40
 
 ### New Features
 
@@ -16,6 +18,11 @@
 - **Home cell:** a HOME row in the cell window makes that cell a captive's home: after a birth, milking or recovery, TRANSFER carries her back to it instead of the nearest free cell, when it is free and in reach. See GNX_MODDING.md section 9.4.
 - **Repeat a scene:** the cell key `scene_repeat` keeps a monster for several rounds of the loop and ejaculation, each round paying gold and mood like a finished scene. Players get a LOOP switch in the cell window of most breed and pleasure cells, vanilla ones too: the monster stays and the scene repeats until it is turned off. See GNX_MODDING.md sections 9.4 and 9.9.
 - **Lock a class again:** the quest side effect `lock_class` undoes `unlock_class`, so a class can leave the raids (or a boss stay uncatchable) until a later quest unlocks her again. See QUESTS_SCHEMA.md.
+
+### Bug Fixes
+
+- The game crashed ("local variable _mon_spr_head_l not set", in scr_draw_slot_giant) when a GIANT cell with an ogre or tentacle past its start came on screen while a monster swap applied (`mon_sprite_swap`, `monster_art`, or GNX Christmas set to ALL YEAR). Since 1.5.3.
+- A cell no monster comes to (`max_mon_num` 0) that keeps the underground or tentacle birth scripts, such as an underground display cell that only changes `scr_idle`, was reported as a mod error ("only works with scr_idle ...") although nothing can hang there. Seen with py_more_cells 3.5 (DISPLAY G).
 
 ## v1.5.5
 

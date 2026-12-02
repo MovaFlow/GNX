@@ -10544,7 +10544,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,5982 @@
+@@ -0,0 +1,5987 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -12593,6 +12593,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    var _idle = variable_struct_exists(_phys, "scr_idle") ? string(_phys.scr_idle) : "";
 +    
 +    if (_idle == "scr_slot_h_tent_idle" || _idle == "scr_slot_h_gnx_ug_idle")
++        exit;
++
++    // a cell no monster comes to (max_mon_num 0, e.g. an underground display cell that only changed scr_idle) never
++    // runs those scripts with monsters: nothing hangs (py_more_cells 3.5 DISPLAY G was reported for nothing)
++    if (variable_struct_exists(_phys, "max_mon_num") && gnx_json_num(_phys.max_mon_num, 1) == 0)
 +        exit;
 +    
 +    var _bad = ["scr_slot_h_tent_birth", "scr_slot_h_tent_birth_ej", "scr_slot_h_gnx_ug_birth", "scr_slot_h_gnx_ug_milk"];
@@ -18535,7 +18540,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10773 @@
+@@ -0,0 +1,10799 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -29308,6 +29313,32 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +{
 +    if (instance_exists(obj_menu) && obj_menu.step < 4)
 +        obj_menu.step = 4;
++}
++
++
++// for {"assert": "fn"}: draws every occupied GIANT cell (h_type 37) once, wherever the camera is, and returns
++// "drawn N" (a draw error stops the game). With arg0 true, also lists "monster type / class swap" per cell
++function gnx_scn_draw_giants(arg0)
++{
++    var _n = 0;
++    var _info = "";
++
++    with (obj_slot)
++    {
++        if (variable_struct_exists(slot_data, "h_type") && slot_data.h_type == 37 && unit_data != -1)
++        {
++            if (arg0)
++            {
++                var _mp = slot_data.mon_placement[0];
++                _info += " " + ((_mp != -1 && instance_exists(_mp)) ? string(_mp.mon_data.mon_type) : "-") + "/" + ((gnx_get_mon_swap(unit_data.class) != undefined) ? "swap" : "no") + "@" + string(slot_data.h_step);
++            }
++
++            scr_draw_slot_giant();
++            _n++;
++        }
++    }
++
++    return "drawn " + string(_n) + _info;
 +}
 diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_items.gml
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
@@ -48918,7 +48949,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
  function scr_create_initials()
  {
      randomize();
-+    global.gnx_version = "1.5.5";
++    global.gnx_version = "1.5.6";
 +    global.gnx_accepted_versions = ["1.38", "1.39", "1.40"];
 +    global.val = {};
      global.val.sfx_vol = 0.5;
@@ -66834,11 +66865,13 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          _mon_spr_head_b = spr_h_hobgoblin_body_start_alpha_giant;
                          var _mon_spr_head_l = spr_h_hobgoblin_body_start_line_giant;
                          break;
-@@ -631,43 +718,53 @@
+@@ -630,44 +717,54 @@
+             }
              else
              {
-                 var _mon_spr_head_l;
+-                var _mon_spr_head_l;
 -                
++                var _mon_spr_head_l = -1;  // GNX: only goblins and hobgoblins have a head here (other types draw none, as in vanilla)
 +
                  switch (_mon_type)
                  {
@@ -66864,7 +66897,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +                // GNX: the class's mon_sprite_swap reaches the head the GIANT cell picks itself
 +                var _gnx_sw_g = (unit_data != -1) ? gnx_get_mon_swap(unit_data.class) : undefined;
 +
-+                if (_gnx_sw_g != undefined)
++                if (_gnx_sw_g != undefined && _mon_spr_head_b != -1)
 +                {
 +                    var _gnx_roll_g = gnx_art_slot_roll_src();
 +                    _mon_spr_head_b = gnx_mon_swap_one(_mon_spr_head_b, _gnx_sw_g, _gnx_roll_g);

@@ -1,6 +1,6 @@
 # GNX Modding Tutorial  - Building Your First Mod
 
-> **Compatibility:** GNX 1.5.5 · Game version 1.40 (mods made for 1.38 and 1.39 still load)
+> **Compatibility:** GNX 1.5.6 · Game version 1.40 (mods made for 1.38 and 1.39 still load)
 
 This is a hands-on walkthrough for a new modder. It builds up a mod step by
 step, from "hello world" to a custom class and a custom cell, using
