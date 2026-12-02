@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_raid.gml
 +++ gml/gml_GlobalScript_s_gnx_raid.gml
-@@ -0,0 +1,1928 @@
+@@ -0,0 +1,2165 @@
 +// GNX: raid encounter pools, post-raid escape, no-capture encounters
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1912,6 +1912,243 @@
 +        gnx_cat_page = (gnx_cat_page + ((arg0 == 1) ? 1 : -1) + _n) mod _n;
 +        gnx_raid_cat_buttons(_src);
 +    }
++}
++
++
++
++// F34/F31: map_info.shop or map_info.trader (arg1) of map mod arg2 (map_info arg0): { "hidden", "visible_if", "pos", "icon",
++// and for the trader "classes", "replace_pool" } -> a struct, or undefined when the key is not there
++function gnx_parse_poi(arg0, arg1, arg2)
++{
++    if (!variable_struct_exists(arg0, arg1))
++        return undefined;
++
++    var _e = variable_struct_get(arg0, arg1);
++    var _who = "Mod '" + arg2 + "': map_info." + arg1;
++
++    if (!is_struct(_e))
++    {
++        gnx_report_mod_error(_who + " must be an object such as {hidden: true}; ignored");
++        return undefined;
++    }
++
++    var _pos = gnx_stage_field(_e, "pos", undefined);
++    var _pt = (_pos != undefined) ? gnx_json_point(_pos) : undefined;
++
++    if (_pos != undefined && _pt == undefined)
++        gnx_report_mod_error(_who + ": pos must be [x, y] with two numbers, not " + string(_pos) + "; it keeps its vanilla place");
++
++    var _vi = gnx_stage_field(_e, "visible_if", undefined);
++
++    if (_vi != undefined && !is_struct(_vi))
++    {
++        gnx_report_mod_error(_who + ": visible_if must be a condition object (type state_gte, ...); ignored");
++        _vi = undefined;
++    }
++
++    var _ov =
++    {
++        mod_name: arg2,
++        hidden: gnx_json_num(gnx_stage_field(_e, "hidden", false), 0) != 0,
++        visible_if: _vi,
++        moved: _pt != undefined,
++        x: (_pt != undefined) ? _pt[0] : 0,
++        y: (_pt != undefined) ? _pt[1] : 0,
++        path: [],  // gnx_stage_check_bounds also checks a stage's path points
++        icon: undefined,
++        classes: [],
++        replace_pool: false
++    };
++
++    if (_ov.moved)
++        gnx_stage_check_bounds(_ov, _who);
++
++    var _icon = gnx_stage_field(_e, "icon", undefined);
++
++    if (_icon != undefined)
++    {
++        _ov.icon = gnx_stage_load_icon(arg2, _icon);
++
++        // the button keeps the vanilla button's origin, so pos is the same point as the vanilla place
++        if (_ov.icon.vanilla < 0)
++        {
++            var _van = (arg1 == "shop") ? spr_raid_shop_button : spr_raid_trade_button;
++            sprite_set_offset(_ov.icon.spr, sprite_get_xoffset(_van), sprite_get_yoffset(_van));
++
++            if (_ov.icon.sel != -1)
++                sprite_set_offset(_ov.icon.sel, sprite_get_xoffset(_van), sprite_get_yoffset(_van));
++        }
++        else
++        {
++            _ov.icon = undefined;  // a number means a stage button, not a shop or trader picture
++            gnx_report_mod_error(_who + ": icon must be a PNG in sprites/; the vanilla picture is used");
++        }
++    }
++
++    if (arg1 == "trader")
++    {
++        var _cl = gnx_stage_field(_e, "classes", []);
++        _ov.classes = is_array(_cl) ? _cl : [_cl];
++        _ov.replace_pool = gnx_json_num(gnx_stage_field(_e, "replace_pool", false), 0) != 0;
++    }
++
++    return _ov;
++}
++
++
++// F34: the map_info.shop / trader entry (arg0 "shop" or "trader") of the map the player is on, or undefined
++function gnx_poi_ov(arg0)
++{
++    if (!variable_global_exists("gnx_travel_locations") || !is_array(global.gnx_travel_locations))
++        return undefined;
++
++    var _k = "gnx_" + arg0;
++
++    for (var _i = 0; _i < array_length(global.gnx_travel_locations); _i++)
++    {
++        var _tl = global.gnx_travel_locations[_i];
++
++        if (_tl.target == global.gnx_active_map && variable_struct_exists(_tl, _k))
++            return variable_struct_get(_tl, _k);
++    }
++
++    return undefined;
++}
++
++
++// F34: whether the shop or trader (arg0) shows on this map: not hidden, and its visible_if (when it has one) holds now
++function gnx_poi_shown(arg0)
++{
++    var _ov = gnx_poi_ov(arg0);
++
++    if (_ov == undefined)
++        return true;
++
++    if (_ov.hidden)
++        return false;
++
++    return _ov.visible_if == undefined || scr_gnx_eval_condition(_ov.visible_if, _ov.mod_name);
++}
++
++
++// F34: where the shop or trader (arg0) stands on this map: [x, y], the vanilla place [arg1, arg2] unless moved
++function gnx_poi_xy(arg0, arg1, arg2)
++{
++    var _ov = gnx_poi_ov(arg0);
++    return (_ov != undefined && _ov.moved) ? [_ov.x, _ov.y] : [arg1, arg2];
++}
++
++
++// F34: the shop or trader (arg1) button arg0 takes its map's own picture (frame 1 or <icon>_sel.png when pointed at)
++function gnx_poi_skin(arg0, arg1)
++{
++    var _ov = gnx_poi_ov(arg1);
++
++    if (_ov == undefined || _ov.icon == undefined || !instance_exists(arg0))
++        exit;
++
++    with (arg0)
++    {
++        sprite_index = _ov.icon.spr;
++        gnx_poi_icon = _ov.icon;
++        spr_sel = _ov.icon.sel;
++        scr_button_draw = gnx_draw_poi_button;
++    }
++}
++
++
++// F34: a re-skinned shop or trader button: its second frame while pointed at, its _sel picture over it, or lightened
++function gnx_draw_poi_button()
++{
++    var _ic = gnx_poi_icon;
++    var _hv = hover != -1 && hover && !trigger;
++    draw_sprite_ext(sprite_index, (_hv && _ic.frames > 1 && _ic.sel == -1) ? 1 : 0, x, y, image_xscale, image_yscale, image_angle, image_blend, image_alpha);
++
++    if (_hv && _ic.sel != -1)
++    {
++        draw_sprite_ext(_ic.sel, 0, x, y, image_xscale, image_yscale, image_angle, image_blend, image_alpha);
++    }
++    else if (_hv && _ic.frames == 1)
++    {
++        gpu_set_blendmode(bm_add);
++        draw_sprite_ext(sprite_index, 0, x, y, image_xscale, image_yscale, image_angle, c_white, 0.35);
++        gpu_set_blendmode(bm_normal);
++    }
++
++    if (_hv)
++        hover = false;
++}
++
++
++// F34: the shop or trader (arg0) on the raid map while no button is up (vanilla sprite arg1 at arg2, arg3)
++function gnx_draw_poi_icon(arg0, arg1, arg2, arg3)
++{
++    if (!gnx_poi_shown(arg0))
++        exit;
++
++    var _ov = gnx_poi_ov(arg0);
++    var _p = gnx_poi_xy(arg0, arg2, arg3);
++    draw_sprite((_ov != undefined && _ov.icon != undefined) ? _ov.icon.spr : arg1, 0, _p[0], _p[1]);
++}
++
++
++// F31: the trader's own classes on this map (map_info.trader.classes) as class numbers: a number stays, "mod.Name"
++// is the class of that mod with that name; unknown ones are left out (logged once)
++function gnx_poi_classes(arg0)
++{
++    var _out = [];
++
++    for (var _i = 0; _i < array_length(arg0.classes); _i++)
++    {
++        var _c = gnx_class_by_ref(arg0.classes[_i]);
++
++        if (_c != -1)
++        {
++            array_push(_out, _c);
++        }
++        else if (!variable_struct_exists(arg0, "gnx_warned"))
++        {
++            arg0.gnx_warned = true;
++            var _l = gnx_log_open();
++            gnx_log_write(_l, "[GNX-WARN] map_info.trader of mod '" + arg0.mod_name + "': class " + string(arg0.classes[_i]) + " not found; left out");
++            gnx_log_writeln(_l);
++            gnx_log_close(_l);
++        }
++    }
++
++    return _out;
++}
++
++
++// F31: a class number from a reference: a number 0-13 or a loaded class number, or "mod.Name" (-1 = not found)
++function gnx_class_by_ref(arg0)
++{
++    if (is_real(arg0))
++        return (arg0 >= 0 && (arg0 <= 13 || ds_map_exists(global.class_registry, arg0))) ? arg0 : -1;
++
++    if (!is_string(arg0))
++        return -1;
++
++    var _dot = string_pos(".", arg0);
++
++    if (_dot == 0)
++        return -1;
++
++    var _m = string_copy(arg0, 1, _dot - 1);
++    var _n = string_delete(arg0, 1, _dot);
++    var _k = ds_map_find_first(global.class_registry);
++
++    while (!is_undefined(_k))
++    {
++        var _r = ds_map_find_value(global.class_registry, _k);
++
++        if (is_struct(_r) && variable_struct_exists(_r, "mod_name") && _r.mod_name == _m && variable_struct_exists(_r, "name") && _r.name == _n)
++            return _k;
++
++        _k = ds_map_find_next(global.class_registry, _k);
++    }
++
++    return -1;
 +}
 +
 +

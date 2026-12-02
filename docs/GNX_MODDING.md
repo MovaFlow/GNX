@@ -5220,6 +5220,7 @@ Not set or `"vanilla"`: the mod belongs to the village map. `"all"`: it loads on
 | `return_label` | The village's name in the travel menu while on this map. | text | `"Return"` |
 | `travel` | What may be taken along to or from this map: `"simple"` (gold, food, basic goblins), `"advanced"` (also a TROOPS tab with every monster type, one section per type, amounts set with the game's number pad) or `"complex"` (also a CAPTIVES tab: prisoners are dragged into the destination's free prison places). A trip between two maps uses the higher setting. A quest can raise it during play with the side effect `raise_travel` (new in 1.5.6, [QUESTS_SCHEMA.md](QUESTS_SCHEMA.md)). | text | `"simple"` |
 | `vanilla_stages` | Hides, moves, re-pools or re-rewards the vanilla raid stages on this map only ([27.5](#275-changing-the-vanilla-stages-on-your-map)). | object | none |
+| `shop`, `trader` | Hide, move or re-skin the raid shop and the trader on this map, show them only while a condition holds, and give the trader its own classes ([27.6](#276-the-shop-and-the-trader-on-your-map)). New in 1.5.6. | object | the vanilla ones |
 | `travel_cost` | What a trip to or from this map costs: `{ "gold": …, "food": …, "days": … }`, each optional ([21.4](#214-how-travel-works)). A trip between two maps uses the higher value of each. | object | free |
 | `unlock` | A condition, or a list that must all hold, in quest condition format ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md)). Until then the map is hidden from the world map and the travel menu; the first time it holds, the map unlocks for good on every map with `New map: <label> (travel from the world map)`. `state_*` conditions read this mod's own state. Any other value (text, number, true/false, `null`) is a mod error and keeps the map hidden (new in 1.5.1; GNX 1.5.0 opened the map at once), and so does a list entry that is no object. An empty list `[]` means the same as no `unlock`: the map is available from the start. | object or list | always available |
 | `x`, `y`, `return_x`, `return_y` | Old 1.4.7 keys, ignored since 1.4.8; leave them out. | number | — |
@@ -5962,6 +5963,39 @@ A map mod (the owner of its map, [21](#21-multi-map-travel)) can change the five
 Keys are the vanilla names: VILLAGE, MOUNTAIN, FOREST, CASTLE, TOWER.
 
 > **When** a key is not one of those names, it is a mod error and that entry is left out. A `path` without `pos` is a mod error too: the path is ignored and the stage keeps its vanilla cart.
+
+### 27.6 The shop and the trader on your map
+
+New in 1.5.6. A map mod can change the raid shop and the trader on its own map with `map_info.shop` and `map_info.trader`. Other maps, the village included, keep them as they are.
+
+```json
+"map_info": {
+  "label": "Outpost",
+  "shop": { "hidden": true },
+  "trader": {
+    "pos": [260, 90],
+    "icon": "trader_icon.png",
+    "visible_if": { "type": "state_gte", "key": "met_merchant", "value": 1 },
+    "classes": ["my_mod.Witch", 3],
+    "replace_pool": true
+  }
+}
+```
+
+On the Outpost there is no shop; the trader stands at (260, 90) with its own picture, only once a quest has set the state key `met_merchant` to 1, and it offers only Witches and Rangers.
+
+| Key | What it means | Type |
+|---|---|---|
+| `hidden` | No button and no picture on this map. | true/false |
+| `visible_if` | A condition in quest format ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md)); the button shows only while it holds. It is checked each time the raid map opens, so a quest can make the shop or trader appear or leave during play. `state_*` conditions read this mod's own state. | object |
+| `pos` | Where the button stands: `[x, y]`, the same point as the vanilla place (shop 233, 50; trader 223, 76). | list |
+| `icon` | Its button: a PNG in your `sprites/` folder, one frame or two side by side (normal, pointed at), or with an outline picture `<icon>_sel.png` next to it, as a stage icon ([27.1](#271-stages)). | text |
+| `classes` (trader) | Classes the trader also offers on this map: class numbers or `"mod.Name"` (folder, then the class's name). A name that is not loaded is left out and logged. | list |
+| `replace_pool` (trader) | `true`: only `classes` are offered on this map, not the classes of the discovered stages or `trade_stage`. Prices stay 100, 200 and 300 gold, and Bastet keeps her chance. | true/false |
+
+A map without a shop can still give the shop's upgrades with `map_start` ([21.3](#213-map_start)). The shop's stock and the trader's offer are already kept per map.
+
+> **When** `shop` or `trader` is not an object, `pos` is not two numbers, `visible_if` is not an object or `icon` is a number or a missing file, it is a mod error and that part is left out.
 
 ---
 
