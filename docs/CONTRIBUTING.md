@@ -193,9 +193,13 @@ scenario `call` steps that run any GML function) and code that ships to every pl
    from source by the maintainer.
 4. Run the harness on an outside branch only after steps 1 and 2, preferably under a separate Windows user or
    in a VM, never with the release signing or GitHub credentials in reach.
-5. Apply `contrib/<feature>.patch` to the full commented sources, regenerate `GNX/diffs/` with
-   `python tools/regen_patches.py`, run `py tools/gnx_test.py --all` with the private fixtures and mods, and
-   remove `contrib/` before merging.
+5. Apply `contrib/<feature>.patch` to the full commented sources
+   (`git apply -p2 --directory=GNX/gml contrib/<feature>.patch`), run `py tools/gnx_test.py --all` with the
+   private fixtures and mods, and regenerate `GNX/diffs/` and `GNX/gnx.patch` with `python tools/regen_patches.py`.
+6. Merge locally, not with the GitHub merge button: bring the branch into `main` (`gh pr checkout <n>`, then
+   merge or squash it into `main`), remove `contrib/`, commit the regenerated patches and push `main`. Then close
+   the pull request with a link to the merge commit. Do not push the regenerated patches to the contributor's
+   branch: the guard would see `GNX/diffs/` changed in a pull request opened by someone else and fail it.
 
 ## License
 
