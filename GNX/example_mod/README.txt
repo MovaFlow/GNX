@@ -4,6 +4,9 @@ GNX Example Mod
 A reference mod showcasing every GNX JSON feature. Not playable (sprites are
 paths only), but every field and structure a modder might need is represented.
 
+License: CC0 1.0 (public domain dedication). Copy any part of this mod into your
+own mod, with or without credit. https://creativecommons.org/publicdomain/zero/1.0/
+
 
 FILES
 -----

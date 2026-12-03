@@ -142,7 +142,8 @@ of the files GNX changes is available on request. To get a feature of your fork 
 
 GNX (code, tools, docs) is licensed under the Mozilla Public License 2.0
 with the Commons Clause condition ([LICENSE](LICENSE)). You may use, modify,
-fork and share GNX. Modified GNX files must stay public under the same terms.
+fork and share GNX. If you distribute GNX or a modified version, the source of
+the GNX files you changed must be available under the same terms.
 You may not sell GNX, or a product or service whose value comes mainly from GNX.
 
 Mods built for GNX (JSON, art, sounds) are not covered by this license and
