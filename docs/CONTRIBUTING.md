@@ -52,6 +52,11 @@ Set up your fork:
 most mods go through them, so a small change can break content far from your feature. Before changing one, say
 so in your issue or Discord post; your pull request then needs a scenario that runs the branch you changed.
 
+**Complexity ratchet.** `python tools/gml_complexity.py --check` counts the branches of every GNX function. A
+new function may have at most 30; a function already over 30 (listed in `tools/gml_complexity_baseline.json`)
+may not grow. If you need more, split the function into helpers. Making one smaller is welcome: run
+`--update` to lock the lower number in.
+
 | Function | File | What it does |
 |----------|------|--------------|
 | `scr_gnx_patch_cell` | `s_gnx_content` | applies a mod's patch to a vanilla or GNX cell |

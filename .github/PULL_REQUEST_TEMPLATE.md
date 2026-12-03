@@ -14,6 +14,7 @@
 - [ ] New scenario(s) for this change: `tools/scenarios/<name>.json`
 - [ ] I broke my code on purpose once and the new scenario failed
 - [ ] Tool self-tests pass if I changed anything under `tools/`
+- [ ] `python tools/gml_complexity.py --check` passes
 
 ## Docs
 

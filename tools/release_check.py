@@ -72,6 +72,11 @@ def main():
     if ahead not in ("", "0"):
         problems.append(f"git: {ahead} commit(s) not pushed")
 
+    cc = subprocess.run([sys.executable, p("tools", "gml_complexity.py"), "--check"],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if cc.returncode != 0:
+        problems += [f"complexity: {l[5:]}" for l in cc.stdout.splitlines() if l.startswith("FAIL ")]
+
     if problems:
         print(f"NOT READY to publish v{ver}:")
         for x in problems:
