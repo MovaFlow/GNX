@@ -5,15 +5,19 @@ Checks the commits between --base and HEAD:
 - no binaries (*.exe, *.dll): the maintainer rebuilds them from source;
 - no edits to GNX/diffs/ or GNX/gnx.patch (made from the full sources by the maintainer) unless --maintainer;
 - every contrib/*.patch is UTF-8 with LF line ends (PowerShell `>` writes UTF-16, which no tool can apply);
-- no word from the GNX_FORBIDDEN_WORDS environment variable (comma separated, case-insensitive) in added
-  lines or commit messages, and no path matching GNX_FORBIDDEN_PATHS (comma separated globs).
+- no forbidden word in added lines, commit messages or file paths. The words are given as sha256 hashes in the
+  GNX_FORBIDDEN_HASHES environment variable (comma separated), so they never appear in the repository or in
+  the public CI logs. A word matches a whole token, or a piece of a token split at '.', '_' or '-'
+  (case-insensitive). Print a word's hash with: python tools/check_pr.py --hash WORD
 
 Usage: python tools/check_pr.py --base origin/main [--maintainer]
 Exit 0 = clean, 1 = problems found (listed), 2 = git error.
 """
 import argparse
 import fnmatch
+import hashlib
 import os
+import re
 import subprocess
 import sys
 
@@ -27,18 +31,34 @@ BINARY_EXT = (".exe", ".dll", ".so", ".dylib")
 MAINTAINER_ONLY = ["GNX/diffs/*", "GNX/gnx.patch"]
 
 
-def env_list(name):
-    return [w.strip() for w in os.environ.get(name, "").split(",") if w.strip()]
+def word_hash(word):
+    return hashlib.sha256(word.strip().lower().encode("utf-8")).hexdigest()
 
 
-def check_paths(changes, maintainer, extra_globs=()):
+def env_hashes():
+    return {h.strip().lower() for h in os.environ.get("GNX_FORBIDDEN_HASHES", "").split(",") if h.strip()}
+
+
+def tokens(text):
+    for t in re.findall(r"[a-z0-9._-]+", text.lower()):
+        yield t
+        yield from (piece for piece in re.split(r"[._-]+", t) if piece)
+
+
+def has_forbidden(text, hashes):
+    return bool(hashes) and any(word_hash(t) in hashes for t in set(tokens(text)))
+
+
+def check_paths(changes, maintainer, hashes=frozenset()):
     """changes: list of (status, path). Returns a list of problem strings."""
     problems = []
     for status, path in changes:
         p = path.replace("\\", "/")
         if status == "D":
             continue
-        for g in FORBIDDEN_PATHS + list(extra_globs):
+        if has_forbidden(p, hashes):
+            problems.append(f"{p}: forbidden name in the path")
+        for g in FORBIDDEN_PATHS:
             if fnmatch.fnmatch(p, g) or fnmatch.fnmatch(p.lower(), g.lower()):
                 problems.append(f"{p}: forbidden path ({g})")
                 break
@@ -61,9 +81,8 @@ def check_patch_bytes(path, data):
     return []
 
 
-def check_words(text, words, where):
-    low = text.lower()
-    return [f"{where}: contains a forbidden word" for w in words if w.lower() in low][:1]
+def check_words(text, hashes, where):
+    return [f"{where}: contains a forbidden word"] if has_forbidden(text, hashes) else []
 
 
 def git(*args):
@@ -78,26 +97,32 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--base", default="origin/main")
     ap.add_argument("--maintainer", action="store_true", help="allow GNX/diffs, gnx.patch and binaries")
+    ap.add_argument("--hash", metavar="WORD", help="print the hash of WORD for GNX_FORBIDDEN_HASHES and exit")
     a = ap.parse_args()
+    if a.hash:
+        print(word_hash(a.hash))
+        return 0
 
+    hashes = env_hashes()
     rng = f"{a.base}...HEAD"
     changes = []
     for line in git("diff", "--name-status", "--no-renames", rng).decode("utf-8", "replace").splitlines():
         status, _, path = line.partition("\t")
         changes.append((status[:1], path))
-    problems = check_paths(changes, a.maintainer, env_list("GNX_FORBIDDEN_PATHS"))
+    problems = check_paths(changes, a.maintainer, hashes)
 
     for status, path in changes:
         if status != "D" and fnmatch.fnmatch(path, "contrib/*.patch"):
             problems += check_patch_bytes(path, git("show", f"HEAD:{path}"))
 
-    words = env_list("GNX_FORBIDDEN_WORDS")
-    if words:
+    if hashes:
         diff = git("diff", "--unified=0", rng).decode("utf-8", "replace")
         added = "\n".join(l for l in diff.splitlines() if l.startswith("+") and not l.startswith("+++"))
-        problems += check_words(added, words, "added lines")
+        problems += check_words(added, hashes, "added lines")
         problems += check_words(git("log", "--format=%B", f"{a.base}..HEAD").decode("utf-8", "replace"),
-                                words, "commit messages")
+                                hashes, "commit messages")
+    else:
+        print("note: GNX_FORBIDDEN_HASHES is not set, word check skipped")
 
     for p in problems:
         print("FAIL", p)
