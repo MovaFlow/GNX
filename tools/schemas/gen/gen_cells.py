@@ -121,6 +121,20 @@ physical = obj({
     "candle_index": N, "clone_wait": N, "extra_spawn_part": B, "dirt_fix_inc": B, "death_fix_inc": B, "del_item_type": N,
 }, "How the cell behaves (guide 9).")
 
+# GNX-EVENT: the cell's triggers: "on_<action>" (core:<action>, from defaults to self), a hook or an event id
+# (from defaults to any); each holds a list of cell_trigger
+TRIGLIST = {"type": "array", "items": {"$ref": "#/definitions/cell_trigger"}}
+ACTIONS = ["scene_start", "scene_end", "mon_enter", "mon_exit", "ej", "birth", "milk", "start_start", "start_end", "idle_start", "idle_end", "loop_start", "loop_end", "ej_start", "ej_end", "birth_start", "birth_end", "idle_start_start", "idle_start_end", "start_loop_start", "start_loop_end", "loop_ej_start", "loop_ej_end", "ej_birth_start", "ej_birth_end"]
+TRIGGERS = {"type": "object", "description": "Cell triggers (guide, cell triggers): on_<action> keys (from defaults to self), hook names or event ids with a colon (from defaults to any).",
+            "properties": dict([("on_" + a, TRIGLIST) for a in ACTIONS] + [(h, TRIGLIST) for h in ["post_raid_win", "post_raid", "post_raid_loss", "cell_built", "day_start", "map_arrive"]]),
+            "patternProperties": {":": TRIGLIST, "^_": {}}, "additionalProperties": False}
+CELL_TRIGGER = obj({
+    "from": {"enum": ["self", "any", "other"], "description": "Whose events count: self = this cell's, other = any other cell's, any = all."},
+    "mode": {"const": "broadcast", "description": "Every built cell of this type runs it (the only mode)."},
+    "conditions": {"$ref": C + "conditions"},
+    "side_effects": {"type": "array", "items": {"$ref": "quests.schema.json#/definitions/side_effect"}},
+}, "One trigger: when its conditions hold, its side effects run, once per built cell of this type.", required=["side_effects"])
+
 ART = {"description": "One sprite or an object of sprites (guide 24).", "type": ["object", "string", "integer"]}
 cell = obj({
     "h_type": {"description": "The cell's ID, a whole number of 0 or more (text of digits counts); a vanilla number makes the entry a patch (guide 8.3, 12). true / false read as 1 / 0.", "oneOf": [{"type": "integer", "minimum": 0}, {"type": "string", "pattern": "^[0-9]+$"}]},
@@ -141,6 +155,7 @@ cell = obj({
     "sfx_type": d(S, "Sound set (guide 18.5)."),
     "tent_spr": ART, "milk_spr": ART, "infant_spr": ART, "band_spr": ART,
     "sprites": {"$ref": C + "sprites"},
+    "triggers": TRIGGERS,
 }, "One cell, or a patch of a vanilla cell (guide 8, 12).",
     patternProperties={"^mon_spr_[a-z][a-z0-9_]*$": mon_spr, "^_": {}})  # _hob/_ogr/_pN, mon_spr_<type name> and its _pN
 
@@ -159,6 +174,7 @@ cells = {
         "cm_leg": {"type": "object", "description": "A leg entry of a class_map entry: built like the entry, for captives of that leg variant (guide 10.5).", "properties": CM_PROPS, "patternProperties": {PHASE_KEYS: {"$ref": "#/definitions/hum_phase"}, "^_": {}}, "additionalProperties": False},
         "mon_phase": mon_phase,
         "mon_start": mon_start,
+        "cell_trigger": CELL_TRIGGER,
     },
 }
 json.dump(cells, open('cells.schema.json', 'w', encoding='utf-8', newline='\n'), indent=2, ensure_ascii=False)

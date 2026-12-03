@@ -215,6 +215,10 @@ stopped the game on a missing key when the condition was checked).
 | `on_map` | **`map`** | the player is on that map (`"vanilla"` = the village) |
 | `map_visited` | **`map`** | the player has been on that map (or is on it now) |
 | `map_unlocked` | **`map`** | that map can be travelled to: the village always; a mod map once its `map_info.unlock` held or `unlock_map` opened it (or when it has no `unlock`) |
+| `event_equals` | **`path`**, **`value`** | triggers on an event only (an event id hook, or a cell trigger) |
+| `and` | **`conditions`** (a list) | all of them hold (an empty list holds). Nests. |
+| `or` | **`conditions`** (a list) | at least one holds (an empty list does not). Nests. |
+| `chance` | **`value`** (0-100) | holds `value` % of the times it is checked (modding guide 29.3) |
 
 String refs (`"mod_id.ClassName"`) are pre-resolved to integer IDs at load
 time. You can use string refs or integer IDs interchangeably in `class` and
@@ -244,6 +248,13 @@ and ignores `value` in `cell_occupied`.
 | `unlock_map` | `map` | opens a mod map in the travel menu for good, as its `map_info.unlock` would (saved, shared by every map, announced with `New map: <label>`). A map without a travel entry (its mod is off) is logged and ignored |
 | `raise_travel` | `map`, `travel` | raises that mod map's travel tier (`map_info.travel`) to `"advanced"` or `"complex"` for good: saved, shared by every map, never lowered (a lower tier does nothing). New in 1.5.6. A missing `map` or a `travel` other than the three words is a mod error and the effect is skipped |
 | `create_unit` | `class` (string ref or int), `level` (default 1; `lvl` also works) | puts a new captive into the prison when the side effect runs and shows `<class> added!`; with the prison full she is lost and the player sees `Prison is full!` (GNX 1.5.2). `level`: 0-4 or 6 for a normal class, anything higher becomes 4; a special class gets 5 unless you write 6 or 7 |
+| `pop_up` | **`text`**, `icon`, `target` | creates a floating popup, like the ration shrine does. |
+| `modify` | **`path`**, **`op`**, **`value`**, `target` | changes an existing field of the `target` (modding guide 29.4) |
+| `mood` | **`value`**, `target` | changes the nest's mood (game scale: a dirty cell costs -0.18 to -0.54) (modding guide 29.4) |
+| `emit` | **`event`** | sends an event of your own, e.g. `"my_mod:alarm"`: triggers hooked on it run (modding guide 29.5) |
+| `fire_event` | **`event`** | fires a quests.json event: `"id"` of this mod or `"other_mod.id"` (modding guide 29.5) |
+| `play_sound` | **`sound`** | plays a file of the mod's `sounds/` at the sound volume (modding guide 29.5) |
+| `one_of` | **`options`**: `[{ "weight", "side_effects" }]` | runs one option's side effects, picked at random by weight (default 1) (modding guide 29.5) |
 
 Side effects are applied **immediately** (synchronous) when a notification
 event fires, before the dialog is displayed. On a quest event they run once,
@@ -272,6 +283,7 @@ ignores them on quests).
 | `cell_built` | when the player builds a cell (build menu, CUSTOM, COPY DOWN) | construction-gated triggers |
 | `day_start` | when a new day starts (the clock wraps; only once the game's day clock runs, after the early tutorial quest), before that day's autosave. Days skipped at once (a trip's day cost, the SET DAY tool) do not fire it | daily income or upkeep, events on a given day: combine with `day_every` / `day_gte`. Quests with `"completion_hook": "day_start"` are checked then too |
 | `map_arrive` | once after every trip, when the destination is up (after its `map_start` and what was taken along) | map storylines: combine with `on_map` / `map_visited`, and guard with a state key for once-only events |
+| an event id, e.g. `core:mon_exit` | when that event happens | reacting to cells, test the event with `event_equals` |
 
 A mod's triggers only run on the maps the mod loads on (its manifest `map`), and
 its save state is kept **per map**, like the rest of a map's game state: a
