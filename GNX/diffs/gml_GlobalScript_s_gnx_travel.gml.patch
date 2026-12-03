@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_travel.gml
 +++ gml/gml_GlobalScript_s_gnx_travel.gml
-@@ -0,0 +1,2530 @@
+@@ -0,0 +1,2576 @@
 +// GNX: multi-map travel: maps, selector, carry, troops
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -2347,6 +2347,39 @@
 +    var _ms = variable_struct_get(global.gnx_map_start_decl, arg0);
 +    var _owner = variable_struct_exists(global.gnx_map_owner, arg0) ? variable_struct_get(global.gnx_map_owner, arg0) : "";  // for "Name" refs
 +    
++    gnx_map_start_resources(_ms);
++    
++    var _floors = gnx_map_start_floors(_ms);
++    
++    var _ncells = gnx_map_start_cells(arg0, _ms, _owner);
++    
++    var _goblins = variable_struct_exists(_ms, "goblins") ? floor(gnx_json_num(_ms.goblins, 5)) : 5;
++    
++    if (_goblins > 0)
++    {
++        scr_mon_num_edit(0, 0, _goblins, true);
++        global.val.nest_num[0] = scr_all_mon_num_cal();
++    }
++    
++    var _ntroops = gnx_map_start_troops(arg0, _ms, _owner);
++    
++    // F32: shop upgrades already bought on this map, before the prisoners (a bigger prison holds more of them):
++    // "prison" places (5, 11, 22, 44, 66: the shop's steps, rounded up), "range" (CELL RANGE+, 0-4), "troop_size"
++    // (0-7), "cages" (1-4), "cart_speed" (1.0-1.5). Each only raises what the map has.
++    gnx_map_start_upgrades(_ms);
++
++    var _npris = gnx_map_start_prisoners(arg0, _ms, _owner);
++
++    var _nunl = gnx_map_start_unlocks(arg0, _ms, _owner);
++
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-MAP] map_start applied for '" + arg0 + "' (floors+=" + string(_floors) + " cells=" + string(_ncells) + " goblins=" + string(_goblins) + " troops=" + string(_ntroops) + " prisoners=" + string(_npris) + " unlocked=" + string(_nunl) + ")\n");
++    gnx_log_close(_log);
++}
++
++// map_start: money, food, mood
++function gnx_map_start_resources(_ms)
++{
 +    // GNX-FIX: every number of map_start goes through gnx_json_num, so "400" works and a typo is skipped
 +    if (variable_struct_exists(_ms, "money") && gnx_json_num(_ms.money, undefined) != undefined)
 +        global.val.money = gnx_json_num(_ms.money, 0);
@@ -2356,7 +2389,11 @@
 +    
 +    if (variable_struct_exists(_ms, "mood") && gnx_json_num(_ms.mood, undefined) != undefined)
 +        global.val.mood = gnx_json_num(_ms.mood, 0);
-+    
++}
++
++// map_start: floors added; how many returned
++function gnx_map_start_floors(_ms)
++{
 +    var _floors = variable_struct_exists(_ms, "floors") ? max(0, floor(gnx_json_num(_ms.floors, 0))) : 0;
 +    
 +    for (var _f = 0; _f < _floors; _f++)
@@ -2369,7 +2406,13 @@
 +        with (_sid)
 +            scr_create_slot(3, global.val.floor, 1, true);
 +    }
-+    
++
++    return _floors;
++}
++
++// map_start: cells built; how many returned
++function gnx_map_start_cells(arg0, _ms, _owner)
++{
 +    var _ncells = 0;
 +    
 +    if (variable_struct_exists(_ms, "cells") && is_array(_ms.cells))
@@ -2415,15 +2458,13 @@
 +            }
 +        }
 +    }
-+    
-+    var _goblins = variable_struct_exists(_ms, "goblins") ? floor(gnx_json_num(_ms.goblins, 5)) : 5;
-+    
-+    if (_goblins > 0)
-+    {
-+        scr_mon_num_edit(0, 0, _goblins, true);
-+        global.val.nest_num[0] = scr_all_mon_num_cal();
-+    }
-+    
++
++    return _ncells;
++}
++
++// map_start: troops added; how many returned
++function gnx_map_start_troops(arg0, _ms, _owner)
++{
 +    // troops: [{"type": "hobgoblin", "kind": 0, "num": 3}], type a name or 0-3, kind 0-3 (default 0)
 +    var _ntroops = 0;
 +
@@ -2447,12 +2488,13 @@
 +            _ntroops += _tn;
 +        }
 +    }
-+    
-+    // F32: shop upgrades already bought on this map, before the prisoners (a bigger prison holds more of them):
-+    // "prison" places (5, 11, 22, 44, 66: the shop's steps, rounded up), "range" (CELL RANGE+, 0-4), "troop_size"
-+    // (0-7), "cages" (1-4), "cart_speed" (1.0-1.5). Each only raises what the map has.
-+    gnx_map_start_upgrades(_ms);
 +
++    return _ntroops;
++}
++
++// map_start: prisoners added; how many returned
++function gnx_map_start_prisoners(arg0, _ms, _owner)
++{
 +    // prisoners: [{"class": 3 | "mod.NAME", "level": 2, "num": 1}] into free prison places
 +    var _npris = 0;
 +
@@ -2483,6 +2525,12 @@
 +        }
 +    }
 +
++    return _npris;
++}
++
++// map_start: cells unlocked; how many returned
++function gnx_map_start_unlocks(arg0, _ms, _owner)
++{
 +    // unlock_cells: [h_type | "mod.CELL NAME"] added to the build menu (like a blueprint, without the notice)
 +    var _nunl = 0;
 +
@@ -2500,9 +2548,7 @@
 +        }
 +    }
 +
-+    var _log = gnx_log_open();
-+    gnx_log_write(_log, "[GNX-MAP] map_start applied for '" + arg0 + "' (floors+=" + string(_floors) + " cells=" + string(_ncells) + " goblins=" + string(_goblins) + " troops=" + string(_ntroops) + " prisoners=" + string(_npris) + " unlocked=" + string(_nunl) + ")\n");
-+    gnx_log_close(_log);
++    return _nunl;
 +}
 +
 +

@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3173 @@
+@@ -0,0 +1,3219 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -2565,30 +2565,12 @@
 +{
 +    var _manifest_path = global.gnx_mods_root + arg0 + "/manifest.json";
 +    
-+    if (!file_exists(_manifest_path))
-+    {
-+        gnx_report_mod_error("Mod '" + arg0 + "': manifest.json not found");
++    var _mr = gnx_read_json_report(_manifest_path, "Mod '" + arg0 + "': manifest.json not found", "Mod '" + arg0 + "': manifest.json");
++
++    if (!_mr[0])
 +        exit;
-+    }
-+    
-+    var _f = file_text_open_read(_manifest_path);
-+    var _raw = "";
-+    
-+    while (!file_text_eof(_f))
-+        _raw += file_text_readln(_f);
-+    
-+    file_text_close(_f);
-+    var _manifest = undefined;
-+    
-+    try
-+    {
-+        _manifest = json_parse(_raw);
-+    }
-+    catch (_e)
-+    {
-+        gnx_report_mod_error("Mod '" + arg0 + "': manifest.json invalid (" + string(_e.message) + ")");
-+        exit;
-+    }
++
++    var _manifest = _mr[1];
 +    
 +    // "map_info" is the map's settings (name, picture, travel tier, unlock); "map_button" is its old name, still read
 +    if (variable_struct_exists(_manifest, "map_info"))
@@ -2599,30 +2581,8 @@
 +        _manifest.map_button = _manifest.map_info;
 +    }
 +
-+    var _versions = gnx_opt(_manifest, "compatible_game_versions", []);
-+    var _game_ver = string(global.val.version);
-+    var _ok = false;
-+    
-+    for (var _i = 0; _i < array_length(_versions); _i++)
-+    {
-+        for (var _j = 0; _j < array_length(global.gnx_accepted_versions); _j++)
-+        {
-+            if (_versions[_i] == global.gnx_accepted_versions[_j])
-+            {
-+                _ok = true;
-+                break;
-+            }
-+        }
-+        
-+        if (_ok)
-+            break;
-+    }
-+    
-+    if (!_ok)
-+    {
-+        gnx_report_mod_error("Mod '" + arg0 + "': incompatible with game version " + _game_ver + " (compatible: " + string(_versions) + ")");
++    if (!gnx_manifest_version_ok(arg0, _manifest))
 +        exit;
-+    }
 +
 +    // GNX-UGREQ (1.5.0.5): the milk and newborn strips an underground cell declares must load (they are
 +    // optional; gnx_ug_strips_check reports each broken one). Checked before anything of the mod is
@@ -2666,127 +2626,10 @@
 +    {
 +        // The first mod (load order) to declare a button or map_start for a map owns it. A later one is
 +        // treated as content for that map only: its button/map_start are ignored and reported.
-+        var _not_owner = false;
-+        var _declares = variable_struct_exists(_manifest, "map_button") || variable_struct_exists(_manifest, "map_start");
-+
-+        if (_declares && array_length(_own_maps) > 1)  // a list may name several mod maps, but then it owns none
-+        {
-+            _not_owner = true;
-+            gnx_report_mod_error("Mod '" + arg0 + "' lists " + string(array_length(_own_maps)) + " mod maps in 'map': map_info and map_start need exactly one, so they are ignored");
-+        }
-+        else if (_declares && _own_map != "")
-+        {
-+            if (!variable_struct_exists(global.gnx_map_owner, _own_map))
-+            {
-+                variable_struct_set(global.gnx_map_owner, _own_map, arg0);
-+            }
-+            else if (variable_struct_get(global.gnx_map_owner, _own_map) != arg0)
-+            {
-+                _not_owner = true;
-+                gnx_report_mod_error("Mod '" + arg0 + "' also declares map '" + _own_map + "' (already owned by '" + variable_struct_get(global.gnx_map_owner, _own_map) + "'); its map_info and map_start are ignored");
-+            }
-+        }
++        var _not_owner = gnx_mod_map_claim(arg0, _manifest, _own_maps, _own_map);
 +
 +        if (variable_struct_exists(_manifest, "map_button") && _own_map != "" && !_not_owner)
-+        {
-+            var _mb = _manifest.map_button;
-+            var _tl = {};
-+            _tl.target = _own_map;
-+            _tl.show_on = "vanilla";
-+            _tl.label = gnx_opt(_mb, "label", _own_map);
-+            _tl.x = gnx_opt(_mb, "x", 210);
-+            _tl.y = gnx_opt(_mb, "y", 70);
-+            _tl.mod_name = arg0;
-+            _tl.travel = variable_struct_exists(_mb, "travel") ? string(_mb.travel) : "simple";  // pre-travel selector tier
-+            var _tc = (variable_struct_exists(_mb, "travel_cost") && is_struct(_mb.travel_cost)) ? _mb.travel_cost : {};
-+            _tl.cost = { gold: variable_struct_exists(_tc, "gold") ? max(0, gnx_json_num(_tc.gold, 0)) : 0, food: variable_struct_exists(_tc, "food") ? max(0, gnx_json_num(_tc.food, 0)) : 0, days: variable_struct_exists(_tc, "days") ? max(0, floor(gnx_json_num(_tc.days, 0))) : 0 };
-+            _tl.unlock = -1;
-+            
-+            if (variable_struct_exists(_mb, "unlock"))  // condition (or array of conditions, all needed) to show the map
-+            {
-+                // GNX-FIX: unlock is a condition (an object) or a list of them. Any other value (text, number,
-+                // true/false, null) was taken as "no condition", so the map was open at once. It is now a mod error
-+                // and the map stays hidden: a list holding that value can never be met (scr_gnx_map_unlocked), and
-+                // a list is not "no condition" (gnx_map_is_unlocked). || = or, ! = not
-+                if (is_struct(_mb.unlock) || is_array(_mb.unlock))
-+                {
-+                    _tl.unlock = _mb.unlock;
-+                    var _ucl = is_array(_tl.unlock) ? _tl.unlock : [_tl.unlock];
-+                    
-+                    // every entry goes to the resolver, which also reports an entry that is no object or has no type
-+                    for (var _uci = 0; _uci < array_length(_ucl); _uci++)
-+                        scr_gnx_resolve_condition_refs(_ucl[_uci], arg0);
-+                }
-+                else
-+                {
-+                    gnx_report_mod_error("Mod '" + arg0 + "': map_info.unlock is " + string(_mb.unlock) + ", not a condition object or a list of them; the map stays hidden");
-+                    _tl.unlock = [_mb.unlock];
-+                }
-+            }
-+            
-+            if (variable_struct_exists(_mb, "map_sprite"))
-+            {
-+                var _ms_path = global.gnx_mods_root + arg0 + "/sprites/" + _mb.map_sprite;
-+                var _ms_cache = _ms_path;
-+                
-+                if (ds_map_exists(global.gnx_sprite_cache, _ms_cache) && gnx_sprite_exists(ds_map_find_value(global.gnx_sprite_cache, _ms_cache)))
-+                {
-+                    _tl.map_sprite = ds_map_find_value(global.gnx_sprite_cache, _ms_cache);
-+                }
-+                else
-+                {
-+                    var _ms = sprite_add(_ms_path, 1, false, false, 0, 0);
-+                    
-+                    if (_ms != -1)
-+                    {
-+                        array_push(global.gnx_runtime_sprites, _ms);
-+                        ds_map_set(global.gnx_sprite_cache, _ms_cache, _ms);
-+                    }
-+                    
-+                    _tl.map_sprite = _ms;
-+                }
-+            }
-+            else
-+            {
-+                _tl.map_sprite = -1;
-+            }
-+            
-+            _tl.return_x = variable_struct_exists(_mb, "return_x") ? _mb.return_x : _tl.x;
-+            _tl.return_y = variable_struct_exists(_mb, "return_y") ? _mb.return_y : _tl.y;
-+            _tl.return_label = gnx_opt(_mb, "return_label", "Return");
-+            _tl.no_capture = gnx_parse_no_capture(_mb, arg0);
-+
-+            // GNX-STAGE: where raid carts leave from on this map's own map_sprite
-+            // GNX-FIX: nest needs two numbers (gnx_json_point): text in it gave 200 / 59 for that value alone, and a
-+            // nest that is no [x, y] was dropped without a word. It is now a mod error and carts leave from the
-+            // vanilla nest (! = not)
-+            if (variable_struct_exists(_mb, "nest"))
-+            {
-+                var _gnest = gnx_json_point(_mb.nest);
-+
-+                if (_gnest != undefined)
-+                {
-+                    _tl.nest = _gnest;
-+                    
-+                    // GNX-FIX: a nest off the raid map panel is reported, as stage buttons and path points are
-+                    // (gnx_stage_check_bounds); it is kept, a cart may start at the edge on purpose (|| = or).
-+                    // The numbers are GNX_MAP_X0 / X1 / Y0 / Y1 (s_gnx_raid): a macro of a script compiled later
-+                    // reads as an unset variable here
-+                    if (_gnest[0] < 173 || _gnest[0] > 306 || _gnest[1] < 39 || _gnest[1] > 130)
-+                        gnx_report_mod_error("Mod '" + arg0 + "': map_info.nest " + string(_gnest) + " is outside the raid map (x 173-306, y 39-130); carts start there");
-+                }
-+                else
-+                    gnx_report_mod_error("Mod '" + arg0 + "': map_info.nest must be [x, y] with two numbers, not " + string(_mb.nest) + "; carts leave from the vanilla nest");
-+            }
-+
-+            _tl.vanilla_stages = gnx_parse_vanilla_stages(_mb, arg0);  // GNX-VSTAGE
-+            _tl.gnx_shop = gnx_parse_poi(_mb, "shop", arg0);  // F34: the raid shop on this map
-+            _tl.gnx_trader = gnx_parse_poi(_mb, "trader", arg0);  // F34/F31: the trader on this map
-+            array_push(global.gnx_travel_locations, _tl);
-+            _log = gnx_log_open();
-+            gnx_log_write(_log, "[GNX-MAP] travel location: '" + _tl.label + "' -> " + _tl.target + " at (" + string(_tl.x) + "," + string(_tl.y) + ")\n");
-+            gnx_log_close(_log);
-+        }
++            gnx_mod_travel_location(arg0, _manifest, _own_map);
 +        
 +        if (variable_struct_exists(_manifest, "map_start") && _own_map != "" && !_not_owner)
 +            variable_struct_set(global.gnx_map_start_decl, _own_map, _manifest.map_start);
@@ -2818,6 +2661,209 @@
 +    scr_gnx_load_mod_stage(arg0, _manifest, 1);
 +    scr_gnx_load_mod_stage(arg0, _manifest, 2);
 +    scr_gnx_load_mod_stage(arg0, _manifest, 3);
++}
++
++// scr_gnx_load_mod: one of compatible_game_versions is accepted (else reported)
++function gnx_manifest_version_ok(arg0, _manifest)
++{
++    var _versions = gnx_opt(_manifest, "compatible_game_versions", []);
++    var _game_ver = string(global.val.version);
++    var _ok = false;
++    
++    for (var _i = 0; _i < array_length(_versions); _i++)
++    {
++        for (var _j = 0; _j < array_length(global.gnx_accepted_versions); _j++)
++        {
++            if (_versions[_i] == global.gnx_accepted_versions[_j])
++            {
++                _ok = true;
++                break;
++            }
++        }
++        
++        if (_ok)
++            break;
++    }
++    
++    if (!_ok)
++        gnx_report_mod_error("Mod '" + arg0 + "': incompatible with game version " + _game_ver + " (compatible: " + string(_versions) + ")");
++
++    return _ok;
++}
++
++// scr_gnx_load_mod: claim the map for this mod; true when another mod owns it (reported)
++function gnx_mod_map_claim(arg0, _manifest, _own_maps, _own_map)
++{
++    var _not_owner = false;
++    var _declares = variable_struct_exists(_manifest, "map_button") || variable_struct_exists(_manifest, "map_start");
++
++    if (_declares && array_length(_own_maps) > 1)  // a list may name several mod maps, but then it owns none
++    {
++        _not_owner = true;
++        gnx_report_mod_error("Mod '" + arg0 + "' lists " + string(array_length(_own_maps)) + " mod maps in 'map': map_info and map_start need exactly one, so they are ignored");
++    }
++    else if (_declares && _own_map != "")
++    {
++        if (!variable_struct_exists(global.gnx_map_owner, _own_map))
++        {
++            variable_struct_set(global.gnx_map_owner, _own_map, arg0);
++        }
++        else if (variable_struct_get(global.gnx_map_owner, _own_map) != arg0)
++        {
++            _not_owner = true;
++            gnx_report_mod_error("Mod '" + arg0 + "' also declares map '" + _own_map + "' (already owned by '" + variable_struct_get(global.gnx_map_owner, _own_map) + "'); its map_info and map_start are ignored");
++        }
++    }
++
++    return _not_owner;
++}
++
++// scr_gnx_load_mod: the travel location a map mod's map_info declares
++function gnx_mod_travel_location(arg0, _manifest, _own_map)
++{
++    var _mb = _manifest.map_button;
++    var _tl = {};
++    _tl.target = _own_map;
++    _tl.show_on = "vanilla";
++    _tl.label = gnx_opt(_mb, "label", _own_map);
++    _tl.x = gnx_opt(_mb, "x", 210);
++    _tl.y = gnx_opt(_mb, "y", 70);
++    _tl.mod_name = arg0;
++    _tl.travel = variable_struct_exists(_mb, "travel") ? string(_mb.travel) : "simple";  // pre-travel selector tier
++    var _tc = (variable_struct_exists(_mb, "travel_cost") && is_struct(_mb.travel_cost)) ? _mb.travel_cost : {};
++    _tl.cost = { gold: variable_struct_exists(_tc, "gold") ? max(0, gnx_json_num(_tc.gold, 0)) : 0, food: variable_struct_exists(_tc, "food") ? max(0, gnx_json_num(_tc.food, 0)) : 0, days: variable_struct_exists(_tc, "days") ? max(0, floor(gnx_json_num(_tc.days, 0))) : 0 };
++    _tl.unlock = -1;
++    
++    gnx_mod_travel_unlock(arg0, _mb, _tl);
++    
++    gnx_mod_travel_sprite(arg0, _mb, _tl);
++    
++    _tl.return_x = variable_struct_exists(_mb, "return_x") ? _mb.return_x : _tl.x;
++    _tl.return_y = variable_struct_exists(_mb, "return_y") ? _mb.return_y : _tl.y;
++    _tl.return_label = gnx_opt(_mb, "return_label", "Return");
++    _tl.no_capture = gnx_parse_no_capture(_mb, arg0);
++
++    gnx_mod_travel_nest(arg0, _mb, _tl);
++
++    _tl.vanilla_stages = gnx_parse_vanilla_stages(_mb, arg0);  // GNX-VSTAGE
++    _tl.gnx_shop = gnx_parse_poi(_mb, "shop", arg0);  // F34: the raid shop on this map
++    _tl.gnx_trader = gnx_parse_poi(_mb, "trader", arg0);  // F34/F31: the trader on this map
++    array_push(global.gnx_travel_locations, _tl);
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-MAP] travel location: '" + _tl.label + "' -> " + _tl.target + " at (" + string(_tl.x) + "," + string(_tl.y) + ")\n");
++    gnx_log_close(_log);
++}
++
++// map_info.unlock: a condition or a list of them (anything else is reported and keeps the map hidden)
++function gnx_mod_travel_unlock(arg0, _mb, _tl)
++{
++    if (variable_struct_exists(_mb, "unlock"))  // condition (or array of conditions, all needed) to show the map
++    {
++        // GNX-FIX: unlock is a condition (an object) or a list of them. Any other value (text, number,
++        // true/false, null) was taken as "no condition", so the map was open at once. It is now a mod error
++        // and the map stays hidden: a list holding that value can never be met (scr_gnx_map_unlocked), and
++        // a list is not "no condition" (gnx_map_is_unlocked). || = or, ! = not
++        if (is_struct(_mb.unlock) || is_array(_mb.unlock))
++        {
++            _tl.unlock = _mb.unlock;
++            var _ucl = is_array(_tl.unlock) ? _tl.unlock : [_tl.unlock];
++            
++            // every entry goes to the resolver, which also reports an entry that is no object or has no type
++            for (var _uci = 0; _uci < array_length(_ucl); _uci++)
++                scr_gnx_resolve_condition_refs(_ucl[_uci], arg0);
++        }
++        else
++        {
++            gnx_report_mod_error("Mod '" + arg0 + "': map_info.unlock is " + string(_mb.unlock) + ", not a condition object or a list of them; the map stays hidden");
++            _tl.unlock = [_mb.unlock];
++        }
++    }
++}
++
++// map_info.map_sprite: loaded once (sprite cache), -1 without one
++function gnx_mod_travel_sprite(arg0, _mb, _tl)
++{
++    if (variable_struct_exists(_mb, "map_sprite"))
++    {
++        var _ms_path = global.gnx_mods_root + arg0 + "/sprites/" + _mb.map_sprite;
++        var _ms_cache = _ms_path;
++        
++        if (ds_map_exists(global.gnx_sprite_cache, _ms_cache) && gnx_sprite_exists(ds_map_find_value(global.gnx_sprite_cache, _ms_cache)))
++        {
++            _tl.map_sprite = ds_map_find_value(global.gnx_sprite_cache, _ms_cache);
++        }
++        else
++        {
++            var _ms = sprite_add(_ms_path, 1, false, false, 0, 0);
++            
++            if (_ms != -1)
++            {
++                array_push(global.gnx_runtime_sprites, _ms);
++                ds_map_set(global.gnx_sprite_cache, _ms_cache, _ms);
++            }
++            
++            _tl.map_sprite = _ms;
++        }
++    }
++    else
++    {
++        _tl.map_sprite = -1;
++    }
++}
++
++// map_info.nest: where raid carts leave from on the map sprite
++function gnx_mod_travel_nest(arg0, _mb, _tl)
++{
++    // GNX-STAGE: where raid carts leave from on this map's own map_sprite
++    // GNX-FIX: nest needs two numbers (gnx_json_point): text in it gave 200 / 59 for that value alone, and a
++    // nest that is no [x, y] was dropped without a word. It is now a mod error and carts leave from the
++    // vanilla nest (! = not)
++    if (variable_struct_exists(_mb, "nest"))
++    {
++        var _gnest = gnx_json_point(_mb.nest);
++
++        if (_gnest != undefined)
++        {
++            _tl.nest = _gnest;
++            
++            // GNX-FIX: a nest off the raid map panel is reported, as stage buttons and path points are
++            // (gnx_stage_check_bounds); it is kept, a cart may start at the edge on purpose (|| = or).
++            // The numbers are GNX_MAP_X0 / X1 / Y0 / Y1 (s_gnx_raid): a macro of a script compiled later
++            // reads as an unset variable here
++            if (_gnest[0] < 173 || _gnest[0] > 306 || _gnest[1] < 39 || _gnest[1] > 130)
++                gnx_report_mod_error("Mod '" + arg0 + "': map_info.nest " + string(_gnest) + " is outside the raid map (x 173-306, y 39-130); carts start there");
++        }
++        else
++            gnx_report_mod_error("Mod '" + arg0 + "': map_info.nest must be [x, y] with two numbers, not " + string(_mb.nest) + "; carts leave from the vanilla nest");
++    }
++}
++
++// read and parse a JSON file: [true, data], or [false, undefined] after reporting arg1 (missing) or arg2 + " invalid (...)" (bad JSON)
++function gnx_read_json_report(arg0, arg1, arg2)
++{
++    if (!file_exists(arg0))
++    {
++        gnx_report_mod_error(arg1);
++        return [false, undefined];
++    }
++
++    var _f = file_text_open_read(arg0);
++    var _raw = "";
++
++    while (!file_text_eof(_f))
++        _raw += file_text_readln(_f);
++
++    file_text_close(_f);
++
++    try
++    {
++        return [true, json_parse(_raw)];
++    }
++    catch (_e)
++    {
++        gnx_report_mod_error(arg2 + " invalid (" + string(_e.message) + ")");
++        return [false, undefined];
++    }
 +}
 +
 +// Mav (1.4.7.5): a stage of loading mod arg0 with manifest arg1. arg2 == 0: monsters.json (GNX-TYPES);

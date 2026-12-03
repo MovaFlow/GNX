@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,1944 @@
+@@ -0,0 +1,1974 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -129,30 +129,12 @@
 +{
 +    var _path = global.gnx_mods_root + arg0 + "/" + arg1;
 +    
-+    if (!file_exists(_path))
-+    {
-+        gnx_report_mod_error("Mod '" + arg0 + "': quests file '" + arg1 + "' not found");
++    var _qr = gnx_read_json_report(_path, "Mod '" + arg0 + "': quests file '" + arg1 + "' not found", "Mod '" + arg0 + "': " + arg1);
++
++    if (!_qr[0])
 +        exit;
-+    }
-+    
-+    var _f = file_text_open_read(_path);
-+    var _raw = "";
-+    
-+    while (!file_text_eof(_f))
-+        _raw += file_text_readln(_f);
-+    
-+    file_text_close(_f);
-+    var _data;
-+    
-+    try
-+    {
-+        _data = json_parse(_raw);
-+    }
-+    catch (_e)
-+    {
-+        gnx_report_mod_error("Mod '" + arg0 + "': " + arg1 + " invalid (" + string(_e.message) + ")");
-+        exit;
-+    }
++
++    var _data = _qr[1];
 +    
 +    var _base_dir = global.gnx_mods_root + arg0 + "/";
 +    var _log = gnx_log_open();
@@ -161,6 +143,33 @@
 +    var _event_count = 0;
 +    var _trigger_count = 0;
 +    
++    _portrait_count = gnx_quests_portraits(arg0, _data, _base_dir, _log);
++    
++    _popup_count = gnx_quests_popups(arg0, _data, _log);
++    
++    if (variable_struct_exists(_data, "events"))
++    {
++        var _ekeys = variable_struct_get_names(_data.events);
++        
++        for (var _ei = 0; _ei < array_length(_ekeys); _ei++)
++        {
++            var _ek = _ekeys[_ei];
++            var _edef = variable_struct_get(_data.events, _ek);
++            _event_count += gnx_quests_event(arg0, _ek, _edef, _log);
++        }
++    }
++    
++    _trigger_count = gnx_quests_triggers(arg0, _data, _log);
++    
++    gnx_log_write(_log, "[GNX] quests loaded: " + string(_event_count) + " events, " + string(_trigger_count) + " triggers, " + string(_portrait_count) + " portraits, " + string(_popup_count) + " popups\n");
++    gnx_log_close(_log);
++}
++
++// quests.json portraits: strips loaded, count returned
++function gnx_quests_portraits(arg0, _data, _base_dir, _log)
++{
++    var _portrait_count = 0;
++
 +    if (variable_struct_exists(_data, "portraits"))
 +    {
 +        var _pkeys = variable_struct_get_names(_data.portraits);
@@ -205,7 +214,15 @@
 +            }
 +        }
 +    }
-+    
++
++    return _portrait_count;
++}
++
++// quests.json popups: texts registered, count returned
++function gnx_quests_popups(arg0, _data, _log)
++{
++    var _popup_count = 0;
++
 +    if (variable_struct_exists(_data, "popups"))
 +    {
 +        var _pkeys = variable_struct_get_names(_data.popups);
@@ -220,124 +237,15 @@
 +            _popup_count++;
 +        }
 +    }
-+    
-+    if (variable_struct_exists(_data, "events"))
-+    {
-+        var _ekeys = variable_struct_get_names(_data.events);
-+        
-+        for (var _ei = 0; _ei < array_length(_ekeys); _ei++)
-+        {
-+            var _ek = _ekeys[_ei];
-+            var _edef = variable_struct_get(_data.events, _ek);
-+            var _full_id = arg0 + "." + _ek;
-+            _edef.mod_name = arg0;
-+            _edef.event_id = _full_id;
 +
-+            // GNX-FIX: keys read without a check stopped the game: an event without type at load, a quest
-+            // without quest_text at load, a quest without reward when it fired (! = not, || = or)
-+            if (!variable_struct_exists(_edef, "type") || !is_string(_edef.type))
-+            {
-+                gnx_report_mod_error("Mod '" + arg0 + "': event '" + _full_id + "' has no type (\"notification\" or \"quest\"); event left out");
-+                continue;
-+            }
++    return _popup_count;
++}
 +
-+            if (_edef.type == "quest")
-+            {
-+                if (!variable_struct_exists(_edef, "quest_text") || !is_string(_edef.quest_text))
-+                {
-+                    gnx_report_mod_error("Mod '" + arg0 + "': quest event '" + _full_id + "' has no quest_text; the quest log shows its name instead");
-+                    _edef.quest_text = _ek;
-+                }
++// quests.json triggers: refs resolved and registered, count returned
++function gnx_quests_triggers(arg0, _data, _log)
++{
++    var _trigger_count = 0;
 +
-+                if (!variable_struct_exists(_edef, "reward"))
-+                    _edef.reward = undefined;
-+            }
-+
-+            if (variable_struct_exists(_edef, "dialog"))
-+            {
-+                var _dlines = _edef.dialog;
-+                
-+                for (var _di = 0; _di < array_length(_dlines); _di++)
-+                {
-+                    var _line = _dlines[_di];
-+                    
-+                    if (is_string(_line.portrait))
-+                    {
-+                        var _pref = arg0 + "." + _line.portrait;
-+                        var _pspr = ds_map_find_value(global.gnx_portraits, _pref);
-+                        _line.portrait_spr = (_pspr != undefined) ? _pspr : -1;
-+                    }
-+                    else
-+                    {
-+                        _line.portrait_spr = _line.portrait;
-+                    }
-+                }
-+            }
-+            
-+            // GNX-QMUSIC: "music": "file.ogg" (in the mod's sounds/) plays while the event's dialog is open
-+            if (variable_struct_exists(_edef, "music"))
-+            {
-+                var _qm = is_string(_edef.music) ? gnx_resolve_sound(global.gnx_mods_root + arg0 + "/", _edef.music) : -1;
-+
-+                if (_qm == -1)
-+                    gnx_report_mod_error("Mod '" + arg0 + "': event '" + _full_id + "': music '" + string(_edef.music) + "' not found in sounds/ (an .ogg file name); the dialog keeps the game's music");
-+                else if (!variable_struct_exists(_edef, "dialog"))
-+                    gnx_report_mod_error("Mod '" + arg0 + "': event '" + _full_id + "': music needs a dialog (it plays while the dialog is open); ignored");
-+                else
-+                    _edef.gnx_music = _qm;
-+            }
-+
-+            if (variable_struct_exists(_edef, "next_event") && is_string(_edef.next_event))
-+                _edef.next_event = arg0 + "." + _edef.next_event;
-+            
-+            // GNX-FIX: only a completion that is an object goes to the resolver; any other value (text, number)
-+            // is reported just below (&& = and)
-+            if (variable_struct_exists(_edef, "completion") && is_struct(_edef.completion))
-+                scr_gnx_resolve_condition_refs(_edef.completion, arg0);
-+            
-+            // GNX-MULTI: a list of objectives: each one is read (an entry that is no object is reported there)
-+            if (variable_struct_exists(_edef, "completion") && is_array(_edef.completion))
-+            {
-+                for (var _oi = 0; _oi < array_length(_edef.completion); _oi++)
-+                    scr_gnx_resolve_condition_refs(_edef.completion[_oi], arg0);
-+            }
-+            
-+            // GNX-FIX: a quest needs a completion condition (an object, GNX-MULTI: or a list of them that is not
-+            // empty), and completion_hook is a text ("frame", "cell_built", "post_raid" ...); && = and, || = or, ! = not
-+            if (_edef.type == "quest" && !gnx_completion_ok(_edef))
-+                gnx_report_mod_error("Mod '" + arg0 + "': quest event '" + string(_full_id) + "' has no completion condition, so it never completes");
-+            
-+            if (variable_struct_exists(_edef, "completion_hook") && !is_string(_edef.completion_hook))
-+            {
-+                gnx_report_mod_error("Mod '" + arg0 + "': event '" + string(_full_id) + "': completion_hook must be a text such as \"cell_built\", not " + string(_edef.completion_hook) + "; \"frame\" is used");
-+                _edef.completion_hook = "frame";
-+            }
-+            
-+            if (variable_struct_exists(_edef, "side_effects"))
-+            {
-+                var _se = _edef.side_effects;
-+                
-+                for (var _si = 0; _si < array_length(_se); _si++)
-+                    scr_gnx_resolve_side_effect_refs(_se[_si], arg0);
-+            }
-+            
-+            ds_map_add(global.gnx_quest_events, _full_id, _edef);
-+            gnx_log_write(_log, "[GNX] event " + _full_id + " type=" + _edef.type);
-+            
-+            if (_edef.type == "quest")
-+                gnx_log_write(_log, " text=\"" + string(_edef.quest_text) + "\"");
-+            
-+            if (variable_struct_exists(_edef, "dialog"))
-+                gnx_log_write(_log, " dialog=" + string(array_length(_edef.dialog)) + " lines");
-+            
-+            if (variable_struct_exists(_edef, "next_event") && _edef.next_event != undefined)
-+                gnx_log_write(_log, " next=" + string(_edef.next_event));
-+            
-+            gnx_log_write(_log, "\n");
-+            _event_count++;
-+        }
-+    }
-+    
 +    if (variable_struct_exists(_data, "triggers"))
 +    {
 +        var _trigs = _data.triggers;
@@ -364,9 +272,131 @@
 +            _trigger_count++;
 +        }
 +    }
++
++    return _trigger_count;
++}
++
++// an event's dialog lines get their portrait sprite
++function gnx_quests_dialog_portraits(arg0, _edef)
++{
++    if (variable_struct_exists(_edef, "dialog"))
++    {
++        var _dlines = _edef.dialog;
++        
++        for (var _di = 0; _di < array_length(_dlines); _di++)
++        {
++            var _line = _dlines[_di];
++            
++            if (is_string(_line.portrait))
++            {
++                var _pref = arg0 + "." + _line.portrait;
++                var _pspr = ds_map_find_value(global.gnx_portraits, _pref);
++                _line.portrait_spr = (_pspr != undefined) ? _pspr : -1;
++            }
++            else
++            {
++                _line.portrait_spr = _line.portrait;
++            }
++        }
++    }
++}
++
++// an event's music (plays while its dialog is open)
++function gnx_quests_event_music(arg0, _edef, _full_id)
++{
++    // GNX-QMUSIC: "music": "file.ogg" (in the mod's sounds/) plays while the event's dialog is open
++    if (variable_struct_exists(_edef, "music"))
++    {
++        var _qm = is_string(_edef.music) ? gnx_resolve_sound(global.gnx_mods_root + arg0 + "/", _edef.music) : -1;
++
++        if (_qm == -1)
++            gnx_report_mod_error("Mod '" + arg0 + "': event '" + _full_id + "': music '" + string(_edef.music) + "' not found in sounds/ (an .ogg file name); the dialog keeps the game's music");
++        else if (!variable_struct_exists(_edef, "dialog"))
++            gnx_report_mod_error("Mod '" + arg0 + "': event '" + _full_id + "': music needs a dialog (it plays while the dialog is open); ignored");
++        else
++            _edef.gnx_music = _qm;
++    }
++}
++
++// quests.json: one event checked and registered; 1 when registered, 0 when left out
++function gnx_quests_event(arg0, _ek, _edef, _log)
++{
++    var _full_id = arg0 + "." + _ek;
++    _edef.mod_name = arg0;
++    _edef.event_id = _full_id;
++
++    // GNX-FIX: keys read without a check stopped the game: an event without type at load, a quest
++    // without quest_text at load, a quest without reward when it fired (! = not, || = or)
++    if (!variable_struct_exists(_edef, "type") || !is_string(_edef.type))
++    {
++        gnx_report_mod_error("Mod '" + arg0 + "': event '" + _full_id + "' has no type (\"notification\" or \"quest\"); event left out");
++        return 0;
++    }
++
++    if (_edef.type == "quest")
++    {
++        if (!variable_struct_exists(_edef, "quest_text") || !is_string(_edef.quest_text))
++        {
++            gnx_report_mod_error("Mod '" + arg0 + "': quest event '" + _full_id + "' has no quest_text; the quest log shows its name instead");
++            _edef.quest_text = _ek;
++        }
++
++        if (!variable_struct_exists(_edef, "reward"))
++            _edef.reward = undefined;
++    }
++
++    gnx_quests_dialog_portraits(arg0, _edef);
 +    
-+    gnx_log_write(_log, "[GNX] quests loaded: " + string(_event_count) + " events, " + string(_trigger_count) + " triggers, " + string(_portrait_count) + " portraits, " + string(_popup_count) + " popups\n");
-+    gnx_log_close(_log);
++    gnx_quests_event_music(arg0, _edef, _full_id);
++
++    if (variable_struct_exists(_edef, "next_event") && is_string(_edef.next_event))
++        _edef.next_event = arg0 + "." + _edef.next_event;
++    
++    // GNX-FIX: only a completion that is an object goes to the resolver; any other value (text, number)
++    // is reported just below (&& = and)
++    if (variable_struct_exists(_edef, "completion") && is_struct(_edef.completion))
++        scr_gnx_resolve_condition_refs(_edef.completion, arg0);
++    
++    // GNX-MULTI: a list of objectives: each one is read (an entry that is no object is reported there)
++    if (variable_struct_exists(_edef, "completion") && is_array(_edef.completion))
++    {
++        for (var _oi = 0; _oi < array_length(_edef.completion); _oi++)
++            scr_gnx_resolve_condition_refs(_edef.completion[_oi], arg0);
++    }
++    
++    // GNX-FIX: a quest needs a completion condition (an object, GNX-MULTI: or a list of them that is not
++    // empty), and completion_hook is a text ("frame", "cell_built", "post_raid" ...); && = and, || = or, ! = not
++    if (_edef.type == "quest" && !gnx_completion_ok(_edef))
++        gnx_report_mod_error("Mod '" + arg0 + "': quest event '" + string(_full_id) + "' has no completion condition, so it never completes");
++    
++    if (variable_struct_exists(_edef, "completion_hook") && !is_string(_edef.completion_hook))
++    {
++        gnx_report_mod_error("Mod '" + arg0 + "': event '" + string(_full_id) + "': completion_hook must be a text such as \"cell_built\", not " + string(_edef.completion_hook) + "; \"frame\" is used");
++        _edef.completion_hook = "frame";
++    }
++    
++    if (variable_struct_exists(_edef, "side_effects"))
++    {
++        var _se = _edef.side_effects;
++        
++        for (var _si = 0; _si < array_length(_se); _si++)
++            scr_gnx_resolve_side_effect_refs(_se[_si], arg0);
++    }
++    
++    ds_map_add(global.gnx_quest_events, _full_id, _edef);
++    gnx_log_write(_log, "[GNX] event " + _full_id + " type=" + _edef.type);
++    
++    if (_edef.type == "quest")
++        gnx_log_write(_log, " text=\"" + string(_edef.quest_text) + "\"");
++    
++    if (variable_struct_exists(_edef, "dialog"))
++        gnx_log_write(_log, " dialog=" + string(array_length(_edef.dialog)) + " lines");
++    
++    if (variable_struct_exists(_edef, "next_event") && _edef.next_event != undefined)
++        gnx_log_write(_log, " next=" + string(_edef.next_event));
++    
++    gnx_log_write(_log, "\n");
++    return 1;
 +}
 +
 +
