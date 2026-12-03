@@ -1,0 +1,61 @@
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    # Files and text that must never enter the repository. Set the repository variables
+    # GNX_FORBIDDEN_WORDS and GNX_FORBIDDEN_PATHS (comma separated) for project-specific additions.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check changed files
+        env:
+          GNX_FORBIDDEN_WORDS: ${{ vars.GNX_FORBIDDEN_WORDS }}
+          GNX_FORBIDDEN_PATHS: ${{ vars.GNX_FORBIDDEN_PATHS }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="origin/${{ github.base_ref }}"
+            if [ "${{ github.event.pull_request.user.login }}" = "MovaFlow" ]; then FLAG=--maintainer; fi
+          else
+            BASE="${{ github.event.before }}"
+            FLAG=--maintainer
+            if [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE=HEAD~1; fi
+          fi
+          python3 tools/check_pr.py --base "$BASE" $FLAG
+
+  tools:
+    # Self-tests of the Python tools and the mod checker. The game harness (tools/gnx_test.py) needs the game
+    # and runs on the maintainer's machine, not here.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: python -m pip install pillow psutil jsonschema
+      - name: Tool self-tests
+        working-directory: tools
+        run: |
+          python test_check_pr.py
+          python test_schemas.py
+          python test_gnx_test.py
+          python test_build_mod.py
+          python test_atlas_pack.py
+          python test_save_shape_diff.py
+          python test_mon_art_diff.py
+          python test_mon_art_inventory.py
+          python test_mon_art_alias_draft.py
+          python test_mon_art_alias_gen.py
+      - name: Check example and test mods
+        shell: pwsh
+        run: python tools/check_mod.py GNX/example_mod (Get-ChildItem tools/scenarios/mods -Directory).FullName

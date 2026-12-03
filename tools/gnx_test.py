@@ -534,11 +534,29 @@ def accepted_versions():
     return re.findall(r'"([^"]+)"', m[1])
 
 
+def vanilla_checksums():
+    """sha256 -> build ("steam"/"itch") of the unpatched data.win this GNX supports, read from the installer."""
+    src = (REPO / "gnx-installer" / "main.go").read_text(encoding="utf-8")
+    m = re.search(r"vanillaChecksums\s*=\s*map\[string\]string\s*\{([^}]*)\}", src)
+    if not m:
+        raise HarnessError(EXIT_PREFLIGHT, "could not find vanillaChecksums in gnx-installer/main.go")
+    return dict(re.findall(r'"([0-9a-f]{64})"\s*:\s*"([^"]+)"', m[1]))
+
+
 def init_game_dir(game_dir, vanilla_dir):
     vanilla_dir = Path(vanilla_dir)
     for name in (EXE, "data.win"):
         if not (vanilla_dir / name).is_file():
             raise HarnessError(EXIT_PREFLIGHT, f"--init: {vanilla_dir / name} not found")
+    known = vanilla_checksums()
+    digest = hashlib.sha256((vanilla_dir / "data.win").read_bytes()).hexdigest()
+    if digest not in known:
+        raise HarnessError(EXIT_PREFLIGHT,
+                           f"--init: {vanilla_dir / 'data.win'} is not an unpatched copy of the game version GNX "
+                           f"supports (sha256 {digest[:12]}...; expected one of: "
+                           + ", ".join(f"{b} {h[:12]}..." for h, b in known.items())
+                           + "). Use a clean install: not patched by GNX, current game version.")
+    print(f"--init: vanilla {known[digest]} data.win", file=sys.stderr)
     game_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(vanilla_dir / EXE, game_dir / EXE)
     shutil.copy2(vanilla_dir / "data.win", game_dir / VANILLA)

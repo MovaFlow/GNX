@@ -179,8 +179,8 @@ def test_corpus(js):
             pass
         else:
             bad.append(f"  unexpected: {p}: {where}: {msg}")
-    have_community = (ROOT / "harness_game/test_mods").exists()
-    missing = [k for k in EXPECTED - seen if have_community or k[0] != "moan_mod"]
+    present = {m.name for m in corpus()}  # community mods (harness_game/test_mods) are local only, e.g. in CI
+    missing = [k for k in EXPECTED - seen if k[0] in present]
     bad += [f"  not reported any more: {k}" for k in missing]
     print(f"corpus: {len(corpus())} mods, {len(got)} problem(s), {len(bad)} unexpected")
     return bad

@@ -69,8 +69,14 @@ vanilla sprite).
 
 ## 5. Build and test
 
-You need Python 3 with `psutil`, the UTMT CLI v0.9.2.0 in `UTMT_CLI_v0.9.2.0-Windows/` at the repo root (or pass
-`--utmt <path to UndertaleModCli.exe>`), and an unpatched copy of Goblin Nest 1.40.
+The test harness runs on **Windows only** (it drives the game's window and the Windows build of UTMT). You need:
+
+- Python 3 with `psutil` (`py -m pip install psutil`);
+- the UTMT CLI v0.9.2.0: download `UTMT_CLI_v0.9.2.0-Windows.zip` from the
+  [UndertaleModTool 0.9.2.0 release](https://github.com/UnderminersTeam/UndertaleModTool/releases/tag/0.9.2.0)
+  and unzip it into `UTMT_CLI_v0.9.2.0-Windows/` at the repo root (or pass `--utmt <path to UndertaleModCli.exe>`);
+- an unpatched copy of Goblin Nest 1.40, Steam or itch. `--init` checks its `data.win` against the vanilla
+  checksums the installer knows and refuses anything else (a GNX-patched game, an older version).
 
 Set up the test copy of the game once (it copies the exe and `data.win` into `harness_game/`, which git ignores):
 
@@ -94,7 +100,13 @@ Scenarios play the game through scripted steps (`tools/scenarios/*.json`, test m
 py tools/gnx_test.py --all --quick
 ```
 
-Some scenarios need save fixtures or community mods that are not in the repository. They report SKIP, not FAIL.
+Some scenarios (27 at the time of writing) need save fixtures, and 15 need community mods, that are not in
+the repository (they come from
+players' saves and other people's mods). On your machine they report SKIP, not FAIL. So the bar for a pull
+request is:
+
+- **no FAIL** in `--all --quick`, and the PASS and SKIP counts written in the pull request;
+- the maintainer runs the full suite, with the private fixtures and mods, before merging.
 
 Your feature needs its own scenario, with its own small test mod when it adds JSON keys. Break your code on
 purpose once and check that the scenario fails; a test that cannot fail proves nothing.
@@ -116,7 +128,13 @@ git diff --no-index --output=../contrib/<feature>.patch gml_base gml
 
 Use `--output` rather than `>`: Windows PowerShell 5.1 writes `>` as UTF-16, which no tool can apply.
 
-Open the file and check that it holds only your changes. The pull request contains:
+Open the file and check that it holds only your changes. GitHub fills in a checklist when you open the pull
+request: keep it and tick what you did. An automatic check rejects pull requests that add decompiled game
+code, game data (`*.win`), saves, archives or binaries, that edit `GNX/diffs/` or `GNX/gnx.patch`, or whose
+`contrib/*.patch` is not UTF-8 with LF line ends. You can run it yourself:
+`python tools/check_pr.py --base origin/main`.
+
+The pull request contains:
 
 - `contrib/<feature>.patch`
 - your changes to tracked files: docs, CHANGELOG, scenarios, test mods, `GNX_assets`, `install_foundation.csx`,
@@ -134,6 +152,26 @@ If GNX has a newer release by then, you may be asked to rebase: put the new sour
 ```powershell
 git apply -p2 --directory=GNX/gml --reject contrib/<feature>.patch
 ```
+
+## Reviewing pull requests (maintainers)
+
+A pull request can change code that runs on the reviewer's machine (Python tools started by the harness, the
+C# patcher `GNX/install_foundation.csx` run by UTMT with full .NET access, the installer build, `*.bat` files,
+scenario `call` steps that run any GML function) and code that ships to every player (the GML patch, assets).
+`.github/CODEOWNERS` requests the maintainer's review on all of it. Before running anything from the branch:
+
+1. Wait for the `checks` workflow. A red `guard` job means the pull request carries files that must not be
+   merged; ask for a fix, do not merge around it.
+2. Read the whole diff of `tools/`, `GNX/install_foundation.csx`, `gnx-installer/`, `*.bat`, `.github/` and
+   `contrib/*.patch`. Any network access, file access outside the repo or `harness_game/`, process start or
+   obfuscated text is a stop.
+3. Never take a binary from a pull request. Binaries in the repo (`tools/gnx_atlas_pack/dist/`) are rebuilt
+   from source by the maintainer.
+4. Run the harness on an outside branch only after steps 1 and 2, preferably under a separate Windows user or
+   in a VM, never with the release signing or GitHub credentials in reach.
+5. Apply `contrib/<feature>.patch` to the full commented sources, regenerate `GNX/diffs/` with
+   `python tools/regen_patches.py`, run `py tools/gnx_test.py --all` with the private fixtures and mods, and
+   remove `contrib/` before merging.
 
 ## License
 
