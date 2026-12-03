@@ -10,9 +10,9 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 |---|---|---|---|
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 68 | 2441 |
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 121 | 4206 |
-| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 124 | 6008 |
+| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 149 | 6195 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 65 | 2002 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 483 | 10838 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 485 | 10880 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 10 | 316 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 67 | 3220 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 60 | 1514 |
@@ -159,6 +159,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cat_cells` | `s_gnx_quests.gml` |
 | `gnx_cat_known` | `s_gnx_quests.gml` |
 | `gnx_cell_add_to_category` | `s_gnx_content.gml` |
+| `gnx_cell_base_body` | `s_gnx_content.gml` |
 | `gnx_cell_bonus_mul` | `s_gnx_content.gml` |
 | `gnx_cell_bonus_resolve` | `s_gnx_content.gml` |
 | `gnx_cell_built` | `s_gnx_quests.gml` |
@@ -172,28 +173,35 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cell_ext_milk` | `s_gnx_content.gml` |
 | `gnx_cell_ext_target` | `s_gnx_content.gml` |
 | `gnx_cell_ext_tent` | `s_gnx_content.gml` |
+| `gnx_cell_id` | `s_gnx_content.gml` |
 | `gnx_cell_is_home` | `s_gnx_content.gml` |
 | `gnx_cell_is_ug` | `s_gnx_cells.gml` |
 | `gnx_cell_label_text` | `s_gnx_draw.gml` |
+| `gnx_cell_layers` | `s_gnx_content.gml` |
 | `gnx_cell_mon_check` | `s_gnx_content.gml` |
 | `gnx_cell_mon_type` | `s_gnx_content.gml` |
+| `gnx_cell_new_ok` | `s_gnx_content.gml` |
 | `gnx_cell_no_transfer` | `s_gnx_cells.gml` |
 | `gnx_cell_off_offered` | `s_gnx_nest.gml` |
 | `gnx_cell_off_power` | `s_gnx_nest.gml` |
 | `gnx_cell_off_toggle` | `s_gnx_nest.gml` |
+| `gnx_cell_parse_ej` | `s_gnx_content.gml` |
 | `gnx_cell_parse_giant_birth` | `s_gnx_content.gml` |
 | `gnx_cell_parse_join` | `s_gnx_cells.gml` |
+| `gnx_cell_parse_join_skip` | `s_gnx_content.gml` |
 | `gnx_cell_parse_loop_variants` | `s_gnx_cells.gml` |
 | `gnx_cell_parse_milk` | `s_gnx_content.gml` |
 | `gnx_cell_parse_physical_opts` | `s_gnx_content.gml` |
 | `gnx_cell_parse_places_speed` | `s_gnx_content.gml` |
 | `gnx_cell_parse_remove` | `s_gnx_cells.gml` |
+| `gnx_cell_parse_tent` | `s_gnx_content.gml` |
 | `gnx_cell_parse_transfer` | `s_gnx_content.gml` |
 | `gnx_cell_parse_ug_frames` | `s_gnx_content.gml` |
 | `gnx_cell_parse_underground_and_props` | `s_gnx_content.gml` |
 | `gnx_cell_remove_pending` | `s_gnx_cells.gml` |
 | `gnx_cell_remove_spent` | `s_gnx_cells.gml` |
 | `gnx_cell_resolve_human_spr` | `s_gnx_content.gml` |
+| `gnx_cell_scripts` | `s_gnx_content.gml` |
 | `gnx_cell_state_events` | `s_gnx_content.gml` |
 | `gnx_cell_tally` | `s_gnx_quests.gml` |
 | `gnx_cell_tent_type` | `s_gnx_cells.gml` |
@@ -202,6 +210,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cell_type_sprs_replay` | `s_gnx_content.gml` |
 | `gnx_cell_uid` | `s_gnx_nest.gml` |
 | `gnx_cell_unlocked` | `s_gnx_content.gml` |
+| `gnx_cell_walls` | `s_gnx_content.gml` |
 | `gnx_class_by_ref` | `s_gnx_raid.gml` |
 | `gnx_class_cell_listed_ok` | `s_gnx_content.gml` |
 | `gnx_class_cell_req_ok` | `s_gnx_content.gml` |
@@ -435,15 +444,24 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_mon_name_pending` | `s_gnx_content.gml` |
 | `gnx_mon_pos_at` | `s_gnx_cells.gml` |
 | `gnx_mon_spr_arrived` | `s_gnx_cells.gml` |
+| `gnx_mon_spr_load` | `s_gnx_content.gml` |
+| `gnx_mon_spr_shift` | `s_gnx_content.gml` |
 | `gnx_mon_swap_one` | `s_gnx_content.gml` |
+| `gnx_mon_type_check` | `s_gnx_content.gml` |
 | `gnx_mon_type_count` | `s_gnx_content.gml` |
 | `gnx_mon_type_def` | `s_gnx_content.gml` |
+| `gnx_mon_type_fields_ok` | `s_gnx_content.gml` |
 | `gnx_mon_type_id` | `s_gnx_content.gml` |
 | `gnx_mon_type_json` | `s_gnx_content.gml` |
 | `gnx_mon_type_label` | `s_gnx_tools.gml` |
+| `gnx_mon_type_mood` | `s_gnx_content.gml` |
 | `gnx_mon_type_name` | `s_gnx_content.gml` |
 | `gnx_mon_type_name_ok` | `s_gnx_content.gml` |
+| `gnx_mon_type_range` | `s_gnx_content.gml` |
 | `gnx_mon_type_ref` | `s_gnx_cells.gml` |
+| `gnx_mon_type_reserved` | `s_gnx_content.gml` |
+| `gnx_mon_type_skills` | `s_gnx_content.gml` |
+| `gnx_mon_type_sprite` | `s_gnx_content.gml` |
 | `gnx_mouse_on_hud` | `s_gnx_draw.gml` |
 | `gnx_ms_leg_has` | `s_gnx_cells.gml` |
 | `gnx_ms_pick` | `s_gnx_art.gml` |
@@ -564,10 +582,14 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_reresolve_quest_refs` | `s_gnx_quests.gml` |
 | `gnx_reroll_voice` | `s_gnx_sound.gml` |
 | `gnx_reroll_voices` | `s_gnx_sound.gml` |
+| `gnx_resolve_atlas_ref` | `s_gnx_content.gml` |
+| `gnx_resolve_cache_key` | `s_gnx_content.gml` |
 | `gnx_resolve_class` | `s_gnx_content.gml` |
 | `gnx_resolve_class_big_phase` | `s_gnx_content.gml` |
 | `gnx_resolve_class_leg_variant` | `s_gnx_content.gml` |
 | `gnx_resolve_class_phase` | `s_gnx_content.gml` |
+| `gnx_resolve_folder_frames` | `s_gnx_content.gml` |
+| `gnx_resolve_from_game` | `s_gnx_content.gml` |
 | `gnx_resolve_layer_sprite` | `s_gnx_content.gml` |
 | `gnx_resolve_mon_spr` | `s_gnx_content.gml` |
 | `gnx_resolve_mspr_body_variants` | `s_gnx_content.gml` |
@@ -577,12 +599,15 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_resolve_mspr_phase` | `s_gnx_content.gml` |
 | `gnx_resolve_mspr_spr` | `s_gnx_content.gml` |
 | `gnx_resolve_naked_big_phase` | `s_gnx_content.gml` |
+| `gnx_resolve_named_origin` | `s_gnx_content.gml` |
+| `gnx_resolve_origin_from` | `s_gnx_content.gml` |
 | `gnx_resolve_script` | `s_gnx_content.gml` |
 | `gnx_resolve_sound` | `s_gnx_sound.gml` |
 | `gnx_resolve_special_phase` | `s_gnx_content.gml` |
 | `gnx_resolve_spr_pair` | `s_gnx_content.gml` |
 | `gnx_resolve_sprite` | `s_gnx_content.gml` |
 | `gnx_resolve_sprite_raw` | `s_gnx_content.gml` |
+| `gnx_resolve_strip` | `s_gnx_content.gml` |
 | `gnx_route_at` | `s_gnx_raid.gml` |
 | `gnx_runtime_frames` | `s_gnx_draw.gml` |
 | `gnx_same_set` | `s_gnx_mods.gml` |
@@ -695,6 +720,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_cell_overfull` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_phys` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_required` | `s_gnx_harness.gml` |
+| `gnx_scn_cell_sprite_file` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_text` | `s_gnx_harness.gml` |
 | `gnx_scn_clear_notis` | `s_gnx_harness.gml` |
 | `gnx_scn_click` | `s_gnx_harness.gml` |
@@ -726,6 +752,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_floor_prop` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_prop_total` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_styles` | `s_gnx_harness.gml` |
+| `gnx_scn_folder_frames` | `s_gnx_harness.gml` |
 | `gnx_scn_frames_ok` | `s_gnx_harness.gml` |
 | `gnx_scn_frog_icon` | `s_gnx_harness.gml` |
 | `gnx_scn_frog_icon2` | `s_gnx_harness.gml` |

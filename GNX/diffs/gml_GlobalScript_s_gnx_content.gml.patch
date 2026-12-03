@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,6007 @@
+@@ -0,0 +1,6194 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -80,24 +80,109 @@
 +    // loaded once with origin 0 to measure it (that copy stays cached for other entries of the same PNG),
 +    // then loaded with the worked-out numbers
 +    if (is_struct(_s) && (is_string(_xo) || is_string(_yo)))
++        return gnx_resolve_named_origin(arg1, arg2, arg3, _s, _xo, _yo);
++
++    var _of = gnx_resolve_origin_from(arg1, _s, _xo, _yo);
++    _xo = _of[0];
++    _yo = _of[1];
++    var _gnx_org_from = _of[2];
++
++    if (variable_global_exists("gnx_current_loading_mod") && global.gnx_current_loading_mod != "" && ds_map_exists(global.gnx_mod_atlases, global.gnx_current_loading_mod))
 +    {
-+        var _probe_e = gnx_struct_copy(_s);
-+        _probe_e.xorig = is_string(_xo) ? 0 : _xo;
-+        _probe_e.yorig = is_string(_yo) ? 0 : _yo;
-+        var _probe_d = {};
-+        variable_struct_set(_probe_d, arg1, _probe_e);
-+        var _probe = gnx_resolve_sprite_raw(_probe_d, arg1, arg2, arg3);
-+        
-+        if (_probe == arg3 || !gnx_sprite_exists(_probe))
-+            return arg3;
-+        
-+        var _num_e = gnx_struct_copy(_s);
-+        _num_e.xorig = is_string(_xo) ? gnx_origin_named(_xo, gnx_sprite_get_width(_probe), false, arg1) : _xo;
-+        _num_e.yorig = is_string(_yo) ? gnx_origin_named(_yo, gnx_sprite_get_height(_probe), true, arg1) : _yo;
-+        var _num_d = {};
-+        variable_struct_set(_num_d, arg1, _num_e);
-+        return gnx_resolve_sprite_raw(_num_d, arg1, arg2, arg3);
++        var _atref = gnx_resolve_atlas_ref(arg1, arg2, _s, _xo, _yo, _gnx_org_from);
++
++        if (_atref != undefined)
++            return _atref;
 +    }
++
++    var _cache_key = gnx_resolve_cache_key(arg1, arg2, _s, _xo, _yo);
++
++    if (ds_map_exists(global.gnx_sprite_cache, _cache_key))
++    {
++        var _cached = ds_map_find_value(global.gnx_sprite_cache, _cache_key);
++        
++        if (gnx_sprite_exists(_cached))
++            return _cached;
++        
++        ds_map_delete(global.gnx_sprite_cache, _cache_key);
++    }
++    
++    if (is_struct(_s) && variable_struct_exists(_s, "strip"))
++        return gnx_resolve_strip(arg1, arg2, arg3, _s, _xo, _yo, _cache_key);
++
++    var _fps = [];
++    
++    if (!is_struct(_s))
++    {
++        array_push(_fps, arg2 + string(_s));
++    }
++    else if (variable_struct_exists(_s, "frames") && is_array(_s.frames))
++    {
++        var _fa = _s.frames;
++        
++        for (var _fi = 0; _fi < array_length(_fa); _fi++)
++            array_push(_fps, arg2 + _fa[_fi]);
++    }
++    else if (variable_struct_exists(_s, "path"))
++    {
++        array_push(_fps, arg2 + _s.path);
++    }
++    // POPRAWKA (GNX): "folder" = katalog z klatkami (np. "strips/spr_giant_idle_head").
++    // Bierzemy wszystkie .png z numerem na koncu nazwy (x_0.png, x_1.png ... albo 0.png, 1.png ...),
++    // sortujemy po tym numerze, wiec liczbe klatek wyznacza sam folder.
++    else if (variable_struct_exists(_s, "folder"))
++    {
++        _fps = gnx_resolve_folder_frames(arg1, arg2, _s);
++
++        if (array_length(_fps) == 0)
++            return arg3;
++    }
++    // POPRAWKA (GNX): "from_game" + "index" = jedna klatka wanilowego sprite'a jako osobny sprite (np. ikona)
++    else if (variable_struct_exists(_s, "from_game"))
++        return gnx_resolve_from_game(arg1, arg3, _s, _cache_key);
++    else
++    {
++        _log = gnx_log_open();
++        gnx_log_write(_log, "[GNX] WARN " + arg1 + ": no strip/path/frames/folder, returning fallback\n");
++        gnx_log_close(_log);
++        return arg3;
++    }
++    
++    var _loaded = gnx_load_sprite_frames(_fps, _xo, _yo);
++    
++    if (_loaded != -1)
++        ds_map_set(global.gnx_sprite_cache, _cache_key, _loaded);
++    
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX] " + arg1 + ": frames=" + string(array_length(_fps)) + " idx=" + string(_loaded) + " xo=" + string(_xo) + " yo=" + string(_yo) + "\n");
++    gnx_log_close(_log);
++    return (_loaded != -1) ? _loaded : arg3;
++}
++
++// gnx_resolve_sprite_raw: an origin by name (center, bottom ...) measured on a probe load
++function gnx_resolve_named_origin(arg1, arg2, arg3, _s, _xo, _yo)
++{
++    var _probe_e = gnx_struct_copy(_s);
++    _probe_e.xorig = is_string(_xo) ? 0 : _xo;
++    _probe_e.yorig = is_string(_yo) ? 0 : _yo;
++    var _probe_d = {};
++    variable_struct_set(_probe_d, arg1, _probe_e);
++    var _probe = gnx_resolve_sprite_raw(_probe_d, arg1, arg2, arg3);
++    
++    if (_probe == arg3 || !gnx_sprite_exists(_probe))
++        return arg3;
++    
++    var _num_e = gnx_struct_copy(_s);
++    _num_e.xorig = is_string(_xo) ? gnx_origin_named(_xo, gnx_sprite_get_width(_probe), false, arg1) : _xo;
++    _num_e.yorig = is_string(_yo) ? gnx_origin_named(_yo, gnx_sprite_get_height(_probe), true, arg1) : _yo;
++    var _num_d = {};
++    variable_struct_set(_num_d, arg1, _num_e);
++    return gnx_resolve_sprite_raw(_num_d, arg1, arg2, arg3);
++}
++
++// gnx_resolve_sprite_raw: origin_from = [xorig, yorig, true] of a game sprite, else the given ones and false
++function gnx_resolve_origin_from(arg1, _s, _xo, _yo)
++{
 +    var _gnx_org_from = false;
 +
 +    // POPRAWKA (GNX): "origin_from" = nazwa wanilowego sprite'a, z ktorego bierzemy xorig/yorig
@@ -119,37 +204,46 @@
 +        }
 +    }
 +
-+    if (variable_global_exists("gnx_current_loading_mod") && global.gnx_current_loading_mod != "" && ds_map_exists(global.gnx_mod_atlases, global.gnx_current_loading_mod))
++    return [_xo, _yo, _gnx_org_from];
++}
++
++// gnx_resolve_sprite_raw: the loading mod's atlas entry, undefined = not in the atlas (or its strip is used)
++function gnx_resolve_atlas_ref(arg1, arg2, _s, _xo, _yo, _gnx_org_from)
++{
++    var _atref = gnx_atlas_resolve_ref(global.gnx_current_loading_mod, _s);
++
++    // GNX-FIX: an atlas packed with another frame count than the JSON declares plays wrong frames or stands still
++    // (the packer lost the count when the JSON and the file name differed in case). The strip is right, if the
++    // mod still ships it; else the mod is told to pack again (&& = and)
++    if (_atref != undefined && is_struct(_s) && variable_struct_exists(_s, "frames") && is_numeric(_s.frames) && variable_struct_exists(_atref, "frames") && array_length(_atref.frames) != _s.frames)
 +    {
-+        var _atref = gnx_atlas_resolve_ref(global.gnx_current_loading_mod, _s);
++        var _bad_strip = variable_struct_exists(_s, "strip") && file_exists(arg2 + _s.strip);
++        var _bad_log = gnx_log_open();
++        gnx_log_write(_bad_log, "[GNX-WARN] " + global.gnx_current_loading_mod + ": " + arg1 + " has " + string(array_length(_atref.frames)) + " frames in the atlas, the JSON says " + string(_s.frames) + (_bad_strip ? ": using the strip\n" : "\n"));
++        gnx_log_close(_bad_log);
 +
-+        // GNX-FIX: an atlas packed with another frame count than the JSON declares plays wrong frames or stands still
-+        // (the packer lost the count when the JSON and the file name differed in case). The strip is right, if the
-+        // mod still ships it; else the mod is told to pack again (&& = and)
-+        if (_atref != undefined && is_struct(_s) && variable_struct_exists(_s, "frames") && is_numeric(_s.frames) && variable_struct_exists(_atref, "frames") && array_length(_atref.frames) != _s.frames)
-+        {
-+            var _bad_strip = variable_struct_exists(_s, "strip") && file_exists(arg2 + _s.strip);
-+            var _bad_log = gnx_log_open();
-+            gnx_log_write(_bad_log, "[GNX-WARN] " + global.gnx_current_loading_mod + ": " + arg1 + " has " + string(array_length(_atref.frames)) + " frames in the atlas, the JSON says " + string(_s.frames) + (_bad_strip ? ": using the strip\n" : "\n"));
-+            gnx_log_close(_bad_log);
-+
-+            if (_bad_strip)
-+                _atref = undefined;
-+            else
-+                variable_struct_set(global.gnx_atlas_bad_frames, global.gnx_current_loading_mod, arg1);
-+        }
-+
-+        if (_atref != undefined)
-+        {
-+            // Mav (1.4.7.5): the JSON origin (origin_from or a non-zero xorig/yorig) wins over uv.json.
-+            // Returns a copy instead of overwriting the shared atlas entry (the first JSON entry using the file used to win).
-+            if ((_gnx_org_from || _xo != 0 || _yo != 0) && (_atref.xo != _xo || _atref.yo != _yo))
-+                return gnx_sprref_with_origin(_atref, _xo, _yo);
-+            
-+            return _atref;
-+        }
++        if (_bad_strip)
++            _atref = undefined;
++        else
++            variable_struct_set(global.gnx_atlas_bad_frames, global.gnx_current_loading_mod, arg1);
 +    }
-+    
++
++    if (_atref != undefined)
++    {
++        // Mav (1.4.7.5): the JSON origin (origin_from or a non-zero xorig/yorig) wins over uv.json.
++        // Returns a copy instead of overwriting the shared atlas entry (the first JSON entry using the file used to win).
++        if ((_gnx_org_from || _xo != 0 || _yo != 0) && (_atref.xo != _xo || _atref.yo != _yo))
++            return gnx_sprref_with_origin(_atref, _xo, _yo);
++        
++        return _atref;
++    }
++
++    return undefined;
++}
++
++// gnx_resolve_sprite_raw: the sprite cache key of an entry
++function gnx_resolve_cache_key(arg1, arg2, _s, _xo, _yo)
++{
 +    var _cache_key;
 +    
 +    if (is_struct(_s) && variable_struct_exists(_s, "strip"))
@@ -188,167 +282,130 @@
 +    if (is_struct(_s) && !variable_struct_exists(_s, "from_game"))
 +        _cache_key += "#" + string((variable_struct_exists(_s, "frames") && is_real(_s.frames)) ? _s.frames : 1) + "@" + string(_xo) + "," + string(_yo);
 +
-+    if (ds_map_exists(global.gnx_sprite_cache, _cache_key))
++    return _cache_key;
++}
++
++// gnx_resolve_sprite_raw: a strip entry
++function gnx_resolve_strip(arg1, arg2, arg3, _s, _xo, _yo, _cache_key)
++{
++    var _loaded;
++
++    var _path = arg2 + _s.strip;
++    var _n_imgs = is_real(_s.frames) ? _s.frames : 1;
++    
++    // GNX-FIX: a mod with an atlas loads this strip on its own (not in the atlas, or its entry was
++    // left out): counted for the [GNX-PERF] report, each one is an extra texture
++    if (variable_global_exists("gnx_current_loading_mod") && global.gnx_current_loading_mod != "" && ds_map_exists(global.gnx_mod_atlases, global.gnx_current_loading_mod))
 +    {
-+        var _cached = ds_map_find_value(global.gnx_sprite_cache, _cache_key);
++        var _am = ds_map_find_value(global.gnx_mod_atlases, global.gnx_current_loading_mod);
 +        
-+        if (gnx_sprite_exists(_cached))
-+            return _cached;
-+        
-+        ds_map_delete(global.gnx_sprite_cache, _cache_key);
++        if (is_struct(_am) && variable_struct_exists(_am, "strip_loads"))
++            _am.strip_loads++;
 +    }
 +    
-+    if (is_struct(_s) && variable_struct_exists(_s, "strip"))
-+    {
-+        var _path = arg2 + _s.strip;
-+        var _n_imgs = is_real(_s.frames) ? _s.frames : 1;
-+        
-+        // GNX-FIX: a mod with an atlas loads this strip on its own (not in the atlas, or its entry was
-+        // left out): counted for the [GNX-PERF] report, each one is an extra texture
-+        if (variable_global_exists("gnx_current_loading_mod") && global.gnx_current_loading_mod != "" && ds_map_exists(global.gnx_mod_atlases, global.gnx_current_loading_mod))
-+        {
-+            var _am = ds_map_find_value(global.gnx_mod_atlases, global.gnx_current_loading_mod);
-+            
-+            if (is_struct(_am) && variable_struct_exists(_am, "strip_loads"))
-+                _am.strip_loads++;
-+        }
-+        
-+        // GNX-ASYNC: one texture per strip instead of one per frame (see gnx_strip_add)
-+        if (variable_global_exists("gnx_strip_async") && global.gnx_strip_async)
-+            _loaded = gnx_strip_add(_path, _n_imgs, _xo, _yo, variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "", _s.strip);
-+        else
-+            _loaded = sprite_add(_path, _n_imgs, false, false, _xo, _yo);
-+        
-+        if (_loaded != -1)
-+        {
-+            array_push(global.gnx_runtime_sprites, _loaded);
-+            ds_map_set(global.gnx_sprite_cache, _cache_key, _loaded);
-+        }
-+        
-+        _log = gnx_log_open();
-+        gnx_log_write(_log, "[GNX] " + arg1 + ": strip frames=" + string(_n_imgs) + " idx=" + string(_loaded) + "\n");
-+        gnx_log_close(_log);
-+        return (_loaded != -1) ? _loaded : arg3;
-+    }
-+    
-+    var _fps = [];
-+    
-+    if (!is_struct(_s))
-+    {
-+        array_push(_fps, arg2 + string(_s));
-+    }
-+    else if (variable_struct_exists(_s, "frames") && is_array(_s.frames))
-+    {
-+        var _fa = _s.frames;
-+        
-+        for (var _fi = 0; _fi < array_length(_fa); _fi++)
-+            array_push(_fps, arg2 + _fa[_fi]);
-+    }
-+    else if (variable_struct_exists(_s, "path"))
-+    {
-+        array_push(_fps, arg2 + _s.path);
-+    }
-+    // POPRAWKA (GNX): "folder" = katalog z klatkami (np. "strips/spr_giant_idle_head").
-+    // Bierzemy wszystkie .png z numerem na koncu nazwy (x_0.png, x_1.png ... albo 0.png, 1.png ...),
-+    // sortujemy po tym numerze, wiec liczbe klatek wyznacza sam folder.
-+    else if (variable_struct_exists(_s, "folder"))
-+    {
-+        var _fdir = arg2 + string(_s.folder) + "/";
-+
-+        // ! = "nie"; jesli podano sama nazwe folderu, szukamy jej jeszcze w strips/
-+        if (!directory_exists(_fdir) && directory_exists(arg2 + "strips/" + string(_s.folder)))
-+            _fdir = arg2 + "strips/" + string(_s.folder) + "/";
-+
-+        var _flist = [];
-+        var _fnum_c = 0;
-+        var _fname = file_find_first(_fdir + "*.png", 0);
-+
-+        while (_fname != "")
-+        {
-+            var _fnum = gnx_trailing_number(_fname);
-+            array_push(_flist, { file: _fname, num: _fnum });
-+
-+            if (_fnum >= 0)
-+                _fnum_c++;
-+
-+            _fname = file_find_next();
-+        }
-+
-+        file_find_close();
-+        array_sort(_flist, method(undefined, gnx_cmp_frame_num));
-+
-+        for (var _fi = 0; _fi < array_length(_flist); _fi++)
-+        {
-+            // pliki bez numeru pomijamy, chyba ze w folderze nie ma zadnego z numerem (sprite 1-klatkowy)
-+            if (_fnum_c == 0 || _flist[_fi].num >= 0)
-+                array_push(_fps, _fdir + _flist[_fi].file);
-+        }
-+
-+        if (array_length(_fps) == 0)
-+        {
-+            _log = gnx_log_open();
-+            gnx_log_write(_log, "[GNX-WARN] " + arg1 + ": folder '" + _fdir + "' has no .png frames, returning fallback\n");
-+            gnx_log_close(_log);
-+            return arg3;
-+        }
-+    }
-+    // POPRAWKA (GNX): "from_game" + "index" = jedna klatka wanilowego sprite'a jako osobny sprite (np. ikona)
-+    else if (variable_struct_exists(_s, "from_game"))
-+    {
-+        var _gs = asset_get_index(string(_s.from_game));
-+        var _gi = gnx_opt(_s, "index", 0);
-+
-+        if (_gs < 0 || !sprite_exists(_gs))
-+        {
-+            _log = gnx_log_open();
-+            gnx_log_write(_log, "[GNX-WARN] " + arg1 + ": from_game '" + string(_s.from_game) + "' is not a game sprite, returning fallback\n");
-+            gnx_log_close(_log);
-+            return arg3;
-+        }
-+
-+        var _gw = sprite_get_width(_gs);
-+        var _gh = sprite_get_height(_gs);
-+        var _gxo = sprite_get_xoffset(_gs);
-+        var _gyo = sprite_get_yoffset(_gs);
-+        var _gsurf = surface_create(_gw, _gh);
-+        surface_set_target(_gsurf);
-+        draw_clear_alpha(c_black, 0);
-+        // bm_one/bm_zero = kopiujemy piksele 1:1, bez mieszania przezroczystosci z tlem
-+        gpu_set_blendmode_ext(bm_one, bm_zero);
-+        draw_sprite(_gs, _gi, _gxo, _gyo);
-+        gpu_set_blendmode(bm_normal);
-+        surface_reset_target();
-+        var _gnew = sprite_create_from_surface(_gsurf, 0, 0, _gw, _gh, false, false, _gxo, _gyo);
-+        surface_free(_gsurf);
-+
-+        if (_gnew != -1)
-+        {
-+            array_push(global.gnx_runtime_sprites, _gnew);
-+            ds_map_set(global.gnx_sprite_cache, _cache_key, _gnew);
-+        }
-+
-+        _log = gnx_log_open();
-+        gnx_log_write(_log, "[GNX] " + arg1 + ": from_game " + string(_s.from_game) + "[" + string(_gi) + "] idx=" + string(_gnew) + "\n");
-+        gnx_log_close(_log);
-+        return (_gnew != -1) ? _gnew : arg3;
-+    }
++    // GNX-ASYNC: one texture per strip instead of one per frame (see gnx_strip_add)
++    if (variable_global_exists("gnx_strip_async") && global.gnx_strip_async)
++        _loaded = gnx_strip_add(_path, _n_imgs, _xo, _yo, variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "", _s.strip);
 +    else
++        _loaded = sprite_add(_path, _n_imgs, false, false, _xo, _yo);
++    
++    if (_loaded != -1)
 +    {
-+        _log = gnx_log_open();
-+        gnx_log_write(_log, "[GNX] WARN " + arg1 + ": no strip/path/frames/folder, returning fallback\n");
++        array_push(global.gnx_runtime_sprites, _loaded);
++        ds_map_set(global.gnx_sprite_cache, _cache_key, _loaded);
++    }
++    
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX] " + arg1 + ": strip frames=" + string(_n_imgs) + " idx=" + string(_loaded) + "\n");
++    gnx_log_close(_log);
++    return (_loaded != -1) ? _loaded : arg3;
++}
++
++// gnx_resolve_sprite_raw: the numbered .png frames of a folder entry, [] when there are none
++function gnx_resolve_folder_frames(arg1, arg2, _s)
++{
++    var _fps = [];
++    var _fdir = arg2 + string(_s.folder) + "/";
++
++    // ! = "nie"; jesli podano sama nazwe folderu, szukamy jej jeszcze w strips/
++    if (!directory_exists(_fdir) && directory_exists(arg2 + "strips/" + string(_s.folder)))
++        _fdir = arg2 + "strips/" + string(_s.folder) + "/";
++
++    var _flist = [];
++    var _fnum_c = 0;
++    var _fname = file_find_first(_fdir + "*.png", 0);
++
++    while (_fname != "")
++    {
++        var _fnum = gnx_trailing_number(_fname);
++        array_push(_flist, { file: _fname, num: _fnum });
++
++        if (_fnum >= 0)
++            _fnum_c++;
++
++        _fname = file_find_next();
++    }
++
++    file_find_close();
++    array_sort(_flist, method(undefined, gnx_cmp_frame_num));
++
++    for (var _fi = 0; _fi < array_length(_flist); _fi++)
++    {
++        // pliki bez numeru pomijamy, chyba ze w folderze nie ma zadnego z numerem (sprite 1-klatkowy)
++        if (_fnum_c == 0 || _flist[_fi].num >= 0)
++            array_push(_fps, _fdir + _flist[_fi].file);
++    }
++
++    if (array_length(_fps) == 0)
++    {
++        var _log = gnx_log_open();
++        gnx_log_write(_log, "[GNX-WARN] " + arg1 + ": folder '" + _fdir + "' has no .png frames, returning fallback\n");
++        gnx_log_close(_log);
++        return _fps;
++    }
++
++    return _fps;
++}
++
++// gnx_resolve_sprite_raw: one frame of a game sprite as a sprite of its own
++function gnx_resolve_from_game(arg1, arg3, _s, _cache_key)
++{
++    var _gs = asset_get_index(string(_s.from_game));
++    var _gi = gnx_opt(_s, "index", 0);
++
++    if (_gs < 0 || !sprite_exists(_gs))
++    {
++        var _log = gnx_log_open();
++        gnx_log_write(_log, "[GNX-WARN] " + arg1 + ": from_game '" + string(_s.from_game) + "' is not a game sprite, returning fallback\n");
 +        gnx_log_close(_log);
 +        return arg3;
 +    }
-+    
-+    var _loaded = gnx_load_sprite_frames(_fps, _xo, _yo);
-+    
-+    if (_loaded != -1)
-+        ds_map_set(global.gnx_sprite_cache, _cache_key, _loaded);
-+    
++
++    var _gw = sprite_get_width(_gs);
++    var _gh = sprite_get_height(_gs);
++    var _gxo = sprite_get_xoffset(_gs);
++    var _gyo = sprite_get_yoffset(_gs);
++    var _gsurf = surface_create(_gw, _gh);
++    surface_set_target(_gsurf);
++    draw_clear_alpha(c_black, 0);
++    // bm_one/bm_zero = kopiujemy piksele 1:1, bez mieszania przezroczystosci z tlem
++    gpu_set_blendmode_ext(bm_one, bm_zero);
++    draw_sprite(_gs, _gi, _gxo, _gyo);
++    gpu_set_blendmode(bm_normal);
++    surface_reset_target();
++    var _gnew = sprite_create_from_surface(_gsurf, 0, 0, _gw, _gh, false, false, _gxo, _gyo);
++    surface_free(_gsurf);
++
++    if (_gnew != -1)
++    {
++        array_push(global.gnx_runtime_sprites, _gnew);
++        ds_map_set(global.gnx_sprite_cache, _cache_key, _gnew);
++    }
++
 +    var _log = gnx_log_open();
-+    gnx_log_write(_log, "[GNX] " + arg1 + ": frames=" + string(array_length(_fps)) + " idx=" + string(_loaded) + " xo=" + string(_xo) + " yo=" + string(_yo) + "\n");
++    gnx_log_write(_log, "[GNX] " + arg1 + ": from_game " + string(_s.from_game) + "[" + string(_gi) + "] idx=" + string(_gnew) + "\n");
 +    gnx_log_close(_log);
-+    return (_loaded != -1) ? _loaded : arg3;
++    return (_gnew != -1) ? _gnew : arg3;
 +}
 +
 +
@@ -762,33 +819,13 @@
 +// error and is left out; the good ones are added to the type table in name order.
 +function scr_gnx_load_monsters(arg0, arg1)
 +{
-+    var _path = global.gnx_mods_root + arg0 + "/" + arg1;
 +    var _p = "Mod '" + arg0 + "' monsters.json: ";
++    var _rd = gnx_read_json_report(global.gnx_mods_root + arg0 + "/" + arg1, _p + "file '" + arg1 + "' not found", _p + arg1);
 +
-+    if (!file_exists(_path))
-+    {
-+        gnx_report_mod_error(_p + "file '" + arg1 + "' not found");
++    if (!_rd[0])
 +        exit;
-+    }
 +
-+    var _f = file_text_open_read(_path);
-+    var _json = "";
-+
-+    while (!file_text_eof(_f))
-+        _json += file_text_readln(_f);
-+
-+    file_text_close(_f);
-+    var _defs;
-+
-+    try
-+    {
-+        _defs = json_parse(_json);
-+    }
-+    catch (_e)
-+    {
-+        gnx_report_mod_error(_p + arg1 + " invalid (" + string(_e.message) + ")");
-+        exit;
-+    }
++    var _defs = _rd[1];
 +
 +    if (!is_struct(_defs))
 +    {
@@ -796,13 +833,11 @@
 +        exit;
 +    }
 +
-+    var _vanilla = ["goblin", "hobgoblin", "tentacle", "ogre"];
 +    // F56: "tentacle" too (like id 2): a type without a walking body, as the vanilla tentacle (its walk art is never used)
 +    var _likes = ["goblin", "hobgoblin", "ogre", "tentacle"];
 +    var _like_ids = [0, 1, 3, 2];
 +    var _like_food = [0.5, 0.7, 1, 0.5];
 +    var _like_walk = [spr_goblin_walk, spr_hobgoblin_walk, spr_ogre_walk, spr_goblin_walk];
-+    var _known = ["like", "name", "food", "stat", "speed", "idle", "walk", "b_walk", "icon", "heads", "infant_head", "range", "skills", "mood_shift_x", "mood_shift_y", "raid_cat_spacing", "tent", "tent_ej"];
 +    // F56: tent / tent_ej = the moving tentacle of the vanilla tentacle cells (sheets laid out as spr_h_tent_mon / _ej_mon)
 +    var _spr_keys = ["idle", "walk", "b_walk", "icon", "heads", "infant_head", "tent", "tent_ej"];
 +    var _base_dir = global.gnx_mods_root + arg0 + "/";
@@ -819,152 +854,17 @@
 +        if (string_char_at(_k, 1) == "_")  // a comment key, like "_note"
 +            continue;
 +
-+        if (!is_struct(_d))
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': must be an object like {\"like\": \"goblin\"}; left out");
-+            continue;
-+        }
-+
-+        if (array_contains(_vanilla, _k))
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': a game monster, it cannot be declared again; left out");
-+            continue;
-+        }
-+
-+        if (!gnx_mon_type_name_ok(_k))
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': names use a-z, 0-9 and _ (starting with a letter); left out");
-+            continue;
-+        }
-+
-+        // hob, ogr, pN and <name>_pN would clash with the cell keys mon_spr_hob, mon_spr_ogr and mon_spr_<type>_pN
-+        var _rsv = _k == "hob" || _k == "ogr";
-+        var _tail = string_delete(_k, 1, 1);  // after a leading "p"
-+
-+        if (!_rsv && string_char_at(_k, 1) == "p" && _tail != "")
-+            _rsv = string_digits(_tail) == _tail;
-+
-+        var _pn = string_last_pos("_p", _k);
-+        _tail = (_pn > 0) ? string_delete(_k, 1, _pn + 1) : "";  // after the last "_p"
-+
-+        if (!_rsv && _tail != "")
-+            _rsv = string_digits(_tail) == _tail;
-+
-+        if (_rsv)
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': reserved name (cell keys mon_spr_hob, mon_spr_ogr and mon_spr_pN use it); left out");
-+            continue;
-+        }
-+
-+        if (variable_struct_exists(global.gnx_mon_type_ids, _k))
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': already declared by '" + variable_struct_get(global.gnx_mon_types[variable_struct_get(global.gnx_mon_type_ids, _k)], "mod") + "'; left out");
-+            continue;
-+        }
-+
-+        if (!variable_struct_exists(_d, "like"))
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': needs \"like\": \"goblin\", \"hobgoblin\" or \"ogre\"; left out");
-+            continue;
-+        }
-+
-+        var _lk = -1;
-+
-+        for (var _l = 0; _l < 4; _l++)
-+        {
-+            if (is_string(_d.like) && _d.like == _likes[_l])
-+                _lk = _l;
-+        }
++        var _lk = gnx_mon_type_check(_k, _d, _p, _likes);
 +
 +        if (_lk < 0)
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': like '" + string(_d.like) + "' is not goblin, hobgoblin, ogre or tentacle; left out");
 +            continue;
-+        }
-+
-+        var _keys = variable_struct_get_names(_d);
-+        var _unknown = "";
-+
-+        for (var _u = 0; _u < array_length(_keys) && _unknown == ""; _u++)
-+        {
-+            if (!array_contains(_known, _keys[_u]) && string_char_at(_keys[_u], 1) != "_")
-+                _unknown = _keys[_u];
-+        }
-+
-+        if (_unknown != "")
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': unknown key '" + _unknown + "' (known: like, name, food, stat, speed, idle, walk, b_walk, icon, heads, infant_head, range, skills, mood_shift_x, mood_shift_y, raid_cat_spacing, tent, tent_ej); left out");
-+            continue;
-+        }
-+
-+        if (variable_struct_exists(_d, "food") && !(is_numeric(_d.food) && _d.food >= 0))
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': food must be a number of 0 or more; left out");
-+            continue;
-+        }
-+
-+        if (variable_struct_exists(_d, "stat") && !(is_array(_d.stat) && array_length(_d.stat) == 4 && is_numeric(_d.stat[0]) && is_numeric(_d.stat[1]) && is_numeric(_d.stat[2]) && is_numeric(_d.stat[3])))
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': stat must be 4 numbers, one per class; left out");
-+            continue;
-+        }
-+
-+        if (variable_struct_exists(_d, "speed") && !(is_array(_d.speed) && array_length(_d.speed) == 2 && is_numeric(_d.speed[0]) && is_numeric(_d.speed[1]) && _d.speed[0] > 0 && _d.speed[0] <= _d.speed[1]))
-+        {
-+            gnx_report_mod_error(_p + "'" + _k + "': speed must be [min, max] with 0 < min <= max; left out");
-+            continue;
-+        }
 +
 +        // GNX-TYPES (P2): raid rows and skill ids; a bad one is a mod error and the field is ignored (the like's row is copied)
-+        var _range = -1;
-+        var _skills = -1;
-+
-+        if (variable_struct_exists(_d, "range"))
-+        {
-+            var _rok = is_array(_d.range) && array_length(_d.range) == 4;
-+
-+            for (var _rc = 0; _rok && _rc < 4; _rc++)
-+            {
-+                _rok = is_array(_d.range[_rc]) && array_length(_d.range[_rc]) > 0;
-+
-+                for (var _rr = 0; _rok && _rr < array_length(_d.range[_rc]); _rr++)
-+                    _rok = is_numeric(_d.range[_rc][_rr]) && (_d.range[_rc][_rr] == 0 || _d.range[_rc][_rr] == 1);
-+            }
-+
-+            if (_rok)
-+                _range = [gnx_array_copy(_d.range[0]), gnx_array_copy(_d.range[1]), gnx_array_copy(_d.range[2]), gnx_array_copy(_d.range[3])];
-+            else
-+                gnx_report_mod_error(_p + "'" + _k + "': range must be 4 lists of rows, 0 (front) or 1 (back)");
-+        }
-+
-+        if (variable_struct_exists(_d, "skills"))
-+        {
-+            var _sok = is_array(_d.skills) && array_length(_d.skills) == 4;
-+
-+            for (var _sc = 0; _sok && _sc < 4; _sc++)
-+                _sok = is_numeric(_d.skills[_sc]) && _d.skills[_sc] == floor(_d.skills[_sc]) && _d.skills[_sc] >= 0 && _d.skills[_sc] <= 15;
-+
-+            if (_sok)
-+                _skills = [_d.skills[0], _d.skills[1], _d.skills[2], _d.skills[3]];
-+            else
-+                gnx_report_mod_error(_p + "'" + _k + "': skills must be 4 skill ids 0-15");
-+        }
++        var _range = gnx_mon_type_range(_d, _k, _p);
++        var _skills = gnx_mon_type_skills(_d, _k, _p);
 +
 +        // GNX-TYPES (P4): the mood bubble offset (the like's when left out); a bad one is a mod error and the field is ignored
-+        var _mood = [undefined, undefined];
-+
-+        for (var _mi = 0; _mi < 2; _mi++)
-+        {
-+            var _mk = (_mi == 0) ? "mood_shift_x" : "mood_shift_y";
-+
-+            if (!variable_struct_exists(_d, _mk))
-+                continue;
-+
-+            if (is_numeric(variable_struct_get(_d, _mk)))
-+                _mood[_mi] = variable_struct_get(_d, _mk);
-+            else
-+                gnx_report_mod_error(_p + "'" + _k + "': " + _mk + " must be a number");
-+        }
++        var _mood = gnx_mon_type_mood(_d, _k, _p);
 +
 +        if (variable_struct_exists(_d, "raid_cat_spacing") && !_cat_logged)
 +        {
@@ -982,117 +882,10 @@
 +            if (!variable_struct_exists(_d, _sk))
 +                continue;
 +
-+            var _v = variable_struct_get(_d, _sk);
-+            var _spr = -1;
++            var _spr = gnx_mon_type_sprite(_d, _sk, _s, _k, _p, _base_dir, _like_walk[_lk], _likes[_lk], _log);
 +
-+            if (is_string(_v))
-+            {
-+                // a game sprite by name
-+                if (asset_get_type(_v) == asset_sprite)
-+                    _spr = asset_get_index(_v);
-+            }
-+            else if (is_struct(_v) && !(variable_struct_exists(_v, "strip") && !file_exists(_base_dir + string(_v.strip))))
-+            {
-+                _spr = gnx_sprref_bake(gnx_resolve_sprite(_d, _sk, _base_dir, -1));  // an atlas entry becomes a real sprite
-+                // origin_from gives both axes (gnx_resolve_sprite applied it), and a from_game copy has its game sprite's
-+                // origin: like xorig and yorig, they are kept
-+                var _ofr = variable_struct_exists(_v, "origin_from") || variable_struct_exists(_v, "from_game");
-+
-+                if (_s < 3 && variable_struct_exists(_v, "strip") && !is_struct(_spr) && _spr != -1 && sprite_exists(_spr))
-+                {
-+                    // a mod strip (a game sprite named by string keeps its origin and speed): the like's walk speed, and without
-+                    // xorig / yorig the origin at the bottom centre. This sets the origin on the handle itself, which the strip
-+                    // cache (or the baked atlas entry) shares: another use of the same file gets this origin too
-+                    // GNX-ASYNC: gnx_set_speed / gnx_spr_* / gnx_set_offset: right while the strip still loads
-+                    gnx_set_speed(_spr, sprite_get_speed(_like_walk[_lk]), sprite_get_speed_type(_like_walk[_lk]));
-+                    var _ox = (_ofr || variable_struct_exists(_v, "xorig")) ? gnx_spr_xo(_spr) : floor(gnx_spr_w(_spr) / 2);
-+                    var _oy = (_ofr || variable_struct_exists(_v, "yorig")) ? gnx_spr_yo(_spr) : gnx_spr_h(_spr);
-+                    gnx_set_offset(_spr, _ox, _oy);
-+                }
-+                else if (_s >= 3 && !is_struct(_spr) && _spr != -1 && sprite_exists(_spr))
-+                {
-+                    // F56: tent / tent_ej take the origin of the tentacle sheets
-+
-+                    // GNX-TYPES (P4): icon, heads and infant_head without xorig / yorig / origin_from take the origin of the game
-+                    // sheet they stand in for, so the art lands where the vanilla icon does (a mod sprite's own origin is its top
-+                    // left corner), for every object form (strip, path, folder, frames). Like the branch above, this sets the
-+                    // origin on the shared cached handle
-+                    var _van = (_s == 3) ? spr_mon_icon : ((_s == 4) ? spr_mon_icon_head : ((_s == 5) ? spr_infant_ui_head : ((_s == 6) ? spr_h_tent_mon : spr_h_tent_ej_mon)));
-+                    var _iox = (_ofr || variable_struct_exists(_v, "xorig")) ? gnx_spr_xo(_spr) : sprite_get_xoffset(_van);
-+                    var _ioy = (_ofr || variable_struct_exists(_v, "yorig")) ? gnx_spr_yo(_spr) : sprite_get_yoffset(_van);
-+                    gnx_set_offset(_spr, _iox, _ioy);
-+                }
-+            }
-+
-+            // GNX-TYPES (P4): "shift_x" / "shift_y" move the sprite by pixels (positive = right / down): the origin minus the shift,
-+            // on a copy, since the sprite may be shared (a cached strip, the baked atlas entry)
-+            if (is_struct(_v) && !is_struct(_spr) && _spr != -1 && sprite_exists(_spr))
-+            {
-+                var _shx = 0;
-+                var _shy = 0;
-+
-+                if (variable_struct_exists(_v, "shift_x"))
-+                {
-+                    if (is_numeric(_v.shift_x))
-+                        _shx = _v.shift_x;
-+                    else
-+                        gnx_report_mod_error(_p + "'" + _k + "' " + _sk + ": shift_x must be a number");
-+                }
-+
-+                if (variable_struct_exists(_v, "shift_y"))
-+                {
-+                    if (is_numeric(_v.shift_y))
-+                        _shy = _v.shift_y;
-+                    else
-+                        gnx_report_mod_error(_p + "'" + _k + "' " + _sk + ": shift_y must be a number");
-+                }
-+
-+                if (_shx != 0 || _shy != 0)
-+                {
-+                    // kept in the sprite cache by source and shift: a load that keeps the cache (menu return, travel) reuses it
-+                    var _shkey = "gnxshift|" + string(_spr) + "#sx" + string(_shx) + "_sy" + string(_shy);
-+
-+                    if (ds_map_exists(global.gnx_sprite_cache, _shkey) && gnx_sprite_exists(ds_map_find_value(global.gnx_sprite_cache, _shkey)))
-+                    {
-+                        _spr = ds_map_find_value(global.gnx_sprite_cache, _shkey);
-+                    }
-+                    else
-+                    {
-+                        var _src = _spr;
-+                        _spr = sprite_duplicate(gnx_atlas_page_now(_src));  // GNX-ASYNC: a loading strip copies as 1 x 1 for good
-+                        array_push(global.gnx_runtime_sprites, _spr);  // freed with the other runtime sprites at quit
-+                        sprite_set_offset(_spr, gnx_spr_xo(_src) - _shx, gnx_spr_yo(_src) - _shy);
-+
-+                        if (ds_map_exists(global.gnx_sprite_cache, _shkey))
-+                            ds_map_delete(global.gnx_sprite_cache, _shkey);
-+
-+                        ds_map_add(global.gnx_sprite_cache, _shkey, _spr);
-+                    }
-+                }
-+            }
-+
-+            if (is_struct(_spr) || _spr == -1 || !sprite_exists(_spr))
-+            {
-+                gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": sprite not loaded, " + _likes[_lk] + " art used\n");
-+                continue;
-+            }
-+
-+            if (_sk == "heads" && gnx_spr_n(_spr) < 4)
-+            {
-+                gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' heads: needs 4 frames (one per class), like's heads used\n");
-+                continue;
-+            }
-+
-+            // F56: a tentacle sheet has a row of frames per vanilla tentacle cell, as the game's sheet
-+            var _tvan = (_sk == "tent") ? spr_h_tent_mon : ((_sk == "tent_ej") ? spr_h_tent_ej_mon : -1);
-+
-+            if (_tvan != -1 && gnx_spr_n(_spr) < sprite_get_number(_tvan))
-+            {
-+                gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": needs " + string(sprite_get_number(_tvan)) + " frames (as " + sprite_get_name(_tvan) + "), the tinted tentacle used\n");
-+                continue;
-+            }
-+
-+            variable_struct_set(_entry, "spr_" + _sk, _spr);
++            if (_spr != -1)
++                variable_struct_set(_entry, "spr_" + _sk, _spr);
 +        }
 +
 +        _entry.own_art = _entry.spr_idle != -1 && _entry.spr_walk != -1;
@@ -1103,6 +896,328 @@
 +    }
 +
 +    gnx_log_close(_log);
++}
++
++// monsters.json: a type's name and like are valid (else a mod error); its like index, -1 = left out
++function gnx_mon_type_check(_k, _d, _p, _likes)
++{
++    var _vanilla = ["goblin", "hobgoblin", "tentacle", "ogre"];
++    if (!is_struct(_d))
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': must be an object like {\"like\": \"goblin\"}; left out");
++        return -1;
++    }
++
++    if (array_contains(_vanilla, _k))
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': a game monster, it cannot be declared again; left out");
++        return -1;
++    }
++
++    if (!gnx_mon_type_name_ok(_k))
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': names use a-z, 0-9 and _ (starting with a letter); left out");
++        return -1;
++    }
++
++    var _rsv = gnx_mon_type_reserved(_k);
++
++    if (_rsv)
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': reserved name (cell keys mon_spr_hob, mon_spr_ogr and mon_spr_pN use it); left out");
++        return -1;
++    }
++
++    if (variable_struct_exists(global.gnx_mon_type_ids, _k))
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': already declared by '" + variable_struct_get(global.gnx_mon_types[variable_struct_get(global.gnx_mon_type_ids, _k)], "mod") + "'; left out");
++        return -1;
++    }
++
++    if (!variable_struct_exists(_d, "like"))
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': needs \"like\": \"goblin\", \"hobgoblin\" or \"ogre\"; left out");
++        return -1;
++    }
++
++    var _lk = -1;
++
++    for (var _l = 0; _l < 4; _l++)
++    {
++        if (is_string(_d.like) && _d.like == _likes[_l])
++            _lk = _l;
++    }
++
++    if (_lk < 0)
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': like '" + string(_d.like) + "' is not goblin, hobgoblin, ogre or tentacle; left out");
++        return -1;
++    }
++
++    if (!gnx_mon_type_fields_ok(_d, _k, _p))
++        return -1;
++
++    return _lk;
++}
++
++// monsters.json: a name the cell keys use (hob, ogr, pN, <name>_pN)
++function gnx_mon_type_reserved(_k)
++{
++    // hob, ogr, pN and <name>_pN would clash with the cell keys mon_spr_hob, mon_spr_ogr and mon_spr_<type>_pN
++    var _rsv = _k == "hob" || _k == "ogr";
++    var _tail = string_delete(_k, 1, 1);  // after a leading "p"
++
++    if (!_rsv && string_char_at(_k, 1) == "p" && _tail != "")
++        _rsv = string_digits(_tail) == _tail;
++
++    var _pn = string_last_pos("_p", _k);
++    _tail = (_pn > 0) ? string_delete(_k, 1, _pn + 1) : "";  // after the last "_p"
++
++    if (!_rsv && _tail != "")
++        _rsv = string_digits(_tail) == _tail;
++
++    return _rsv;
++}
++
++// monsters.json: no unknown key, and food / stat / speed have their shape (else a mod error)
++function gnx_mon_type_fields_ok(_d, _k, _p)
++{
++    var _known = ["like", "name", "food", "stat", "speed", "idle", "walk", "b_walk", "icon", "heads", "infant_head", "range", "skills", "mood_shift_x", "mood_shift_y", "raid_cat_spacing", "tent", "tent_ej"];
++
++    var _keys = variable_struct_get_names(_d);
++    var _unknown = "";
++
++    for (var _u = 0; _u < array_length(_keys) && _unknown == ""; _u++)
++    {
++        if (!array_contains(_known, _keys[_u]) && string_char_at(_keys[_u], 1) != "_")
++            _unknown = _keys[_u];
++    }
++
++    if (_unknown != "")
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': unknown key '" + _unknown + "' (known: like, name, food, stat, speed, idle, walk, b_walk, icon, heads, infant_head, range, skills, mood_shift_x, mood_shift_y, raid_cat_spacing, tent, tent_ej); left out");
++        return false;
++    }
++
++    if (variable_struct_exists(_d, "food") && !(is_numeric(_d.food) && _d.food >= 0))
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': food must be a number of 0 or more; left out");
++        return false;
++    }
++
++    if (variable_struct_exists(_d, "stat") && !(is_array(_d.stat) && array_length(_d.stat) == 4 && is_numeric(_d.stat[0]) && is_numeric(_d.stat[1]) && is_numeric(_d.stat[2]) && is_numeric(_d.stat[3])))
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': stat must be 4 numbers, one per class; left out");
++        return false;
++    }
++
++    if (variable_struct_exists(_d, "speed") && !(is_array(_d.speed) && array_length(_d.speed) == 2 && is_numeric(_d.speed[0]) && is_numeric(_d.speed[1]) && _d.speed[0] > 0 && _d.speed[0] <= _d.speed[1]))
++    {
++        gnx_report_mod_error(_p + "'" + _k + "': speed must be [min, max] with 0 < min <= max; left out");
++        return false;
++    }
++
++    return true;
++}
++
++// monsters.json: range rows, -1 = the like's
++function gnx_mon_type_range(_d, _k, _p)
++{
++    var _range = -1;
++
++    if (variable_struct_exists(_d, "range"))
++    {
++        var _rok = is_array(_d.range) && array_length(_d.range) == 4;
++
++        for (var _rc = 0; _rok && _rc < 4; _rc++)
++        {
++            _rok = is_array(_d.range[_rc]) && array_length(_d.range[_rc]) > 0;
++
++            for (var _rr = 0; _rok && _rr < array_length(_d.range[_rc]); _rr++)
++                _rok = is_numeric(_d.range[_rc][_rr]) && (_d.range[_rc][_rr] == 0 || _d.range[_rc][_rr] == 1);
++        }
++
++        if (_rok)
++            _range = [gnx_array_copy(_d.range[0]), gnx_array_copy(_d.range[1]), gnx_array_copy(_d.range[2]), gnx_array_copy(_d.range[3])];
++        else
++            gnx_report_mod_error(_p + "'" + _k + "': range must be 4 lists of rows, 0 (front) or 1 (back)");
++    }
++
++    return _range;
++}
++
++// monsters.json: skill ids, -1 = the like's
++function gnx_mon_type_skills(_d, _k, _p)
++{
++    var _skills = -1;
++
++    if (variable_struct_exists(_d, "skills"))
++    {
++        var _sok = is_array(_d.skills) && array_length(_d.skills) == 4;
++
++        for (var _sc = 0; _sok && _sc < 4; _sc++)
++            _sok = is_numeric(_d.skills[_sc]) && _d.skills[_sc] == floor(_d.skills[_sc]) && _d.skills[_sc] >= 0 && _d.skills[_sc] <= 15;
++
++        if (_sok)
++            _skills = [_d.skills[0], _d.skills[1], _d.skills[2], _d.skills[3]];
++        else
++            gnx_report_mod_error(_p + "'" + _k + "': skills must be 4 skill ids 0-15");
++    }
++
++    return _skills;
++}
++
++// monsters.json: mood bubble offset [x, y], undefined = the like's
++function gnx_mon_type_mood(_d, _k, _p)
++{
++    var _mood = [undefined, undefined];
++
++    for (var _mi = 0; _mi < 2; _mi++)
++    {
++        var _mk = (_mi == 0) ? "mood_shift_x" : "mood_shift_y";
++
++        if (!variable_struct_exists(_d, _mk))
++            continue;
++
++        if (is_numeric(variable_struct_get(_d, _mk)))
++            _mood[_mi] = variable_struct_get(_d, _mk);
++        else
++            gnx_report_mod_error(_p + "'" + _k + "': " + _mk + " must be a number");
++    }
++
++    return _mood;
++}
++
++// monsters.json: one sprite key of a type; -1 when it is not used (the like's art)
++function gnx_mon_type_sprite(_d, _sk, _s, _k, _p, _base_dir, _walk, _like_name, _log)
++{
++    var _v = variable_struct_get(_d, _sk);
++    var _spr = gnx_mon_spr_load(_d, _sk, _s, _v, _base_dir, _walk);
++
++    // GNX-TYPES (P4): "shift_x" / "shift_y" move the sprite by pixels (positive = right / down): the origin minus the shift,
++    // on a copy, since the sprite may be shared (a cached strip, the baked atlas entry)
++    _spr = gnx_mon_spr_shift(_spr, _v, _k, _sk, _p);
++
++    if (is_struct(_spr) || _spr == -1 || !sprite_exists(_spr))
++    {
++        gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": sprite not loaded, " + _like_name + " art used\n");
++        return -1;
++    }
++
++    if (_sk == "heads" && gnx_spr_n(_spr) < 4)
++    {
++        gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' heads: needs 4 frames (one per class), like's heads used\n");
++        return -1;
++    }
++
++    // F56: a tentacle sheet has a row of frames per vanilla tentacle cell, as the game's sheet
++    var _tvan = (_sk == "tent") ? spr_h_tent_mon : ((_sk == "tent_ej") ? spr_h_tent_ej_mon : -1);
++
++    if (_tvan != -1 && gnx_spr_n(_spr) < sprite_get_number(_tvan))
++    {
++        gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": needs " + string(sprite_get_number(_tvan)) + " frames (as " + sprite_get_name(_tvan) + "), the tinted tentacle used\n");
++        return -1;
++    }
++
++    return _spr;
++}
++
++// monsters.json: loads a sprite key and sets its origin
++function gnx_mon_spr_load(_d, _sk, _s, _v, _base_dir, _walk)
++{
++    var _spr = -1;
++
++    if (is_string(_v))
++    {
++        // a game sprite by name
++        if (asset_get_type(_v) == asset_sprite)
++            _spr = asset_get_index(_v);
++    }
++    else if (is_struct(_v) && !(variable_struct_exists(_v, "strip") && !file_exists(_base_dir + string(_v.strip))))
++    {
++        _spr = gnx_sprref_bake(gnx_resolve_sprite(_d, _sk, _base_dir, -1));  // an atlas entry becomes a real sprite
++        // origin_from gives both axes (gnx_resolve_sprite applied it), and a from_game copy has its game sprite's
++        // origin: like xorig and yorig, they are kept
++        var _ofr = variable_struct_exists(_v, "origin_from") || variable_struct_exists(_v, "from_game");
++
++        if (_s < 3 && variable_struct_exists(_v, "strip") && !is_struct(_spr) && _spr != -1 && sprite_exists(_spr))
++        {
++            // a mod strip (a game sprite named by string keeps its origin and speed): the like's walk speed, and without
++            // xorig / yorig the origin at the bottom centre. This sets the origin on the handle itself, which the strip
++            // cache (or the baked atlas entry) shares: another use of the same file gets this origin too
++            // GNX-ASYNC: gnx_set_speed / gnx_spr_* / gnx_set_offset: right while the strip still loads
++            gnx_set_speed(_spr, sprite_get_speed(_walk), sprite_get_speed_type(_walk));
++            var _ox = (_ofr || variable_struct_exists(_v, "xorig")) ? gnx_spr_xo(_spr) : floor(gnx_spr_w(_spr) / 2);
++            var _oy = (_ofr || variable_struct_exists(_v, "yorig")) ? gnx_spr_yo(_spr) : gnx_spr_h(_spr);
++            gnx_set_offset(_spr, _ox, _oy);
++        }
++        else if (_s >= 3 && !is_struct(_spr) && _spr != -1 && sprite_exists(_spr))
++        {
++            // F56: tent / tent_ej take the origin of the tentacle sheets
++
++            // GNX-TYPES (P4): icon, heads and infant_head without xorig / yorig / origin_from take the origin of the game
++            // sheet they stand in for, so the art lands where the vanilla icon does (a mod sprite's own origin is its top
++            // left corner), for every object form (strip, path, folder, frames). Like the branch above, this sets the
++            // origin on the shared cached handle
++            var _van = (_s == 3) ? spr_mon_icon : ((_s == 4) ? spr_mon_icon_head : ((_s == 5) ? spr_infant_ui_head : ((_s == 6) ? spr_h_tent_mon : spr_h_tent_ej_mon)));
++            var _iox = (_ofr || variable_struct_exists(_v, "xorig")) ? gnx_spr_xo(_spr) : sprite_get_xoffset(_van);
++            var _ioy = (_ofr || variable_struct_exists(_v, "yorig")) ? gnx_spr_yo(_spr) : sprite_get_yoffset(_van);
++            gnx_set_offset(_spr, _iox, _ioy);
++        }
++    }
++
++    return _spr;
++}
++
++// monsters.json: shift_x / shift_y, on a cached copy of the sprite
++function gnx_mon_spr_shift(_spr, _v, _k, _sk, _p)
++{
++    if (is_struct(_v) && !is_struct(_spr) && _spr != -1 && sprite_exists(_spr))
++    {
++        var _shx = 0;
++        var _shy = 0;
++
++        if (variable_struct_exists(_v, "shift_x"))
++        {
++            if (is_numeric(_v.shift_x))
++                _shx = _v.shift_x;
++            else
++                gnx_report_mod_error(_p + "'" + _k + "' " + _sk + ": shift_x must be a number");
++        }
++
++        if (variable_struct_exists(_v, "shift_y"))
++        {
++            if (is_numeric(_v.shift_y))
++                _shy = _v.shift_y;
++            else
++                gnx_report_mod_error(_p + "'" + _k + "' " + _sk + ": shift_y must be a number");
++        }
++
++        if (_shx != 0 || _shy != 0)
++        {
++            // kept in the sprite cache by source and shift: a load that keeps the cache (menu return, travel) reuses it
++            var _shkey = "gnxshift|" + string(_spr) + "#sx" + string(_shx) + "_sy" + string(_shy);
++
++            if (ds_map_exists(global.gnx_sprite_cache, _shkey) && gnx_sprite_exists(ds_map_find_value(global.gnx_sprite_cache, _shkey)))
++            {
++                _spr = ds_map_find_value(global.gnx_sprite_cache, _shkey);
++            }
++            else
++            {
++                var _src = _spr;
++                _spr = sprite_duplicate(gnx_atlas_page_now(_src));  // GNX-ASYNC: a loading strip copies as 1 x 1 for good
++                array_push(global.gnx_runtime_sprites, _spr);  // freed with the other runtime sprites at quit
++                sprite_set_offset(_spr, gnx_spr_xo(_src) - _shx, gnx_spr_yo(_src) - _shy);
++
++                if (ds_map_exists(global.gnx_sprite_cache, _shkey))
++                    ds_map_delete(global.gnx_sprite_cache, _shkey);
++
++                ds_map_add(global.gnx_sprite_cache, _shkey, _spr);
++            }
++        }
++    }
++
++    return _spr;
 +}
 +
 +
@@ -1405,50 +1520,7 @@
 +
 +function scr_gnx_register_cell(arg0, arg1)
 +{
-+    var _h;
-+    
-+    // GNX-FIX: an h_type that is not a number: a number written as text ("24680") is read as that number; any
-+    // other value is a mod error and the cell gets its hashed id, as without h_type. Before, the text went into the
-+    // cell registry as it was, and the game stopped at the first such cell built or loaded (scr_set_slot_h_data:
-+    // spr_slot not set). ! = not
-+    var _h_ok = variable_struct_exists(arg0, "h_type");
-+    
-+    if (_h_ok && !is_numeric(arg0.h_type))
-+    {
-+        // undefined: gnx_json_num found no number in it (== = equal)
-+        var _hn = gnx_json_num(arg0.h_type, undefined);
-+        
-+        if (_hn == undefined)
-+        {
-+            gnx_report_mod_error("Mod '" + string(arg1) + "': cell '" + string(variable_struct_exists(arg0, "name") ? arg0.name : "?") + "' has h_type " + string(arg0.h_type) + ", not a number; it gets its own id, as without h_type");
-+            _h_ok = false;
-+        }
-+        else
-+        {
-+            arg0.h_type = _hn;
-+        }
-+    }
-+    
-+    // GNX-FIX: and a whole number of 0 or more: -1 means "no cell" to the game, and a fraction (12.5) is the ID of no
-+    // cell list. Such a value is a mod error and the cell gets its hashed id too (|| = or, != = not equal)
-+    if (_h_ok && (arg0.h_type < 0 || arg0.h_type != floor(arg0.h_type)))
-+    {
-+        gnx_report_mod_error("Mod '" + string(arg1) + "': cell '" + string(variable_struct_exists(arg0, "name") ? arg0.name : "?") + "' has h_type " + string(arg0.h_type) + ", not a whole number of 0 or more; it gets its own id, as without h_type");
-+        _h_ok = false;
-+    }
-+    
-+    if (_h_ok)
-+    {
-+        _h = arg0.h_type;
-+    }
-+    else
-+    {
-+        var _cname = gnx_opt(arg0, "name", "");
-+        _h = gnx_hash_cell_id(arg1 + "." + _cname);
-+        
-+        while (ds_map_exists(global.cell_registry, _h))
-+            _h = 100 + (((_h - 100) + 1) % 9900);
-+    }
++    var _h = gnx_cell_id(arg0, arg1);
 +    
 +    if (ds_map_find_value(global.cell_registry, _h) != undefined)
 +    {
@@ -1461,34 +1533,10 @@
 +        gnx_ug_fill_defaults(arg0, arg1);
 +    
 +    // A new cell (not a vanilla patch) needs a complete physical block; reject it instead of crashing
-+    var _req = ["allow_preg", "max_mon_num", "anal", "slot_dirt_init", "scr_idle", "scr_h", "scr_draw", "hand_x", "hand_y", "hand_xscale", "hand_angle", "sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y"];
 +    var _cn = variable_struct_exists(arg0, "name") ? arg0.name : ("h_type " + string(_h));
 +
-+    if (!variable_struct_exists(arg0, "category"))
-+    {
-+        gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "' has no category (build menu tab, see GNX_MODDING.md) - cell skipped");
++    if (!gnx_cell_new_ok(arg0, arg1, _cn))
 +        exit;
-+    }
-+
-+    if (!variable_struct_exists(arg0, "physical") || !is_struct(arg0.physical))
-+    {
-+        gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "' has no physical block (required for new cells, see GNX_MODDING.md section 9) - cell skipped");
-+        exit;
-+    }
-+
-+    var _missing = "";
-+
-+    for (var _ri = 0; _ri < array_length(_req); _ri++)
-+    {
-+        if (!variable_struct_exists(arg0.physical, _req[_ri]))
-+            _missing += (" " + _req[_ri]);
-+    }
-+
-+    if (_missing != "")
-+    {
-+        gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "' physical is missing:" + _missing + " - cell skipped");
-+        exit;
-+    }
 +
 +    if (variable_struct_exists(arg0, "name"))
 +        gnx_name_map_add(global.gnx_cell_name_to_id, arg1, arg0.name, _h);
@@ -1498,97 +1546,27 @@
 +    var _base_dir = global.gnx_mods_root + arg1 + "/";
 +    var _char_row = gnx_opt(_phys, "character_row", 0);
 +    var _spr_row_pos = _h - _char_row - 1;
-+    var _raw_layers = _phys.layers;
-+    var _n_layers = array_length(_raw_layers);
-+    var _spr_slot = array_create(_n_layers);
-+    
-+    for (var _li = 0; _li < _n_layers; _li++)
-+    {
-+        var _rl = _raw_layers[_li];
-+        var _spr = gnx_resolve_layer_sprite(_rl[1], _sprites_dict, _base_dir);
-+        
-+        if (array_length(_rl) >= 5)
-+            _spr_slot[_li] = [_rl[0], _spr, _rl[2], _rl[3], _rl[4]];
-+        else
-+            _spr_slot[_li] = [_rl[0], _spr, _rl[2], _rl[3]];
-+    }
 +    
 +    var _hspr_mode = (variable_struct_exists(arg0, "human_spr") && variable_struct_exists(arg0.human_spr, "mode")) ? arg0.human_spr.mode : "base+class";
 +
 +    // human_spr is optional (docs: base+class is the default); base_body follows the cell kind
 +    var _hspr_cat = variable_struct_exists(arg0, "category") ? string(arg0.category) : "";
-+    var _hspr_st = gnx_opt(arg0, "slot_type", 0);
-+    var _hspr_body = (string_copy(_hspr_cat, 1, 2) == "b_" || _hspr_st == 2) ? "big" : ((string_copy(_hspr_cat, 1, 2) == "t_" || _hspr_st == 3) ? "tent" : "standard");
++    var _hspr_body = gnx_cell_base_body(arg0, _hspr_cat);
 +
-+    if (variable_struct_exists(arg0, "human_spr") && variable_struct_exists(arg0.human_spr, "base_body"))
-+        _hspr_body = arg0.human_spr.base_body;
-+    
-+    if (_hspr_mode == "fixed" || _hspr_mode == "class_map")
-+    {
-+        var _essential_types = [10, 6, 7, 8, 9];
-+        
-+        for (var _ei = 0; _ei < array_length(_essential_types); _ei++)
-+        {
-+            var _etype = _essential_types[_ei];
-+            var _found = false;
-+            
-+            for (var _li2 = 0; _li2 < array_length(_spr_slot); _li2++)
-+            {
-+                if (_spr_slot[_li2][0] == _etype)
-+                {
-+                    _found = true;
-+                    break;
-+                }
-+            }
-+            
-+            if (!_found)
-+            {
-+                if (_etype == 10)
-+                    array_push(_spr_slot, [_etype, -1, -2, -1, false, -1]);
-+                else
-+                    array_push(_spr_slot, [_etype, -1, false, -1, false]);
-+            }
-+        }
-+    }
-+    
-+    var _scr_idle = gnx_resolve_script(_phys.scr_idle);
++    var _spr_slot = gnx_cell_layers(_phys.layers, _sprites_dict, _base_dir, _hspr_mode);
++
 +    var _raw_h = _phys.scr_h;
 +    var _n_h = array_length(_raw_h);
-+    var _scr_h = array_create(_n_h);
-+    
-+    for (var _si = 0; _si < _n_h; _si++)
-+        _scr_h[_si] = gnx_resolve_script(_raw_h[_si]);
-+    
-+    // GNX-INTER: an underground scene gets the four intermission scripts as scr_h[5] ... scr_h[8]
-+    // (idle_start, start_loop, loop_ej, ej_birth); its scripts jump to them by these numbers
-+    if (is_string(_phys.scr_idle) && _phys.scr_idle == "scr_slot_h_gnx_ug_idle" && _n_h == 5)
-+        gnx_inter_push_scripts(_scr_h);
-+    
++    var _scr_idle = gnx_resolve_script(_phys.scr_idle);
++    var _scr_h = gnx_cell_scripts(_phys);
++
 +    var _scr_draw = gnx_resolve_script(_phys.scr_draw);
 +    var _sp_spr_raw = gnx_opt(_phys, "sp_spr", -1);
 +    var _sp_spr = gnx_resolve_layer_sprite(_sp_spr_raw, _sprites_dict, _base_dir);
-+    var _spr_wall = -1;
-+    
-+    if (_sprites_dict != undefined && variable_struct_exists(_sprites_dict, "wall"))
-+        _spr_wall = gnx_resolve_sprite(_sprites_dict, "wall", _base_dir, -1);
-+    
-+    // GNX-UG: an underground cell without its own wall uses the GNX one
-+    // GNX-WALL: a second wall (sprites.wall_2); the cell's swap button switches between the two walls
-+    var _spr_wall2 = -1;
-+    
-+    if (_sprites_dict != undefined && variable_struct_exists(_sprites_dict, "wall_2"))
-+        _spr_wall2 = gnx_resolve_sprite(_sprites_dict, "wall_2", _base_dir, -1);
-+    
-+    // GNX-WALL: an underground cell without its own walls gets the two GNX ones (as tentacle cells
-+    // have two backgrounds); a mod that gives its own wall but no wall_2 keeps only its wall
-+    if (_spr_wall == -1 && _hspr_cat == "ug_breed")
-+    {
-+        _spr_wall = global.gnx_ug_assets.wall;
-+        
-+        if (_spr_wall2 == -1)
-+            _spr_wall2 = global.gnx_ug_assets.wall2;
-+    }
-+    
++    var _walls = gnx_cell_walls(_sprites_dict, _base_dir, _hspr_cat);
++    var _spr_wall = _walls[0];
++    var _spr_wall2 = _walls[1];
++
 +    var _cell = 
 +    {
 +        h_type: _h,
@@ -1641,19 +1619,7 @@
 +    // other entries next to it are left out, so only the places script runs (audit 25)
 +    _cp.gnx_places = gnx_places_check(_raw_h, _phys.max_mon_num, _cn);
 +    
-+    // GNX-PLACES-INTER: physical.join_skip true = a monster that comes into a scene already running skips
-+    // what the captive has already played (start, start_loop); without it a late monster plays its start
-+    // and goes on to the loop without start_loop. Only cells with independent places run it.
-+    _cp.gnx_join_skip = false;
-+    
-+    if (variable_struct_exists(_phys, "join_skip"))
-+    {
-+        _cp.gnx_join_skip = gnx_json_bool(_phys.join_skip, false, _cn, "physical.join_skip");
-+        
-+        // ! = not: a cell with one shared scene has nothing to skip
-+        if (!_cp.gnx_places)
-+            gnx_report_mod_error("Cell '" + string(_cn) + "': physical.join_skip works only with scr_slot_h_gnx_places (independent places); ignored");
-+    }
++    gnx_cell_parse_join_skip(_phys, _cn, _cp);
 +    
 +    if (_cp.gnx_places && _n_h != 1)
 +        _cp.scr_slot_template.h = [gnx_resolve_script("scr_slot_h_gnx_places")];
@@ -1674,6 +1640,260 @@
 +    _cp.gnx_no_transfer = _hspr_cat == "ug_breed" || _gnx_ug_scene;
 +    gnx_cell_parse_transfer(arg0, _cn, _cp, _gnx_ug_scene, _hspr_body, _hspr_mode, _phys, _sprites_dict);
 +    
++    gnx_cell_parse_ej(_phys, _cn, _cp);
++    gnx_cell_parse_ug_frames(arg0, _cn, _cp, _gnx_ug_scene, _hspr_body, _phys, _sprites_dict);
++    gnx_cell_parse_places_speed(arg0, _cell, _cn, _cp, _gnx_ug_scene, _hspr_body, _hspr_mode, _phys, _sprites_dict);
++    
++    gnx_cell_parse_tent(arg0, _cell, _cn, _sprites_dict, _base_dir);
++
++    _cell.gnx_infant = variable_struct_exists(arg0, "infant_spr") ? gnx_resolve_layer_sprite(arg0.infant_spr, _sprites_dict, _base_dir) : -1;
++    
++    // GNX-UG: milking overlay per phase (0 start, 1 idle, 2 loop, 3 ej, 4 birth; GNX-INTER: 6-9 the
++    // intermissions idle_start, start_loop, loop_ej, ej_birth; index 5 is not used), drawn by layer type 21.
++    // GNX-BYCLASS: gnx_milk_tables builds the tables (strip, own clock, frames) of one milk_spr block: the
++    // cell's own here, a class's own below
++    var _mfr = undefined;
++    gnx_cell_parse_milk(arg0, _base_dir, _cell, _cn, _cp, _gnx_ug_scene, _mfr, _sprites_dict, _char_row);
++    gnx_cell_parse_underground_and_props(arg0, arg1, _base_dir, _cell, _cn, _cp, _h, _phys, _sprites_dict);
++    ds_map_add(global.cell_registry, _h, _cell);
++    var _log2 = gnx_log_open();
++    gnx_log_write(_log2, "[GNX] cell sprites h=" + string(_h) + ":");
++    
++    for (var _di = 0; _di < array_length(_spr_slot); _di++)
++        gnx_log_write(_log2, " [" + string(_di) + "]=" + string(_spr_slot[_di][1]));
++    
++    gnx_log_write(_log2, "\n");
++    gnx_log_close(_log2);
++    var _cat = arg0.category;
++    gnx_cell_add_to_category(_cat, _h);
++    
++    var _reg_entry = 
++    {
++        h_type: _h,
++        category: _cat
++    };
++    
++    if (variable_struct_exists(arg0, "locked") && arg0.locked == true)
++        _reg_entry.locked = true;
++    
++    array_push(global.gnx_registered_cells, _reg_entry);
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX] cell OK: h=" + string(_h) + " name=" + string(_cn) + " cat=" + string(_cat) + "\n");
++    gnx_log_close(_log);
++}
++
++// scr_gnx_register_cell: the cell's h_type (a bad one is a mod error and the cell gets its hashed id)
++function gnx_cell_id(arg0, arg1)
++{
++    var _h;
++    
++    // GNX-FIX: an h_type that is not a number: a number written as text ("24680") is read as that number; any
++    // other value is a mod error and the cell gets its hashed id, as without h_type. Before, the text went into the
++    // cell registry as it was, and the game stopped at the first such cell built or loaded (scr_set_slot_h_data:
++    // spr_slot not set). ! = not
++    var _h_ok = variable_struct_exists(arg0, "h_type");
++    
++    if (_h_ok && !is_numeric(arg0.h_type))
++    {
++        // undefined: gnx_json_num found no number in it (== = equal)
++        var _hn = gnx_json_num(arg0.h_type, undefined);
++        
++        if (_hn == undefined)
++        {
++            gnx_report_mod_error("Mod '" + string(arg1) + "': cell '" + string(variable_struct_exists(arg0, "name") ? arg0.name : "?") + "' has h_type " + string(arg0.h_type) + ", not a number; it gets its own id, as without h_type");
++            _h_ok = false;
++        }
++        else
++        {
++            arg0.h_type = _hn;
++        }
++    }
++    
++    // GNX-FIX: and a whole number of 0 or more: -1 means "no cell" to the game, and a fraction (12.5) is the ID of no
++    // cell list. Such a value is a mod error and the cell gets its hashed id too (|| = or, != = not equal)
++    if (_h_ok && (arg0.h_type < 0 || arg0.h_type != floor(arg0.h_type)))
++    {
++        gnx_report_mod_error("Mod '" + string(arg1) + "': cell '" + string(variable_struct_exists(arg0, "name") ? arg0.name : "?") + "' has h_type " + string(arg0.h_type) + ", not a whole number of 0 or more; it gets its own id, as without h_type");
++        _h_ok = false;
++    }
++    
++    if (_h_ok)
++    {
++        _h = arg0.h_type;
++    }
++    else
++    {
++        var _cname = gnx_opt(arg0, "name", "");
++        _h = gnx_hash_cell_id(arg1 + "." + _cname);
++        
++        while (ds_map_exists(global.cell_registry, _h))
++            _h = 100 + (((_h - 100) + 1) % 9900);
++    }
++
++    return _h;
++}
++
++// scr_gnx_register_cell: a new cell has a category and a complete physical block (else a mod error)
++function gnx_cell_new_ok(arg0, arg1, _cn)
++{
++    var _req = ["allow_preg", "max_mon_num", "anal", "slot_dirt_init", "scr_idle", "scr_h", "scr_draw", "hand_x", "hand_y", "hand_xscale", "hand_angle", "sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y"];
++
++    if (!variable_struct_exists(arg0, "category"))
++    {
++        gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "' has no category (build menu tab, see GNX_MODDING.md) - cell skipped");
++        return false;
++    }
++
++    if (!variable_struct_exists(arg0, "physical") || !is_struct(arg0.physical))
++    {
++        gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "' has no physical block (required for new cells, see GNX_MODDING.md section 9) - cell skipped");
++        return false;
++    }
++
++    var _missing = "";
++
++    for (var _ri = 0; _ri < array_length(_req); _ri++)
++    {
++        if (!variable_struct_exists(arg0.physical, _req[_ri]))
++            _missing += (" " + _req[_ri]);
++    }
++
++    if (_missing != "")
++    {
++        gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "' physical is missing:" + _missing + " - cell skipped");
++        return false;
++    }
++
++    return true;
++}
++
++// scr_gnx_register_cell: human_spr.base_body, else the body of the cell's kind
++function gnx_cell_base_body(arg0, _hspr_cat)
++{
++    var _hspr_st = gnx_opt(arg0, "slot_type", 0);
++    var _hspr_body = (string_copy(_hspr_cat, 1, 2) == "b_" || _hspr_st == 2) ? "big" : ((string_copy(_hspr_cat, 1, 2) == "t_" || _hspr_st == 3) ? "tent" : "standard");
++
++    if (variable_struct_exists(arg0, "human_spr") && variable_struct_exists(arg0.human_spr, "base_body"))
++        _hspr_body = arg0.human_spr.base_body;
++
++    return _hspr_body;
++}
++
++// scr_gnx_register_cell: physical.layers with their sprites; fixed and class_map cells get the layers they need
++function gnx_cell_layers(_raw_layers, _sprites_dict, _base_dir, _hspr_mode)
++{
++    var _n_layers = array_length(_raw_layers);
++    var _spr_slot = array_create(_n_layers);
++    
++    for (var _li = 0; _li < _n_layers; _li++)
++    {
++        var _rl = _raw_layers[_li];
++        var _spr = gnx_resolve_layer_sprite(_rl[1], _sprites_dict, _base_dir);
++        
++        if (array_length(_rl) >= 5)
++            _spr_slot[_li] = [_rl[0], _spr, _rl[2], _rl[3], _rl[4]];
++        else
++            _spr_slot[_li] = [_rl[0], _spr, _rl[2], _rl[3]];
++    }
++
++    if (_hspr_mode == "fixed" || _hspr_mode == "class_map")
++    {
++        var _essential_types = [10, 6, 7, 8, 9];
++        
++        for (var _ei = 0; _ei < array_length(_essential_types); _ei++)
++        {
++            var _etype = _essential_types[_ei];
++            var _found = false;
++            
++            for (var _li2 = 0; _li2 < array_length(_spr_slot); _li2++)
++            {
++                if (_spr_slot[_li2][0] == _etype)
++                {
++                    _found = true;
++                    break;
++                }
++            }
++            
++            if (!_found)
++            {
++                if (_etype == 10)
++                    array_push(_spr_slot, [_etype, -1, -2, -1, false, -1]);
++                else
++                    array_push(_spr_slot, [_etype, -1, false, -1, false]);
++            }
++        }
++    }
++
++    return _spr_slot;
++}
++
++// scr_gnx_register_cell: the scene scripts of physical.scr_h
++function gnx_cell_scripts(_phys)
++{
++    var _raw_h = _phys.scr_h;
++    var _n_h = array_length(_raw_h);
++    var _scr_h = array_create(_n_h);
++    
++    for (var _si = 0; _si < _n_h; _si++)
++        _scr_h[_si] = gnx_resolve_script(_raw_h[_si]);
++    
++    // GNX-INTER: an underground scene gets the four intermission scripts as scr_h[5] ... scr_h[8]
++    // (idle_start, start_loop, loop_ej, ej_birth); its scripts jump to them by these numbers
++    if (is_string(_phys.scr_idle) && _phys.scr_idle == "scr_slot_h_gnx_ug_idle" && _n_h == 5)
++        gnx_inter_push_scripts(_scr_h);
++
++    return _scr_h;
++}
++
++// scr_gnx_register_cell: [wall, wall_2] of the cell (-1 = none)
++function gnx_cell_walls(_sprites_dict, _base_dir, _hspr_cat)
++{
++    var _spr_wall = -1;
++    
++    if (_sprites_dict != undefined && variable_struct_exists(_sprites_dict, "wall"))
++        _spr_wall = gnx_resolve_sprite(_sprites_dict, "wall", _base_dir, -1);
++    
++    // GNX-UG: an underground cell without its own wall uses the GNX one
++    // GNX-WALL: a second wall (sprites.wall_2); the cell's swap button switches between the two walls
++    var _spr_wall2 = -1;
++    
++    if (_sprites_dict != undefined && variable_struct_exists(_sprites_dict, "wall_2"))
++        _spr_wall2 = gnx_resolve_sprite(_sprites_dict, "wall_2", _base_dir, -1);
++    
++    // GNX-WALL: an underground cell without its own walls gets the two GNX ones (as tentacle cells
++    // have two backgrounds); a mod that gives its own wall but no wall_2 keeps only its wall
++    if (_spr_wall == -1 && _hspr_cat == "ug_breed")
++    {
++        _spr_wall = global.gnx_ug_assets.wall;
++        
++        if (_spr_wall2 == -1)
++            _spr_wall2 = global.gnx_ug_assets.wall2;
++    }
++
++    return [_spr_wall, _spr_wall2];
++}
++
++// scr_gnx_register_cell: physical.join_skip
++function gnx_cell_parse_join_skip(_phys, _cn, _cp)
++{
++    // GNX-PLACES-INTER: physical.join_skip true = a monster that comes into a scene already running skips
++    // what the captive has already played (start, start_loop); without it a late monster plays its start
++    // and goes on to the loop without start_loop. Only cells with independent places run it.
++    _cp.gnx_join_skip = false;
++    
++    if (variable_struct_exists(_phys, "join_skip"))
++    {
++        _cp.gnx_join_skip = gnx_json_bool(_phys.join_skip, false, _cn, "physical.join_skip");
++        
++        // ! = not: a cell with one shared scene has nothing to skip
++        if (!_cp.gnx_places)
++            gnx_report_mod_error("Cell '" + string(_cn) + "': physical.join_skip works only with scr_slot_h_gnx_places (independent places); ignored");
++    }
++}
++
++// scr_gnx_register_cell: ej_start, ej_hold, ej_return, ej_holds, start_loops
++function gnx_cell_parse_ej(_phys, _cn, _cp)
++{
 +    // GNX-EJ: ej key frames counted from 0 in the ej frames (any cell with own frames, and underground
 +    // cells); without them they move in proportion from vanilla 2 (first) and 3 (held) of 5
 +    if (variable_struct_exists(_phys, "ej_start"))
@@ -1706,9 +1926,11 @@
 +        if (is_array(_slr))
 +            _cp.gnx_start_loops = _slr;
 +    }
-+    gnx_cell_parse_ug_frames(arg0, _cn, _cp, _gnx_ug_scene, _hspr_body, _phys, _sprites_dict);
-+    gnx_cell_parse_places_speed(arg0, _cell, _cn, _cp, _gnx_ug_scene, _hspr_body, _hspr_mode, _phys, _sprites_dict);
-+    
++}
++
++// scr_gnx_register_cell: tent_spr of the cell and of each human_spr entry
++function gnx_cell_parse_tent(arg0, _cell, _cn, _sprites_dict, _base_dir)
++{
 +    // GNX-UG: tentacle sprite per phase (index = phase: 0 start, 1 idle, 2 loop, 3 ej, 4 birth, 5 milk),
 +    // drawn by layer type 20, and the newborn sprite used by scr_slot_h_gnx_ug_birth.
 +    // GNX-INTER: 6-9 = the intermissions idle_start, start_loop, loop_ej, ej_birth (tent_spr.<name>); without
@@ -1772,41 +1994,6 @@
 +        
 +        variable_struct_set(_cell.gnx_tent_bc, _tid, _tt);
 +    }
-+    
-+    _cell.gnx_infant = variable_struct_exists(arg0, "infant_spr") ? gnx_resolve_layer_sprite(arg0.infant_spr, _sprites_dict, _base_dir) : -1;
-+    
-+    // GNX-UG: milking overlay per phase (0 start, 1 idle, 2 loop, 3 ej, 4 birth; GNX-INTER: 6-9 the
-+    // intermissions idle_start, start_loop, loop_ej, ej_birth; index 5 is not used), drawn by layer type 21.
-+    // GNX-BYCLASS: gnx_milk_tables builds the tables (strip, own clock, frames) of one milk_spr block: the
-+    // cell's own here, a class's own below
-+    var _mfr = undefined;
-+    gnx_cell_parse_milk(arg0, _base_dir, _cell, _cn, _cp, _gnx_ug_scene, _mfr, _sprites_dict, _char_row);
-+    gnx_cell_parse_underground_and_props(arg0, arg1, _base_dir, _cell, _cn, _cp, _h, _phys, _sprites_dict);
-+    ds_map_add(global.cell_registry, _h, _cell);
-+    var _log2 = gnx_log_open();
-+    gnx_log_write(_log2, "[GNX] cell sprites h=" + string(_h) + ":");
-+    
-+    for (var _di = 0; _di < array_length(_spr_slot); _di++)
-+        gnx_log_write(_log2, " [" + string(_di) + "]=" + string(_spr_slot[_di][1]));
-+    
-+    gnx_log_write(_log2, "\n");
-+    gnx_log_close(_log2);
-+    var _cat = arg0.category;
-+    gnx_cell_add_to_category(_cat, _h);
-+    
-+    var _reg_entry = 
-+    {
-+        h_type: _h,
-+        category: _cat
-+    };
-+    
-+    if (variable_struct_exists(arg0, "locked") && arg0.locked == true)
-+        _reg_entry.locked = true;
-+    
-+    array_push(global.gnx_registered_cells, _reg_entry);
-+    var _log = gnx_log_open();
-+    gnx_log_write(_log, "[GNX] cell OK: h=" + string(_h) + " name=" + string(_cn) + " cat=" + string(_cat) + "\n");
-+    gnx_log_close(_log);
 +}
 +
 +
