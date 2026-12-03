@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_sound.gml
 +++ gml/gml_GlobalScript_s_gnx_sound.gml
-@@ -0,0 +1,736 @@
+@@ -0,0 +1,781 @@
 +// GNX: sounds.json, voices, sfx, ambience
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -166,6 +166,31 @@
 +    gnx_log_write(_log, "[GNX-SOUND] loading sounds for mod '" + arg0 + "'\n");
 +    gnx_log_close(_log);
 +    
++    gnx_sounds_voice_banks(arg0, _data, _base_dir);
++    gnx_sounds_voice_map(arg0, _data);
++    gnx_sounds_sfx(_data, _base_dir);
++    gnx_sounds_ambience(arg0, _data, _base_dir);
++    
++    var _has_moan_content = array_length(global.gnx_voice_bank_names) > 0 || array_length(global.gnx_sfx_orgasm) > 0 || array_length(global.gnx_sfx_bj_slurp) > 0 || array_length(global.gnx_sfx_bj_gag) > 0 || array_length(global.gnx_sfx_bj_moan) > 0 || array_length(global.gnx_sfx_bj_breathe) > 0;
++    
++    if (_has_moan_content && !global.gnx_has_sounds)
++        gnx_sounds_settings(_data);
++
++    gnx_sounds_music(arg0, _data, _base_dir);
++
++    if (_has_moan_content)
++        global.gnx_has_sounds = true;
++    
++    _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-SOUND] mod '" + arg0 + "' sounds loaded (moan=" + string(_has_moan_content) + " ambience=" + string(global.gnx_has_ambience) + ")\n");
++    gnx_log_close(_log);
++}
++
++// sounds.json voice_banks (and each bank's orgasm clips)
++function gnx_sounds_voice_banks(arg0, _data, _base_dir)
++{
++    var _log;
++
 +    if (variable_struct_exists(_data, "voice_banks"))
 +    {
 +        var _vb = _data.voice_banks;
@@ -217,7 +242,13 @@
 +            gnx_log_close(_log);
 +        }
 +    }
-+    
++}
++
++// sounds.json voice_map: class -> bank, pitch, by_mon_type
++function gnx_sounds_voice_map(arg0, _data)
++{
++    var _log;
++
 +    if (variable_struct_exists(_data, "voice_map"))
 +    {
 +        var _vm = _data.voice_map;
@@ -244,7 +275,11 @@
 +            gnx_log_close(_log);
 +        }
 +    }
-+    
++}
++
++// sounds.json sfx: orgasm and bj clips
++function gnx_sounds_sfx(_data, _base_dir)
++{
 +    if (variable_struct_exists(_data, "sfx"))
 +    {
 +        var _sfx = _data.sfx;
@@ -269,7 +304,13 @@
 +            }
 +        }
 +    }
-+    
++}
++
++// sounds.json ambience: variants and clips per species
++function gnx_sounds_ambience(arg0, _data, _base_dir)
++{
++    var _log;
++
 +    if (variable_struct_exists(_data, "ambience"))
 +    {
 +        var _amb = _data.ambience;
@@ -295,31 +336,7 @@
 +            _amb_species = {};
 +        }
 +
-+        // GNX-TYPES: a species key that is not a vanilla one names a custom type (declared by this or another mod);
-+        // an unknown name is a warning only, since the type may come from a mod that is not installed. "_" keys are
-+        // comments, and the tentacle (no ambience) is left out quietly, as before custom types
-+        var _amb_keys = variable_struct_get_names(_amb_species);
-+
-+        for (var _aki = 0; _aki < array_length(_amb_keys); _aki++)
-+        {
-+            var _akey = _amb_keys[_aki];
-+
-+            if (array_contains(_sp_names, _akey) || _akey == "tentacle" || string_char_at(_akey, 1) == "_")
-+                continue;
-+            
-+            if (gnx_mon_type_id(_akey) < 4)
-+            {
-+                _log = gnx_log_open();
-+                gnx_log_write(_log, "[GNX-WARN] mod '" + arg0 + "' sounds.json ambience.species: '" + _akey + "' is not a monster type any installed mod declares (ignored)\n");
-+                gnx_log_close(_log);
-+                continue;
-+            }
-+            
-+            if (!variable_struct_exists(global.gnx_ambience, _akey))
-+                variable_struct_set(global.gnx_ambience, _akey, { ambient: [], breeding: [], victory: [], defeat: [] });
-+            
-+            array_push(_sp_names, _akey);
-+        }
++        gnx_sounds_amb_species(arg0, _amb_species, _sp_names);
 +        
 +        var _kind_names = ["ambient", "breeding", "victory", "defeat"];
 +        var _amb_loaded = 0;
@@ -379,44 +396,79 @@
 +        gnx_log_write(_log, "[GNX-SOUND] ambience: mod '" + arg0 + "' loaded " + string(_amb_loaded) + " clips, variants=" + string(global.gnx_ambience_variants) + "\n");
 +        gnx_log_close(_log);
 +    }
-+    
-+    var _has_moan_content = array_length(global.gnx_voice_bank_names) > 0 || array_length(global.gnx_sfx_orgasm) > 0 || array_length(global.gnx_sfx_bj_slurp) > 0 || array_length(global.gnx_sfx_bj_gag) > 0 || array_length(global.gnx_sfx_bj_moan) > 0 || array_length(global.gnx_sfx_bj_breathe) > 0;
-+    
-+    if (_has_moan_content && !global.gnx_has_sounds)
++}
++
++// sounds.json ambience: custom monster types named in ambience.species join _sp_names
++function gnx_sounds_amb_species(arg0, _amb_species, _sp_names)
++{
++    var _log;
++
++    // GNX-TYPES: a species key that is not a vanilla one names a custom type (declared by this or another mod);
++    // an unknown name is a warning only, since the type may come from a mod that is not installed. "_" keys are
++    // comments, and the tentacle (no ambience) is left out quietly, as before custom types
++    var _amb_keys = variable_struct_get_names(_amb_species);
++
++    for (var _aki = 0; _aki < array_length(_amb_keys); _aki++)
 +    {
-+        if (variable_struct_exists(_data, "settings_defaults"))
++        var _akey = _amb_keys[_aki];
++
++        if (array_contains(_sp_names, _akey) || _akey == "tentacle" || string_char_at(_akey, 1) == "_")
++            continue;
++        
++        if (gnx_mon_type_id(_akey) < 4)
 +        {
-+            var _sd = _data.settings_defaults;
-+            
-+            if (variable_struct_exists(_sd, "moan_vol"))
-+                global.val.moan_vol = _sd.moan_vol;
-+            
-+            if (variable_struct_exists(_sd, "moan_frq"))
-+                global.val.moan_frq = _sd.moan_frq;
-+            
-+            if (variable_struct_exists(_sd, "orgasm_frq"))
-+                global.val.orgasm_frq = _sd.orgasm_frq;
-+            
-+            if (variable_struct_exists(_sd, "plap_vol"))
-+                global.val.plap_vol = _sd.plap_vol;
-+            
-+            if (variable_struct_exists(_sd, "ej_vol"))
-+                global.val.ej_vol = _sd.ej_vol;
-+            
-+            if (variable_struct_exists(_sd, "bj_vol"))
-+                global.val.bj_vol = _sd.bj_vol;
++            _log = gnx_log_open();
++            gnx_log_write(_log, "[GNX-WARN] mod '" + arg0 + "' sounds.json ambience.species: '" + _akey + "' is not a monster type any installed mod declares (ignored)\n");
++            gnx_log_close(_log);
++            continue;
 +        }
-+        else
-+        {
-+            global.val.moan_vol = 0.5;
-+            global.val.moan_frq = 15;
-+            global.val.orgasm_frq = 5;
-+            global.val.plap_vol = 0.5;
-+            global.val.ej_vol = 0.5;
-+            global.val.bj_vol = 0.5;
-+        }
++        
++        if (!variable_struct_exists(global.gnx_ambience, _akey))
++            variable_struct_set(global.gnx_ambience, _akey, { ambient: [], breeding: [], victory: [], defeat: [] });
++        
++        array_push(_sp_names, _akey);
 +    }
-+    
++}
++
++// sounds.json settings_defaults (or GNX's), for the first mod with moans
++function gnx_sounds_settings(_data)
++{
++    if (variable_struct_exists(_data, "settings_defaults"))
++    {
++        var _sd = _data.settings_defaults;
++        
++        if (variable_struct_exists(_sd, "moan_vol"))
++            global.val.moan_vol = _sd.moan_vol;
++        
++        if (variable_struct_exists(_sd, "moan_frq"))
++            global.val.moan_frq = _sd.moan_frq;
++        
++        if (variable_struct_exists(_sd, "orgasm_frq"))
++            global.val.orgasm_frq = _sd.orgasm_frq;
++        
++        if (variable_struct_exists(_sd, "plap_vol"))
++            global.val.plap_vol = _sd.plap_vol;
++        
++        if (variable_struct_exists(_sd, "ej_vol"))
++            global.val.ej_vol = _sd.ej_vol;
++        
++        if (variable_struct_exists(_sd, "bj_vol"))
++            global.val.bj_vol = _sd.bj_vol;
++    }
++    else
++    {
++        global.val.moan_vol = 0.5;
++        global.val.moan_frq = 15;
++        global.val.orgasm_frq = 5;
++        global.val.plap_vol = 0.5;
++        global.val.ej_vol = 0.5;
++        global.val.bj_vol = 0.5;
++    }
++}
++
++// sounds.json music tracks
++function gnx_sounds_music(arg0, _data, _base_dir)
++{
 +    if (variable_struct_exists(_data, "music"))
 +    {
 +        var _mu = _data.music;
@@ -443,13 +495,6 @@
 +            global.gnx_bgm_pool = undefined;
 +        }
 +    }
-+
-+    if (_has_moan_content)
-+        global.gnx_has_sounds = true;
-+    
-+    _log = gnx_log_open();
-+    gnx_log_write(_log, "[GNX-SOUND] mod '" + arg0 + "' sounds loaded (moan=" + string(_has_moan_content) + " ambience=" + string(global.gnx_has_ambience) + ")\n");
-+    gnx_log_close(_log);
 +}
 +
 +

@@ -3891,7 +3891,7 @@ diff -uN gml_138/gml_GlobalScript_s_general.gml gml/gml_GlobalScript_s_general.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.gml
 --- gml_138/gml_GlobalScript_s_gnx_art.gml
 +++ gml/gml_GlobalScript_s_gnx_art.gml
-@@ -0,0 +1,2440 @@
+@@ -0,0 +1,2461 @@
 +// GNX: monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper
 +// (the functions are global, callable from any script)
 +
@@ -4880,15 +4880,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 +        // block for the name replaces it. With no map mod waiting, an unknown name stays the mod error below (a typo)
 +        if (_id < 0 && gnx_art_name_waits(_mn))
 +        {
-+            if (!variable_struct_exists(arg5, "gnx_art_wait"))
-+                arg5.gnx_art_wait = {};
-+
-+            var _wart = {};
-+            variable_struct_set(_wart, _mn, variable_struct_get(arg0, _mn));
-+            variable_struct_set(arg5.gnx_art_wait, _mn, { art: _wart, spr: arg1, dir: arg2, who: arg3, mod_name: variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "" });
-+            var _wl = gnx_log_open();
-+            gnx_log_write(_wl, "[GNX-WARN] " + _who + ": monster type '" + _mn + "' is not installed; the art waits for it\n");
-+            gnx_log_close(_wl);
++            gnx_art_wait_store(arg0, arg1, arg2, arg3, arg5, _mn, _who);
 +            continue;
 +        }
 +
@@ -4905,14 +4897,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 +            continue;
 +
 +        _b.placement = {};
-+        var _why = "";
-+
-+        if (gnx_art_limit(arg4, _id, "body"))
-+            _why = ": not drawn on this cell";
-+        else if (variable_struct_exists(arg5, "mon_types") && is_array(arg5.mon_types) && !array_contains(arg5.mon_types, _id))
-+            _why = ": this monster is not in the cell's mon_types";
-+        else if (arg4 >= 100 && !gnx_art_called(arg5, arg4, _id))
-+            _why = ": the game never calls this monster to this cell";
++        var _why = gnx_art_skip_reason(arg4, arg5, _id);
 +
 +        // a later mod's mon_types or mon_placements may still let the monster in: judged again once every cell is loaded
 +        if (_why != "" && gnx_art_defer(arg4, _id, _mn, _src, arg1, arg2, arg3))
@@ -4926,88 +4911,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 +
 +        var _ok = gnx_mon_like(_id) != 3 || (gnx_art_ogre_ok(_b.phases, _who) && (_b.anal == undefined || gnx_art_ogre_ok(_b.anal, _who + ".anal")));
 +
-+        if (gnx_art_limits_hit(_b.phases, arg4, _id, _who))
++        if (!gnx_art_block_checks(_b, arg4, arg5, _id, _who))
 +            _ok = false;
 +
-+        if (_b.anal != undefined && gnx_art_limits_hit(_b.anal, arg4, _id, _who + ".anal"))
++        if (!gnx_art_placements(_src, _b, arg1, arg2, arg4, arg5, _id, _who))
 +            _ok = false;
-+
-+        if (gnx_art_inter_hits(_b.phases, arg4, arg5, _who))
-+            _ok = false;
-+
-+        if (_b.anal != undefined && gnx_art_inter_hits(_b.anal, arg4, arg5, _who + ".anal"))
-+            _ok = false;
-+
-+        // a vanilla cell takes one row of the phase's frames (the frame index holds the cell's row)
-+        if (arg4 < 100 && !gnx_art_vanilla_frames(_b.phases, _who))
-+            _ok = false;
-+
-+        if (arg4 < 100 && _b.anal != undefined && !gnx_art_vanilla_frames(_b.anal, _who + ".anal"))
-+            _ok = false;
-+
-+        if (variable_struct_exists(_src, "placement") && !is_struct(_src.placement))
-+        {
-+            gnx_report_mod_error(_who + ".placement: must be an object");
-+            _ok = false;
-+        }
-+        else if (variable_struct_exists(_src, "placement"))
-+        {
-+            var _pk = variable_struct_get_names(_src.placement);
-+
-+            for (var _j = 0; _j < array_length(_pk); _j++)
-+            {
-+                if (gnx_art_is_comment(_pk[_j]))
-+                    continue;
-+
-+                if (_pk[_j] != "0" && _pk[_j] != "1" && _pk[_j] != "2")
-+                {
-+                    gnx_report_mod_error(_who + ": placement must be 0, 1 or 2, not '" + _pk[_j] + "'");
-+                    _ok = false;
-+                    continue;
-+                }
-+
-+                // cell 23: an ogre stands at place 0 (the cell draws its body), the others at place 1, because place 0 is hidden
-+                if (arg4 == 23 && _pk[_j] == ((gnx_mon_like(_id) == 3) ? "1" : "0"))
-+                {
-+                    gnx_report_mod_error(_who + ".placement." + _pk[_j] + ": not drawn on this cell");
-+                    _ok = false;
-+                    continue;
-+                }
-+
-+                // a placement inherits per phase, so a block here may omit its body only when the monster block has one
-+                var _pb = gnx_art_phases(variable_struct_get(_src.placement, _pk[_j]), arg1, arg2, _who + ".placement." + _pk[_j], []);
-+
-+                if (_pb == undefined)
-+                    _ok = false;
-+                else
-+                {
-+                    variable_struct_set(_b.placement, _pk[_j], _pb);
-+                    var _pw = _who + ".placement." + _pk[_j];
-+
-+                    if (gnx_art_limits_hit(_pb.phases, arg4, _id, _pw))
-+                        _ok = false;
-+
-+                    if (_pb.anal != undefined && gnx_art_limits_hit(_pb.anal, arg4, _id, _pw + ".anal"))
-+                        _ok = false;
-+
-+                    if (gnx_art_inter_hits(_pb.phases, arg4, arg5, _pw))
-+                        _ok = false;
-+
-+                    if (_pb.anal != undefined && gnx_art_inter_hits(_pb.anal, arg4, arg5, _pw + ".anal"))
-+                        _ok = false;
-+
-+                    if (arg4 < 100 && !gnx_art_vanilla_frames(_pb.phases, _pw))
-+                        _ok = false;
-+
-+                    if (arg4 < 100 && _pb.anal != undefined && !gnx_art_vanilla_frames(_pb.anal, _pw + ".anal"))
-+                        _ok = false;
-+
-+                    // each block on its own: a placement's phases never merge with the parent's
-+                    if (gnx_mon_like(_id) == 3 && !(gnx_art_ogre_ok(_pb.phases, _pw) && (_pb.anal == undefined || gnx_art_ogre_ok(_pb.anal, _pw + ".anal"))))
-+                        _ok = false;
-+                }
-+            }
-+        }
 +
 +        if (!_ok)
 +            continue;
@@ -5021,6 +4929,119 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 +        if (variable_global_exists("gnx_art_pending") && is_struct(global.gnx_art_pending))
 +            variable_struct_remove(global.gnx_art_pending, string(arg4) + ":" + string(_id));
 +    }
++}
++
++// gnx_art_parse_cell: holds a block for a monster type a deferred map mod may still declare
++function gnx_art_wait_store(arg0, arg1, arg2, arg3, arg5, _mn, _who)
++{
++    if (!variable_struct_exists(arg5, "gnx_art_wait"))
++        arg5.gnx_art_wait = {};
++
++    var _wart = {};
++    variable_struct_set(_wart, _mn, variable_struct_get(arg0, _mn));
++    variable_struct_set(arg5.gnx_art_wait, _mn, { art: _wart, spr: arg1, dir: arg2, who: arg3, mod_name: variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "" });
++    var _wl = gnx_log_open();
++    gnx_log_write(_wl, "[GNX-WARN] " + _who + ": monster type '" + _mn + "' is not installed; the art waits for it\n");
++    gnx_log_close(_wl);
++}
++
++// gnx_art_parse_cell: why the monster's art is never drawn on this cell ("" = it is)
++function gnx_art_skip_reason(arg4, arg5, _id)
++{
++    var _why = "";
++
++    if (gnx_art_limit(arg4, _id, "body"))
++        _why = ": not drawn on this cell";
++    else if (variable_struct_exists(arg5, "mon_types") && is_array(arg5.mon_types) && !array_contains(arg5.mon_types, _id))
++        _why = ": this monster is not in the cell's mon_types";
++    else if (arg4 >= 100 && !gnx_art_called(arg5, arg4, _id))
++        _why = ": the game never calls this monster to this cell";
++
++    return _why;
++}
++
++// gnx_art_parse_cell: frame limits, intermissions and vanilla rows of one art block (and its anal block); false = an error was reported
++function gnx_art_block_checks(_blk, arg4, arg5, _id, _w)
++{
++    var _ok = true;
++
++    if (gnx_art_limits_hit(_blk.phases, arg4, _id, _w))
++        _ok = false;
++
++    if (_blk.anal != undefined && gnx_art_limits_hit(_blk.anal, arg4, _id, _w + ".anal"))
++        _ok = false;
++
++    if (gnx_art_inter_hits(_blk.phases, arg4, arg5, _w))
++        _ok = false;
++
++    if (_blk.anal != undefined && gnx_art_inter_hits(_blk.anal, arg4, arg5, _w + ".anal"))
++        _ok = false;
++
++    // a vanilla cell takes one row of the phase's frames (the frame index holds the cell's row)
++    if (arg4 < 100 && !gnx_art_vanilla_frames(_blk.phases, _w))
++        _ok = false;
++
++    if (arg4 < 100 && _blk.anal != undefined && !gnx_art_vanilla_frames(_blk.anal, _w + ".anal"))
++        _ok = false;
++
++    return _ok;
++}
++
++// gnx_art_parse_cell: the placement blocks into _b.placement; false = an error was reported
++function gnx_art_placements(_src, _b, arg1, arg2, arg4, arg5, _id, _who)
++{
++    var _ok = true;
++
++    if (variable_struct_exists(_src, "placement") && !is_struct(_src.placement))
++    {
++        gnx_report_mod_error(_who + ".placement: must be an object");
++        _ok = false;
++    }
++    else if (variable_struct_exists(_src, "placement"))
++    {
++        var _pk = variable_struct_get_names(_src.placement);
++
++        for (var _j = 0; _j < array_length(_pk); _j++)
++        {
++            if (gnx_art_is_comment(_pk[_j]))
++                continue;
++
++            if (_pk[_j] != "0" && _pk[_j] != "1" && _pk[_j] != "2")
++            {
++                gnx_report_mod_error(_who + ": placement must be 0, 1 or 2, not '" + _pk[_j] + "'");
++                _ok = false;
++                continue;
++            }
++
++            // cell 23: an ogre stands at place 0 (the cell draws its body), the others at place 1, because place 0 is hidden
++            if (arg4 == 23 && _pk[_j] == ((gnx_mon_like(_id) == 3) ? "1" : "0"))
++            {
++                gnx_report_mod_error(_who + ".placement." + _pk[_j] + ": not drawn on this cell");
++                _ok = false;
++                continue;
++            }
++
++            // a placement inherits per phase, so a block here may omit its body only when the monster block has one
++            var _pb = gnx_art_phases(variable_struct_get(_src.placement, _pk[_j]), arg1, arg2, _who + ".placement." + _pk[_j], []);
++
++            if (_pb == undefined)
++                _ok = false;
++            else
++            {
++                variable_struct_set(_b.placement, _pk[_j], _pb);
++                var _pw = _who + ".placement." + _pk[_j];
++
++                if (!gnx_art_block_checks(_pb, arg4, arg5, _id, _pw))
++                    _ok = false;
++
++                // each block on its own: a placement's phases never merge with the parent's
++                if (gnx_mon_like(_id) == 3 && !(gnx_art_ogre_ok(_pb.phases, _pw) && (_pb.anal == undefined || gnx_art_ogre_ok(_pb.anal, _pw + ".anal"))))
++                    _ok = false;
++            }
++        }
++    }
++
++    return _ok;
 +}
 +
 +
@@ -18747,7 +18768,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10879 @@
+@@ -0,0 +1,10918 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -29627,6 +29648,45 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +
 +    return _out;
 +}
++
++
++// for {"assert": "fn"}: the registered prop "mod.id" (undefined = none)
++function gnx_scn_prop_find(arg0)
++{
++    for (var _i = 0; _i < array_length(global.gnx_registered_props); _i++)
++    {
++        var _e = global.gnx_registered_props[_i];
++
++        if (_e.mod_id + "." + _e.gnx_name == arg0)
++            return _e;
++    }
++
++    return undefined;
++}
++
++// for {"assert": "fn"}: a prop's position, the row it is listed in, anchor, sprite (1 = has one) and glow count
++function gnx_scn_prop_info(arg0)
++{
++    var _e = gnx_scn_prop_find(arg0);
++
++    if (_e == undefined)
++        return "missing";
++
++    var _row = array_contains(global.prop_order_top, _e.prop_id) ? "top" : (array_contains(global.prop_order_mid, _e.prop_id) ? "mid" : (array_contains(global.prop_order_bot, _e.prop_id) ? "bot" : "none"));
++    return "pos=" + _e.position + " row=" + _row + " anchor=" + _e.anchor + " sprite=" + ((_e.sprite != -1) ? "1" : "0") + " glows=" + string(is_struct(_e.fx) ? array_length(_e.fx.glows) : 0);
++}
++
++// for {"assert": "fn"}: glow arg1 of prop arg0 as read by gnx_glow_parse
++function gnx_scn_prop_glow(arg0, arg1)
++{
++    var _e = gnx_scn_prop_find(arg0);
++
++    if (_e == undefined || !is_struct(_e.fx) || arg1 >= array_length(_e.fx.glows))
++        return "missing";
++
++    var _g = _e.fx.glows[arg1];
++    return "kind=" + string(_g.kind) + " at=" + string(_g.at_x) + "," + string(_g.at_y) + " r=" + string(_g.r0) + "-" + string(_g.r1) + " s=" + string(_g.s0) + "-" + string(_g.s1) + " a=" + string_format(_g.a0, 1, 2) + "-" + string_format(_g.a1, 1, 2) + " colors=" + string(array_length(_g.colors)) + " loop=" + (_g.loop ? "1" : "0") + " behind=" + (_g.behind ? "1" : "0") + " period=" + string(_g.period) + " flicker=" + ((_g.flicker == 0) ? "0" : string_format(_g.flicker, 1, 2));
++}
 diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_items.gml
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
 +++ gml/gml_GlobalScript_s_gnx_items.gml
@@ -34689,7 +34749,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_nest.gml gml/gml_GlobalScript_s_gnx_nest
 diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_props.gml
 --- gml_138/gml_GlobalScript_s_gnx_props.gml
 +++ gml/gml_GlobalScript_s_gnx_props.gml
-@@ -0,0 +1,2344 @@
+@@ -0,0 +1,2419 @@
 +// GNX: props.json: registration, effects, reactions, counters, menu groups
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -35023,79 +35083,20 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +        exit;
 +    }
 +    
-+    var _prop_id = gnx_hash_prop_id(_full_id);
-+    var _hash_id = _prop_id;
-+    var _tries = 0;
-+    
-+    // the next free number; at most 9900 tries (every number 100-9999 once), so it always ends
-+    while (ds_map_exists(global.prop_registry, _prop_id) && _tries < 9900)
-+    {
-+        _prop_id = 100 + (((_prop_id - 100) + 1) % 9900);
-+        _tries++;
-+    }
-+    
-+    if (ds_map_exists(global.prop_registry, _prop_id))
-+    {
-+        gnx_report_mod_error("Prop '" + _full_id + "': no free prop number is left (100-9999); skipped");
++    var _pn = gnx_prop_number(_full_id);
++
++    if (_pn[0] == -1)
 +        exit;
-+    }
-+    
-+    // GNX-PROP: two props whose names give the same number: the later one takes the next free number,
-+    // so its number depends on the order the mods load in. Said in the log; quests and tools can use
-+    // the name ("Mod.id") instead of the number, which stays right whatever the order.
-+    if (_prop_id != _hash_id)
-+    {
-+        var _owner = ds_map_find_value(global.prop_registry, _hash_id);
-+        // ? : the name of the prop that has the number, as far as its entry tells
-+        var _owner_name = (is_struct(_owner) && variable_struct_exists(_owner, "gnx_name")) ? (string(_owner.mod_id) + "." + string(_owner.gnx_name)) : "another prop";
-+        var _cl = gnx_log_open();
-+        gnx_log_write(_cl, "[GNX-WARN] prop '" + _full_id + "': number " + string(_hash_id) + " is taken by '" + _owner_name + "', it gets " + string(_prop_id) + " (depends on the mod load order; refer to it by name)\n");
-+        gnx_log_close(_cl);
-+    }
-+    
-+    var _spr = -1;
-+    
-+    if (variable_struct_exists(arg0, "sprite"))
-+    {
-+        var _spr_ref = arg0.sprite;
-+        
-+        if (is_string(_spr_ref) && string_pos("gnx:", _spr_ref) == 1)
-+        {
-+            var _spr_key = string_delete(_spr_ref, 1, 4);
-+            
-+            if (arg2 != undefined)
-+                _spr = gnx_resolve_sprite(arg2, _spr_key, arg3, -1);
-+        }
-+        else if (arg2 != undefined && is_string(_spr_ref))
-+        {
-+            _spr = gnx_resolve_sprite(arg2, _spr_ref, arg3, -1);
-+        }
-+    }
-+    
-+    // GNX-PROP: a prop without a usable sprite used to draw the first vanilla prop (spr_between_prop,
-+    // frame 0) in its place; now it is a mod error and the prop draws nothing
-+    if (_spr == -1)
-+        gnx_report_mod_error("Prop '" + _full_id + "': sprite " + (variable_struct_exists(arg0, "sprite") ? ("'" + string(arg0.sprite) + "' was not found in the props file's \"sprites\", or its image file is missing") : "is missing") + "; the prop is drawn as nothing");
-+    
-+    var _position = gnx_opt(arg0, "position", "bot");
-+    
-+    // GNX-PROP: only top / mid / bot exist; anything else went to the bottom row with the top rows' depth
-+    if (_position != "top" && _position != "mid" && _position != "bot")
-+    {
-+        gnx_report_mod_error("Prop '" + _full_id + "': position must be \"top\", \"mid\" or \"bot\", not " + string(_position) + "; \"bot\" is used");
-+        _position = "bot";
-+    }
++
++    var _prop_id = _pn[0];
++    var _hash_id = _pn[1];
++    var _spr = gnx_prop_sprite(arg0, arg2, arg3, _full_id);
++    var _position = gnx_prop_position(arg0, _full_id);
 +    
 +    var _y_default = (_position == "top") ? -30 : ((_position == "mid") ? -10 : 0);
 +    // GNX-PROP: "anchor": "center" puts the prop's x at the middle of the passage, as vanilla props are;
 +    // "left" (the default, as before) at its left edge
-+    var _anchor = variable_struct_exists(arg0, "anchor") ? string(arg0.anchor) : "left";
-+    
-+    if (_anchor != "left" && _anchor != "center")
-+    {
-+        gnx_report_mod_error("Prop '" + _full_id + "': anchor must be \"left\" or \"center\", not " + _anchor + "; \"left\" is used");
-+        _anchor = "left";
-+    }
++    var _anchor = gnx_prop_anchor(arg0, _full_id);
 +    
 +    // GNX-PROP: animation: a sprite with 2 or more frames loops through all of them, at "speed" frames per
 +    // second (0-60) or 8 when the key is left out ("speed": 0 keeps frame 0 only); a 1-frame sprite stays
@@ -35150,6 +35151,113 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +    };
 +    ds_map_add(global.prop_registry, _prop_id, _entry);
 +    
++    gnx_prop_index(_full_id, _prop_id, _hash_id, _position, _entry, _react);
++
++    array_push(global.gnx_registered_props, _entry);
++    var _log = gnx_log_open();
++    // GNX-PROP: the name shown in the game too, so the log tells which prop is which
++    gnx_log_write(_log, "[GNX] prop '" + _full_id + "' -> id=" + string(_prop_id) + " pos=" + _position + " name=\"" + string(_entry.display_name_key) + "\"\n");
++    gnx_log_close(_log);
++}
++
++// scr_gnx_register_prop: [the prop's number, its hashed number]; [-1, -1] when no number is free
++function gnx_prop_number(_full_id)
++{
++    var _prop_id = gnx_hash_prop_id(_full_id);
++    var _hash_id = _prop_id;
++    var _tries = 0;
++    
++    // the next free number; at most 9900 tries (every number 100-9999 once), so it always ends
++    while (ds_map_exists(global.prop_registry, _prop_id) && _tries < 9900)
++    {
++        _prop_id = 100 + (((_prop_id - 100) + 1) % 9900);
++        _tries++;
++    }
++    
++    if (ds_map_exists(global.prop_registry, _prop_id))
++    {
++        gnx_report_mod_error("Prop '" + _full_id + "': no free prop number is left (100-9999); skipped");
++        return [-1, -1];
++    }
++    
++    // GNX-PROP: two props whose names give the same number: the later one takes the next free number,
++    // so its number depends on the order the mods load in. Said in the log; quests and tools can use
++    // the name ("Mod.id") instead of the number, which stays right whatever the order.
++    if (_prop_id != _hash_id)
++    {
++        var _owner = ds_map_find_value(global.prop_registry, _hash_id);
++        // ? : the name of the prop that has the number, as far as its entry tells
++        var _owner_name = (is_struct(_owner) && variable_struct_exists(_owner, "gnx_name")) ? (string(_owner.mod_id) + "." + string(_owner.gnx_name)) : "another prop";
++        var _cl = gnx_log_open();
++        gnx_log_write(_cl, "[GNX-WARN] prop '" + _full_id + "': number " + string(_hash_id) + " is taken by '" + _owner_name + "', it gets " + string(_prop_id) + " (depends on the mod load order; refer to it by name)\n");
++        gnx_log_close(_cl);
++    }
++
++    return [_prop_id, _hash_id];
++}
++
++// scr_gnx_register_prop: the prop's sprite, -1 = none (a mod error)
++function gnx_prop_sprite(arg0, arg2, arg3, _full_id)
++{
++    var _spr = -1;
++    
++    if (variable_struct_exists(arg0, "sprite"))
++    {
++        var _spr_ref = arg0.sprite;
++        
++        if (is_string(_spr_ref) && string_pos("gnx:", _spr_ref) == 1)
++        {
++            var _spr_key = string_delete(_spr_ref, 1, 4);
++            
++            if (arg2 != undefined)
++                _spr = gnx_resolve_sprite(arg2, _spr_key, arg3, -1);
++        }
++        else if (arg2 != undefined && is_string(_spr_ref))
++        {
++            _spr = gnx_resolve_sprite(arg2, _spr_ref, arg3, -1);
++        }
++    }
++    
++    // GNX-PROP: a prop without a usable sprite used to draw the first vanilla prop (spr_between_prop,
++    // frame 0) in its place; now it is a mod error and the prop draws nothing
++    if (_spr == -1)
++        gnx_report_mod_error("Prop '" + _full_id + "': sprite " + (variable_struct_exists(arg0, "sprite") ? ("'" + string(arg0.sprite) + "' was not found in the props file's \"sprites\", or its image file is missing") : "is missing") + "; the prop is drawn as nothing");
++
++    return _spr;
++}
++
++// scr_gnx_register_prop: top, mid or bot
++function gnx_prop_position(arg0, _full_id)
++{
++    var _position = gnx_opt(arg0, "position", "bot");
++    
++    // GNX-PROP: only top / mid / bot exist; anything else went to the bottom row with the top rows' depth
++    if (_position != "top" && _position != "mid" && _position != "bot")
++    {
++        gnx_report_mod_error("Prop '" + _full_id + "': position must be \"top\", \"mid\" or \"bot\", not " + string(_position) + "; \"bot\" is used");
++        _position = "bot";
++    }
++
++    return _position;
++}
++
++// scr_gnx_register_prop: left or center
++function gnx_prop_anchor(arg0, _full_id)
++{
++    var _anchor = variable_struct_exists(arg0, "anchor") ? string(arg0.anchor) : "left";
++    
++    if (_anchor != "left" && _anchor != "center")
++    {
++        gnx_report_mod_error("Prop '" + _full_id + "': anchor must be \"left\" or \"center\", not " + _anchor + "; \"left\" is used");
++        _anchor = "left";
++    }
++
++    return _anchor;
++}
++
++// scr_gnx_register_prop: counter check, react count, name and hash maps, the row the prop is listed in
++function gnx_prop_index(_full_id, _prop_id, _hash_id, _position, _entry, _react)
++{
 +    // a counter that no event changes stays at its start forever: most likely a forgotten "count"
 +    if (is_struct(_entry.counter) && (!is_struct(_react) || !_react.counts))
 +        gnx_report_mod_error("Prop '" + _full_id + "': counter: no react event has count or count_set, so it always shows 0");
@@ -35178,11 +35286,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +    else
 +        array_push(global.prop_order_bot, _prop_id);
 +    
-+    array_push(global.gnx_registered_props, _entry);
-+    var _log = gnx_log_open();
-+    // GNX-PROP: the name shown in the game too, so the log tells which prop is which
-+    gnx_log_write(_log, "[GNX] prop '" + _full_id + "' -> id=" + string(_prop_id) + " pos=" + _position + " name=\"" + string(_entry.display_name_key) + "\"\n");
-+    gnx_log_close(_log);
 +}
 +
 +
@@ -35379,6 +35482,38 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +        bake_n: 1
 +    };
 +    
++    if (!gnx_glow_where(arg0, arg1, arg2, arg3, arg4, arg5, _g))
++        return undefined;
++
++    gnx_glow_colors(arg0, arg1, arg2, _g);
++    gnx_glow_sizes(arg0, arg1, arg2, _g);
++    var _has_rings = gnx_glow_rings(arg0, arg1, arg2, _g);
++    gnx_glow_style(arg0, arg1, arg2, _g);
++
++    // rings are baked once into a sprite: the shine round the mask, round the whole sprite, or a disk
++    if (_has_rings)
++    {
++        if (_g.kind == 0 && arg5 == -1)
++        {
++            gnx_report_mod_error(gnx_err_who(arg1) + ": " + arg2 + " has rings round the outline, but the prop has no sprite; left out");
++            return undefined;
++        }
++        
++        gnx_glow_bake(_g, (_g.kind == 1) ? _g.mask : ((_g.kind == 0) ? arg5 : gnx_pixel_sprite()), gnx_err_who(arg1) + " " + arg2);
++        
++        if (_g.baked == -1)
++        {
++            gnx_report_mod_error(gnx_err_who(arg1) + ": " + arg2 + ": the rings could not be drawn; left out");
++            return undefined;
++        }
++    }
++    
++    return _g;
++}
++
++// gnx_glow_parse: where the glow shines (mask or at); false = left out
++function gnx_glow_where(arg0, arg1, arg2, arg3, arg4, arg5, _g)
++{
 +    // where it shines: a mask sprite of the props file ("gnx:name" or "name"), or a point
 +    if (variable_struct_exists(arg0, "mask"))
 +    {
@@ -35397,7 +35532,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +        if (_ms == -1)
 +        {
 +            gnx_report_mod_error(gnx_err_who(arg1) + ": " + arg2 + ".mask '" + string(arg0.mask) + "' was not found in the props file's \"sprites\"; this glow is left out");
-+            return undefined;
++            return false;
 +        }
 +        
 +        _g.kind = 1;
@@ -35433,7 +35568,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +            gnx_report_mod_error(gnx_err_who(arg1) + ": " + arg2 + ".at must be [x, y]; the glow goes round the whole outline");
 +        }
 +    }
-+    
++
++    return true;
++}
++
++// gnx_glow_parse: colors / color
++function gnx_glow_colors(arg0, arg1, arg2, _g)
++{
 +    // colours: "colors" (1-8) wins over a single "color"
 +    if (variable_struct_exists(arg0, "colors"))
 +    {
@@ -35453,7 +35594,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +    {
 +        _g.colors = [gnx_json_color(arg0.color, c_white, arg1, arg2 + ".color")];
 +    }
-+    
++}
++
++// gnx_glow_parse: alpha, pulse, size, radius
++function gnx_glow_sizes(arg0, arg1, arg2, _g)
++{
 +    if (variable_struct_exists(arg0, "alpha"))
 +    {
 +        var _ap = gnx_json_pair(arg0.alpha, 0.4, 0, 1, arg1, arg2 + ".alpha");
@@ -35490,7 +35635,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +        _g.r0 = _rp[0];
 +        _g.r1 = _rp[1];
 +    }
-+    
++}
++
++// gnx_glow_parse: rings, and the size limits that depend on them; true = it has rings
++function gnx_glow_rings(arg0, arg1, arg2, _g)
++{
 +    // GNX-PROP: rings: colours from the inside out, drawn as they are (no added light), each ring 1 px at
 +    // the smallest size and stretched as it grows; baked into a sprite below
 +    if (variable_struct_exists(arg0, "rings"))
@@ -35526,7 +35675,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +        _g.r0 = min(_g.r0, 16);
 +        _g.r1 = min(_g.r1, 16);
 +    }
-+    
++
++    return _has_rings;
++}
++
++// gnx_glow_parse: layer, corners, period, flicker, offset, mode, style
++function gnx_glow_style(arg0, arg1, arg2, _g)
++{
 +    // layer: the whole outline goes behind the sprite, the rest in front, unless the JSON says otherwise
 +    _g.behind = _g.kind == 0;
 +    
@@ -35576,26 +35731,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +        if (_g.kind != 2)
 +            gnx_report_mod_error(gnx_err_who(arg1) + ": " + arg2 + ".style is for a point light (at)");
 +    }
-+    
-+    // rings are baked once into a sprite: the shine round the mask, round the whole sprite, or a disk
-+    if (_has_rings)
-+    {
-+        if (_g.kind == 0 && arg5 == -1)
-+        {
-+            gnx_report_mod_error(gnx_err_who(arg1) + ": " + arg2 + " has rings round the outline, but the prop has no sprite; left out");
-+            return undefined;
-+        }
-+        
-+        gnx_glow_bake(_g, (_g.kind == 1) ? _g.mask : ((_g.kind == 0) ? arg5 : gnx_pixel_sprite()), gnx_err_who(arg1) + " " + arg2);
-+        
-+        if (_g.baked == -1)
-+        {
-+            gnx_report_mod_error(gnx_err_who(arg1) + ": " + arg2 + ": the rings could not be drawn; left out");
-+            return undefined;
-+        }
-+    }
-+    
-+    return _g;
 +}
 +
 +
@@ -41184,7 +41319,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_raid.gml gml/gml_GlobalScript_s_gnx_raid
 diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sound.gml
 --- gml_138/gml_GlobalScript_s_gnx_sound.gml
 +++ gml/gml_GlobalScript_s_gnx_sound.gml
-@@ -0,0 +1,736 @@
+@@ -0,0 +1,781 @@
 +// GNX: sounds.json, voices, sfx, ambience
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -41350,6 +41485,31 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 +    gnx_log_write(_log, "[GNX-SOUND] loading sounds for mod '" + arg0 + "'\n");
 +    gnx_log_close(_log);
 +    
++    gnx_sounds_voice_banks(arg0, _data, _base_dir);
++    gnx_sounds_voice_map(arg0, _data);
++    gnx_sounds_sfx(_data, _base_dir);
++    gnx_sounds_ambience(arg0, _data, _base_dir);
++    
++    var _has_moan_content = array_length(global.gnx_voice_bank_names) > 0 || array_length(global.gnx_sfx_orgasm) > 0 || array_length(global.gnx_sfx_bj_slurp) > 0 || array_length(global.gnx_sfx_bj_gag) > 0 || array_length(global.gnx_sfx_bj_moan) > 0 || array_length(global.gnx_sfx_bj_breathe) > 0;
++    
++    if (_has_moan_content && !global.gnx_has_sounds)
++        gnx_sounds_settings(_data);
++
++    gnx_sounds_music(arg0, _data, _base_dir);
++
++    if (_has_moan_content)
++        global.gnx_has_sounds = true;
++    
++    _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-SOUND] mod '" + arg0 + "' sounds loaded (moan=" + string(_has_moan_content) + " ambience=" + string(global.gnx_has_ambience) + ")\n");
++    gnx_log_close(_log);
++}
++
++// sounds.json voice_banks (and each bank's orgasm clips)
++function gnx_sounds_voice_banks(arg0, _data, _base_dir)
++{
++    var _log;
++
 +    if (variable_struct_exists(_data, "voice_banks"))
 +    {
 +        var _vb = _data.voice_banks;
@@ -41401,7 +41561,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 +            gnx_log_close(_log);
 +        }
 +    }
-+    
++}
++
++// sounds.json voice_map: class -> bank, pitch, by_mon_type
++function gnx_sounds_voice_map(arg0, _data)
++{
++    var _log;
++
 +    if (variable_struct_exists(_data, "voice_map"))
 +    {
 +        var _vm = _data.voice_map;
@@ -41428,7 +41594,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 +            gnx_log_close(_log);
 +        }
 +    }
-+    
++}
++
++// sounds.json sfx: orgasm and bj clips
++function gnx_sounds_sfx(_data, _base_dir)
++{
 +    if (variable_struct_exists(_data, "sfx"))
 +    {
 +        var _sfx = _data.sfx;
@@ -41453,7 +41623,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 +            }
 +        }
 +    }
-+    
++}
++
++// sounds.json ambience: variants and clips per species
++function gnx_sounds_ambience(arg0, _data, _base_dir)
++{
++    var _log;
++
 +    if (variable_struct_exists(_data, "ambience"))
 +    {
 +        var _amb = _data.ambience;
@@ -41479,31 +41655,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 +            _amb_species = {};
 +        }
 +
-+        // GNX-TYPES: a species key that is not a vanilla one names a custom type (declared by this or another mod);
-+        // an unknown name is a warning only, since the type may come from a mod that is not installed. "_" keys are
-+        // comments, and the tentacle (no ambience) is left out quietly, as before custom types
-+        var _amb_keys = variable_struct_get_names(_amb_species);
-+
-+        for (var _aki = 0; _aki < array_length(_amb_keys); _aki++)
-+        {
-+            var _akey = _amb_keys[_aki];
-+
-+            if (array_contains(_sp_names, _akey) || _akey == "tentacle" || string_char_at(_akey, 1) == "_")
-+                continue;
-+            
-+            if (gnx_mon_type_id(_akey) < 4)
-+            {
-+                _log = gnx_log_open();
-+                gnx_log_write(_log, "[GNX-WARN] mod '" + arg0 + "' sounds.json ambience.species: '" + _akey + "' is not a monster type any installed mod declares (ignored)\n");
-+                gnx_log_close(_log);
-+                continue;
-+            }
-+            
-+            if (!variable_struct_exists(global.gnx_ambience, _akey))
-+                variable_struct_set(global.gnx_ambience, _akey, { ambient: [], breeding: [], victory: [], defeat: [] });
-+            
-+            array_push(_sp_names, _akey);
-+        }
++        gnx_sounds_amb_species(arg0, _amb_species, _sp_names);
 +        
 +        var _kind_names = ["ambient", "breeding", "victory", "defeat"];
 +        var _amb_loaded = 0;
@@ -41563,44 +41715,79 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 +        gnx_log_write(_log, "[GNX-SOUND] ambience: mod '" + arg0 + "' loaded " + string(_amb_loaded) + " clips, variants=" + string(global.gnx_ambience_variants) + "\n");
 +        gnx_log_close(_log);
 +    }
-+    
-+    var _has_moan_content = array_length(global.gnx_voice_bank_names) > 0 || array_length(global.gnx_sfx_orgasm) > 0 || array_length(global.gnx_sfx_bj_slurp) > 0 || array_length(global.gnx_sfx_bj_gag) > 0 || array_length(global.gnx_sfx_bj_moan) > 0 || array_length(global.gnx_sfx_bj_breathe) > 0;
-+    
-+    if (_has_moan_content && !global.gnx_has_sounds)
++}
++
++// sounds.json ambience: custom monster types named in ambience.species join _sp_names
++function gnx_sounds_amb_species(arg0, _amb_species, _sp_names)
++{
++    var _log;
++
++    // GNX-TYPES: a species key that is not a vanilla one names a custom type (declared by this or another mod);
++    // an unknown name is a warning only, since the type may come from a mod that is not installed. "_" keys are
++    // comments, and the tentacle (no ambience) is left out quietly, as before custom types
++    var _amb_keys = variable_struct_get_names(_amb_species);
++
++    for (var _aki = 0; _aki < array_length(_amb_keys); _aki++)
 +    {
-+        if (variable_struct_exists(_data, "settings_defaults"))
++        var _akey = _amb_keys[_aki];
++
++        if (array_contains(_sp_names, _akey) || _akey == "tentacle" || string_char_at(_akey, 1) == "_")
++            continue;
++        
++        if (gnx_mon_type_id(_akey) < 4)
 +        {
-+            var _sd = _data.settings_defaults;
-+            
-+            if (variable_struct_exists(_sd, "moan_vol"))
-+                global.val.moan_vol = _sd.moan_vol;
-+            
-+            if (variable_struct_exists(_sd, "moan_frq"))
-+                global.val.moan_frq = _sd.moan_frq;
-+            
-+            if (variable_struct_exists(_sd, "orgasm_frq"))
-+                global.val.orgasm_frq = _sd.orgasm_frq;
-+            
-+            if (variable_struct_exists(_sd, "plap_vol"))
-+                global.val.plap_vol = _sd.plap_vol;
-+            
-+            if (variable_struct_exists(_sd, "ej_vol"))
-+                global.val.ej_vol = _sd.ej_vol;
-+            
-+            if (variable_struct_exists(_sd, "bj_vol"))
-+                global.val.bj_vol = _sd.bj_vol;
++            _log = gnx_log_open();
++            gnx_log_write(_log, "[GNX-WARN] mod '" + arg0 + "' sounds.json ambience.species: '" + _akey + "' is not a monster type any installed mod declares (ignored)\n");
++            gnx_log_close(_log);
++            continue;
 +        }
-+        else
-+        {
-+            global.val.moan_vol = 0.5;
-+            global.val.moan_frq = 15;
-+            global.val.orgasm_frq = 5;
-+            global.val.plap_vol = 0.5;
-+            global.val.ej_vol = 0.5;
-+            global.val.bj_vol = 0.5;
-+        }
++        
++        if (!variable_struct_exists(global.gnx_ambience, _akey))
++            variable_struct_set(global.gnx_ambience, _akey, { ambient: [], breeding: [], victory: [], defeat: [] });
++        
++        array_push(_sp_names, _akey);
 +    }
-+    
++}
++
++// sounds.json settings_defaults (or GNX's), for the first mod with moans
++function gnx_sounds_settings(_data)
++{
++    if (variable_struct_exists(_data, "settings_defaults"))
++    {
++        var _sd = _data.settings_defaults;
++        
++        if (variable_struct_exists(_sd, "moan_vol"))
++            global.val.moan_vol = _sd.moan_vol;
++        
++        if (variable_struct_exists(_sd, "moan_frq"))
++            global.val.moan_frq = _sd.moan_frq;
++        
++        if (variable_struct_exists(_sd, "orgasm_frq"))
++            global.val.orgasm_frq = _sd.orgasm_frq;
++        
++        if (variable_struct_exists(_sd, "plap_vol"))
++            global.val.plap_vol = _sd.plap_vol;
++        
++        if (variable_struct_exists(_sd, "ej_vol"))
++            global.val.ej_vol = _sd.ej_vol;
++        
++        if (variable_struct_exists(_sd, "bj_vol"))
++            global.val.bj_vol = _sd.bj_vol;
++    }
++    else
++    {
++        global.val.moan_vol = 0.5;
++        global.val.moan_frq = 15;
++        global.val.orgasm_frq = 5;
++        global.val.plap_vol = 0.5;
++        global.val.ej_vol = 0.5;
++        global.val.bj_vol = 0.5;
++    }
++}
++
++// sounds.json music tracks
++function gnx_sounds_music(arg0, _data, _base_dir)
++{
 +    if (variable_struct_exists(_data, "music"))
 +    {
 +        var _mu = _data.music;
@@ -41627,13 +41814,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 +            global.gnx_bgm_pool = undefined;
 +        }
 +    }
-+
-+    if (_has_moan_content)
-+        global.gnx_has_sounds = true;
-+    
-+    _log = gnx_log_open();
-+    gnx_log_write(_log, "[GNX-SOUND] mod '" + arg0 + "' sounds loaded (moan=" + string(_has_moan_content) + " ambience=" + string(global.gnx_has_ambience) + ")\n");
-+    gnx_log_close(_log);
 +}
 +
 +

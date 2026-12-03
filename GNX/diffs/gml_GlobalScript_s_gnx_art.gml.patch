@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_art.gml
 +++ gml/gml_GlobalScript_s_gnx_art.gml
-@@ -0,0 +1,2440 @@
+@@ -0,0 +1,2461 @@
 +// GNX: monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper
 +// (the functions are global, callable from any script)
 +
@@ -989,15 +989,7 @@
 +        // block for the name replaces it. With no map mod waiting, an unknown name stays the mod error below (a typo)
 +        if (_id < 0 && gnx_art_name_waits(_mn))
 +        {
-+            if (!variable_struct_exists(arg5, "gnx_art_wait"))
-+                arg5.gnx_art_wait = {};
-+
-+            var _wart = {};
-+            variable_struct_set(_wart, _mn, variable_struct_get(arg0, _mn));
-+            variable_struct_set(arg5.gnx_art_wait, _mn, { art: _wart, spr: arg1, dir: arg2, who: arg3, mod_name: variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "" });
-+            var _wl = gnx_log_open();
-+            gnx_log_write(_wl, "[GNX-WARN] " + _who + ": monster type '" + _mn + "' is not installed; the art waits for it\n");
-+            gnx_log_close(_wl);
++            gnx_art_wait_store(arg0, arg1, arg2, arg3, arg5, _mn, _who);
 +            continue;
 +        }
 +
@@ -1014,14 +1006,7 @@
 +            continue;
 +
 +        _b.placement = {};
-+        var _why = "";
-+
-+        if (gnx_art_limit(arg4, _id, "body"))
-+            _why = ": not drawn on this cell";
-+        else if (variable_struct_exists(arg5, "mon_types") && is_array(arg5.mon_types) && !array_contains(arg5.mon_types, _id))
-+            _why = ": this monster is not in the cell's mon_types";
-+        else if (arg4 >= 100 && !gnx_art_called(arg5, arg4, _id))
-+            _why = ": the game never calls this monster to this cell";
++        var _why = gnx_art_skip_reason(arg4, arg5, _id);
 +
 +        // a later mod's mon_types or mon_placements may still let the monster in: judged again once every cell is loaded
 +        if (_why != "" && gnx_art_defer(arg4, _id, _mn, _src, arg1, arg2, arg3))
@@ -1035,88 +1020,11 @@
 +
 +        var _ok = gnx_mon_like(_id) != 3 || (gnx_art_ogre_ok(_b.phases, _who) && (_b.anal == undefined || gnx_art_ogre_ok(_b.anal, _who + ".anal")));
 +
-+        if (gnx_art_limits_hit(_b.phases, arg4, _id, _who))
++        if (!gnx_art_block_checks(_b, arg4, arg5, _id, _who))
 +            _ok = false;
 +
-+        if (_b.anal != undefined && gnx_art_limits_hit(_b.anal, arg4, _id, _who + ".anal"))
++        if (!gnx_art_placements(_src, _b, arg1, arg2, arg4, arg5, _id, _who))
 +            _ok = false;
-+
-+        if (gnx_art_inter_hits(_b.phases, arg4, arg5, _who))
-+            _ok = false;
-+
-+        if (_b.anal != undefined && gnx_art_inter_hits(_b.anal, arg4, arg5, _who + ".anal"))
-+            _ok = false;
-+
-+        // a vanilla cell takes one row of the phase's frames (the frame index holds the cell's row)
-+        if (arg4 < 100 && !gnx_art_vanilla_frames(_b.phases, _who))
-+            _ok = false;
-+
-+        if (arg4 < 100 && _b.anal != undefined && !gnx_art_vanilla_frames(_b.anal, _who + ".anal"))
-+            _ok = false;
-+
-+        if (variable_struct_exists(_src, "placement") && !is_struct(_src.placement))
-+        {
-+            gnx_report_mod_error(_who + ".placement: must be an object");
-+            _ok = false;
-+        }
-+        else if (variable_struct_exists(_src, "placement"))
-+        {
-+            var _pk = variable_struct_get_names(_src.placement);
-+
-+            for (var _j = 0; _j < array_length(_pk); _j++)
-+            {
-+                if (gnx_art_is_comment(_pk[_j]))
-+                    continue;
-+
-+                if (_pk[_j] != "0" && _pk[_j] != "1" && _pk[_j] != "2")
-+                {
-+                    gnx_report_mod_error(_who + ": placement must be 0, 1 or 2, not '" + _pk[_j] + "'");
-+                    _ok = false;
-+                    continue;
-+                }
-+
-+                // cell 23: an ogre stands at place 0 (the cell draws its body), the others at place 1, because place 0 is hidden
-+                if (arg4 == 23 && _pk[_j] == ((gnx_mon_like(_id) == 3) ? "1" : "0"))
-+                {
-+                    gnx_report_mod_error(_who + ".placement." + _pk[_j] + ": not drawn on this cell");
-+                    _ok = false;
-+                    continue;
-+                }
-+
-+                // a placement inherits per phase, so a block here may omit its body only when the monster block has one
-+                var _pb = gnx_art_phases(variable_struct_get(_src.placement, _pk[_j]), arg1, arg2, _who + ".placement." + _pk[_j], []);
-+
-+                if (_pb == undefined)
-+                    _ok = false;
-+                else
-+                {
-+                    variable_struct_set(_b.placement, _pk[_j], _pb);
-+                    var _pw = _who + ".placement." + _pk[_j];
-+
-+                    if (gnx_art_limits_hit(_pb.phases, arg4, _id, _pw))
-+                        _ok = false;
-+
-+                    if (_pb.anal != undefined && gnx_art_limits_hit(_pb.anal, arg4, _id, _pw + ".anal"))
-+                        _ok = false;
-+
-+                    if (gnx_art_inter_hits(_pb.phases, arg4, arg5, _pw))
-+                        _ok = false;
-+
-+                    if (_pb.anal != undefined && gnx_art_inter_hits(_pb.anal, arg4, arg5, _pw + ".anal"))
-+                        _ok = false;
-+
-+                    if (arg4 < 100 && !gnx_art_vanilla_frames(_pb.phases, _pw))
-+                        _ok = false;
-+
-+                    if (arg4 < 100 && _pb.anal != undefined && !gnx_art_vanilla_frames(_pb.anal, _pw + ".anal"))
-+                        _ok = false;
-+
-+                    // each block on its own: a placement's phases never merge with the parent's
-+                    if (gnx_mon_like(_id) == 3 && !(gnx_art_ogre_ok(_pb.phases, _pw) && (_pb.anal == undefined || gnx_art_ogre_ok(_pb.anal, _pw + ".anal"))))
-+                        _ok = false;
-+                }
-+            }
-+        }
 +
 +        if (!_ok)
 +            continue;
@@ -1130,6 +1038,119 @@
 +        if (variable_global_exists("gnx_art_pending") && is_struct(global.gnx_art_pending))
 +            variable_struct_remove(global.gnx_art_pending, string(arg4) + ":" + string(_id));
 +    }
++}
++
++// gnx_art_parse_cell: holds a block for a monster type a deferred map mod may still declare
++function gnx_art_wait_store(arg0, arg1, arg2, arg3, arg5, _mn, _who)
++{
++    if (!variable_struct_exists(arg5, "gnx_art_wait"))
++        arg5.gnx_art_wait = {};
++
++    var _wart = {};
++    variable_struct_set(_wart, _mn, variable_struct_get(arg0, _mn));
++    variable_struct_set(arg5.gnx_art_wait, _mn, { art: _wart, spr: arg1, dir: arg2, who: arg3, mod_name: variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "" });
++    var _wl = gnx_log_open();
++    gnx_log_write(_wl, "[GNX-WARN] " + _who + ": monster type '" + _mn + "' is not installed; the art waits for it\n");
++    gnx_log_close(_wl);
++}
++
++// gnx_art_parse_cell: why the monster's art is never drawn on this cell ("" = it is)
++function gnx_art_skip_reason(arg4, arg5, _id)
++{
++    var _why = "";
++
++    if (gnx_art_limit(arg4, _id, "body"))
++        _why = ": not drawn on this cell";
++    else if (variable_struct_exists(arg5, "mon_types") && is_array(arg5.mon_types) && !array_contains(arg5.mon_types, _id))
++        _why = ": this monster is not in the cell's mon_types";
++    else if (arg4 >= 100 && !gnx_art_called(arg5, arg4, _id))
++        _why = ": the game never calls this monster to this cell";
++
++    return _why;
++}
++
++// gnx_art_parse_cell: frame limits, intermissions and vanilla rows of one art block (and its anal block); false = an error was reported
++function gnx_art_block_checks(_blk, arg4, arg5, _id, _w)
++{
++    var _ok = true;
++
++    if (gnx_art_limits_hit(_blk.phases, arg4, _id, _w))
++        _ok = false;
++
++    if (_blk.anal != undefined && gnx_art_limits_hit(_blk.anal, arg4, _id, _w + ".anal"))
++        _ok = false;
++
++    if (gnx_art_inter_hits(_blk.phases, arg4, arg5, _w))
++        _ok = false;
++
++    if (_blk.anal != undefined && gnx_art_inter_hits(_blk.anal, arg4, arg5, _w + ".anal"))
++        _ok = false;
++
++    // a vanilla cell takes one row of the phase's frames (the frame index holds the cell's row)
++    if (arg4 < 100 && !gnx_art_vanilla_frames(_blk.phases, _w))
++        _ok = false;
++
++    if (arg4 < 100 && _blk.anal != undefined && !gnx_art_vanilla_frames(_blk.anal, _w + ".anal"))
++        _ok = false;
++
++    return _ok;
++}
++
++// gnx_art_parse_cell: the placement blocks into _b.placement; false = an error was reported
++function gnx_art_placements(_src, _b, arg1, arg2, arg4, arg5, _id, _who)
++{
++    var _ok = true;
++
++    if (variable_struct_exists(_src, "placement") && !is_struct(_src.placement))
++    {
++        gnx_report_mod_error(_who + ".placement: must be an object");
++        _ok = false;
++    }
++    else if (variable_struct_exists(_src, "placement"))
++    {
++        var _pk = variable_struct_get_names(_src.placement);
++
++        for (var _j = 0; _j < array_length(_pk); _j++)
++        {
++            if (gnx_art_is_comment(_pk[_j]))
++                continue;
++
++            if (_pk[_j] != "0" && _pk[_j] != "1" && _pk[_j] != "2")
++            {
++                gnx_report_mod_error(_who + ": placement must be 0, 1 or 2, not '" + _pk[_j] + "'");
++                _ok = false;
++                continue;
++            }
++
++            // cell 23: an ogre stands at place 0 (the cell draws its body), the others at place 1, because place 0 is hidden
++            if (arg4 == 23 && _pk[_j] == ((gnx_mon_like(_id) == 3) ? "1" : "0"))
++            {
++                gnx_report_mod_error(_who + ".placement." + _pk[_j] + ": not drawn on this cell");
++                _ok = false;
++                continue;
++            }
++
++            // a placement inherits per phase, so a block here may omit its body only when the monster block has one
++            var _pb = gnx_art_phases(variable_struct_get(_src.placement, _pk[_j]), arg1, arg2, _who + ".placement." + _pk[_j], []);
++
++            if (_pb == undefined)
++                _ok = false;
++            else
++            {
++                variable_struct_set(_b.placement, _pk[_j], _pb);
++                var _pw = _who + ".placement." + _pk[_j];
++
++                if (!gnx_art_block_checks(_pb, arg4, arg5, _id, _pw))
++                    _ok = false;
++
++                // each block on its own: a placement's phases never merge with the parent's
++                if (gnx_mon_like(_id) == 3 && !(gnx_art_ogre_ok(_pb.phases, _pw) && (_pb.anal == undefined || gnx_art_ogre_ok(_pb.anal, _pw + ".anal"))))
++                    _ok = false;
++            }
++        }
++    }
++
++    return _ok;
 +}
 +
 +
