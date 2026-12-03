@@ -1,5 +1,5 @@
 diff --git a/gml_base/gml_GlobalScript_s_gnx_content.gml b/gml/gml_GlobalScript_s_gnx_content.gml
-index 5933503..e80fa1d 100644
+index 41613be..dc52954 100644
 --- a/gml_base/gml_GlobalScript_s_gnx_content.gml
 +++ b/gml/gml_GlobalScript_s_gnx_content.gml
 @@ -1450,6 +1450,8 @@ function scr_gnx_register_cell(arg0, arg1)
@@ -21,7 +21,7 @@ index 5933503..e80fa1d 100644
      var _phys = arg0.physical;
      var _sprites_dict = gnx_opt(arg0, "sprites", undefined);
      var _base_dir = global.gnx_mods_root + arg1 + "/";
-@@ -3159,8 +3164,17 @@ function gnx_mon_birth(arg0, arg1)
+@@ -3179,8 +3184,15 @@ function gnx_mon_birth(arg0, arg1)
  /// GNX-PROP: cell arg0 tells the mod props on the two passages right next to it that event arg1 (a name
  /// from gnx_react_events) happened; each prop decides itself whether it listens (gnx_prop_react_event).
  /// Found when the event happens, not stored: a cell built, sold or rebuilt next to a prop counts at once.
@@ -32,14 +32,12 @@ index 5933503..e80fa1d 100644
 +    // arg1: "milk"
 +    // arg0: cell instance
 +    // arg2: payload e.g. ({ mon: _unit, placement: _placement })
-+    var arg2 = (argument_count > 2) ? argument[2] : undefined;
-+    if (string_pos("phase_", arg1) != 1 && string_pos("scene_", arg1) != 1 && gnx_is_live_inst(arg0))
-+        gnx_emit("core:" + arg1, arg0, arg2);
++    gnx_events_emit_core(arg0, arg1, (argument_count > 2) ? argument[2] : undefined);
 +
      // no mod prop has a react block: nothing to tell, the game runs as before
      if (!variable_global_exists("gnx_react_props") || global.gnx_react_props <= 0)
          exit;
-@@ -3219,7 +3233,13 @@ function gnx_cell_state_events(arg0, arg1)
+@@ -3239,7 +3251,13 @@ function gnx_cell_state_events(arg0, arg1)
  {
      // the script may have ended the scene for good (anim_struct = -1 without a captive)
      if (!is_struct(slot_data.anim_struct))
@@ -53,7 +51,7 @@ index 5933503..e80fa1d 100644
      
      var _cs = slot_data.anim_struct.char_state;
      
-@@ -3239,6 +3259,52 @@ function gnx_cell_state_events(arg0, arg1)
+@@ -3259,6 +3277,52 @@ function gnx_cell_state_events(arg0, arg1)
          if (_ev != "")
              gnx_cell_event(id, _ev);
      }
@@ -108,10 +106,10 @@ index 5933503..e80fa1d 100644
  
 diff --git a/gml/gml_GlobalScript_s_gnx_events.gml b/gml/gml_GlobalScript_s_gnx_events.gml
 new file mode 100644
-index 0000000..63d1b6e
+index 0000000..60396fe
 --- /dev/null
 +++ b/gml/gml_GlobalScript_s_gnx_events.gml
-@@ -0,0 +1,1020 @@
+@@ -0,0 +1,1411 @@
 +// GNX: event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify
 +// Emit an event with gnx_emit(name, source, payload)
 +// Listeners subscribed to that name run in order (priority, then subscription order).
@@ -122,6 +120,7 @@ index 0000000..63d1b6e
 +    global.gnx_event_listeners = {};
 +    global.gnx_state_listeners = false;
 +    global.gnx_se_depth = 0;
++    global.gnx_event_ctx = undefined;
 +}
 +
 +
@@ -751,6 +750,7 @@ index 0000000..63d1b6e
 +
 +    var _src = is_struct(arg1) ? arg1.source : noone;
 +    var _payload = is_struct(arg1) ? arg1.payload : {};
++    var _prev_ctx = global.gnx_event_ctx;
 +
 +    for (var _i = 0; _i < array_length(_list); _i++)
 +    {
@@ -788,12 +788,14 @@ index 0000000..63d1b6e
 +            if (!instance_exists(_obs[_o]))
 +                continue;
 +
-+            var _ctx = { name: arg0, source: _src, payload: _payload, observer: _obs[_o] };
++            // the trigger's conditions and side effects read the context from global.gnx_event_ctx; the previous
++            // one comes back after (an emit side effect runs triggers inside triggers)
++            global.gnx_event_ctx = { name: arg0, source: _src, payload: _payload, observer: _obs[_o] };
 +            var _pass = true;
 +
 +            for (var _c = 0; _c < array_length(_t.conditions); _c++)
 +            {
-+                if (!scr_gnx_eval_condition(_t.conditions[_c], _t.mod_name, undefined, -1, _ctx))
++                if (!scr_gnx_eval_condition(_t.conditions[_c], _t.mod_name))
 +                {
 +                    _pass = false;
 +                    break;
@@ -801,7 +803,9 @@ index 0000000..63d1b6e
 +            }
 +
 +            if (_pass)
-+                scr_gnx_apply_side_effects(_t.side_effects, _t.mod_name, _ctx);
++                scr_gnx_apply_side_effects(_t.side_effects, _t.mod_name);
++
++            global.gnx_event_ctx = _prev_ctx;
 +        }
 +    }
 +}
@@ -1118,181 +1122,156 @@ index 0000000..63d1b6e
 +    return string(arg0);
 +}
 +
-+enum UnknownEnum
++
++// ---- GNX-EVENT condition and side effect types. The switches in s_gnx_quests.gml hand the types they don't
++// know to these (scr_gnx_eval_condition, scr_gnx_apply_side_effects: their default:; the two resolvers: their
++// last line). While a cell trigger runs, its context ({ name, source, payload, observer }) is
++// global.gnx_event_ctx (gnx_cell_triggers_run; a quest trigger's conditions get { name, source, payload }
++// from scr_gnx_check_triggers); undefined everywhere else.
++
++
++// scr_gnx_load_quests: a trigger whose hook is a text listens on the event bus for it (an event id reaches the
++// quest triggers through gnx_events_quest_trigger_listener)
++function gnx_events_quest_trigger_subscribe(arg0)
 +{
-+    Value_0,
-+    Value_1,
-+    Value_2,
-+    Value_3,
-+    Value_4,
-+    Value_5,
-+    Value_7 = 7,
-+    Value_12 = 12,
-+    Value_33 = 33,
-+    Value_40 = 40,
-+    Value_56 = 56
++    if (is_string(arg0.hook))
++        gnx_event_subscribe(arg0.hook, gnx_events_quest_trigger_listener, "gnx:quest_triggers");
 +}
-diff --git a/gml_base/gml_GlobalScript_s_gnx_mods.gml b/gml/gml_GlobalScript_s_gnx_mods.gml
-index 3af7d59..45221d9 100644
---- a/gml_base/gml_GlobalScript_s_gnx_mods.gml
-+++ b/gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -1805,9 +1805,15 @@ function scr_gnx_load_mods()
-     
-     global.gnx_quest_events = ds_map_create();
-     global.gnx_quest_triggers = [];
-+    global.gnx_cell_triggers = [];
-+    global.gnx_cell_triggers_by_hook = {};  // GNX-EVENT: Hook to triggers dictionary
-+    global.gnx_cell_cache_frame = -1;  // GNX-EVENT: Last frame cell to slot dictionary was populated
-     global.gnx_active_quests = [];
-     global.gnx_active_notis = [];
-     
-+    // GNX-EVT: Clear the listeners
-+    gnx_events_reset();
 +
-     if (variable_global_exists("gnx_portraits") && ds_exists(global.gnx_portraits, ds_type_map))
-         ds_map_destroy(global.gnx_portraits);
-     
-@@ -2046,7 +2052,27 @@ function scr_gnx_load_mods()
-                 undo_popup: "Verbose debug logging OFF",
-                 guard: -1,
-                 guard_fail_popup: ""
--            }, 
-+            },
-+            {
-+                label: "EVENTS",
-+                toggle: "events",
-+                actions: [
-+                {
-+                    type: "set_var",
-+                    key: "gnx_debug_events",
-+                    value: 1
-+                }],
-+                undo_actions: [
-+                {
-+                    type: "set_var",
-+                    key: "gnx_debug_events",
-+                    value: 0
-+                }],
-+                popup: "Event logging ON",
-+                undo_popup: "Event logging OFF",
-+                guard: -1,
-+                guard_fail_popup: ""
-+            },
-             {
-                 label: "RELOAD MODS",
-                 actions: [
-@@ -2871,6 +2897,11 @@ function scr_gnx_load_mod_stage(arg0, arg1, arg2)
-     
-         exit;
-     }
 +
-+    // GNX-EVENT: by now, all the cells should have loaded
-+    // so we can get to adding triggers
-+    gnx_cell_triggers_load(arg0);
++// gnx_cell_event (s_gnx_content.gml): emits "core:<arg1>" from cell arg0, payload arg2 (e.g. { mon, placement }).
++// scene_ / phase_ names are left out: gnx_cell_core_state_events emits those
++function gnx_events_emit_core(arg0, arg1, arg2)
++{
++    if (string_pos("phase_", arg1) != 1 && string_pos("scene_", arg1) != 1 && gnx_is_live_inst(arg0))
++        gnx_emit("core:" + arg1, arg0, arg2);
++}
 +
-     if (variable_struct_exists(_manifest, "quests"))
-         scr_gnx_load_quests(arg0, _manifest.quests);
- 
-diff --git a/gml_base/gml_GlobalScript_s_gnx_quests.gml b/gml/gml_GlobalScript_s_gnx_quests.gml
-index 7c482da..42d4298 100644
---- a/gml_base/gml_GlobalScript_s_gnx_quests.gml
-+++ b/gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -120,6 +120,9 @@ function gnx_reresolve_quest_refs()
-         
-         _k = ds_map_find_next(global.gnx_quest_events, _k);
-     }
 +
-+    // GNX-EVENT: cell trigger conditions may name the late map mod's cells too, so we need to resolve them again.
-+    gnx_cell_triggers_reresolve();
- }
- 
- function scr_gnx_load_quests(arg0, arg1)
-@@ -356,6 +359,11 @@ function scr_gnx_load_quests(arg0, arg1)
-             }
-             
-             array_push(global.gnx_quest_triggers, _tdef);
-+            // GNX-EVENT: attaches quest listener to event bus
-+            // in the case you want a giga hathor quest after milking 10 hathors?
-+            if (is_string(_tdef.hook))
-+                gnx_event_subscribe(_tdef.hook, gnx_events_quest_trigger_listener, "gnx:quest_triggers");
++// scr_gnx_eval_condition's default: chance, event_equals, and, or; any other type matches nothing
++// arg0 = the condition (its required keys checked), arg1 = the mod's folder, arg2 / arg3 = scr_gnx_eval_condition's
++// (the quest, the objective's place), passed on to nested conditions
++function gnx_events_eval_condition(arg0, arg1, arg2, arg3)
++{
++    var _type = arg0.type;
 +
-             var _nconds = variable_struct_exists(_tdef, "conditions") ? array_length(_tdef.conditions) : 0;
-             gnx_log_write(_log, "[GNX] trigger hook=" + _tdef.hook + " event=" + string(_tdef.event) + " conditions=" + string(_nconds) + "\n");
-             _trigger_count++;
-@@ -404,6 +412,13 @@ function gnx_cond_required(arg0)
-         case "unit_count":
-         case "raid_won":
-             return [];
-+        case "event_equals":
-+            return ["path", "value"];
++    switch (_type)
++    {
++        // {"type": "chance", "value": 25}: holds 25 % of the times it is checked
 +        case "chance":
-+            return ["value"];
++            return is_numeric(arg0.value) && random(100) < arg0.value;
++
++        // {"type": "event_equals", "path": "source.slot_data.h_type", "value": 39}
++        // against the event a trigger runs for; outside event hooks the context is undefined: no match
++        case "event_equals":
++            return gnx_cond_event_equals(arg0, global.gnx_event_ctx);
++
++        // Boolean operators
++        // {"type": "and", "conditions": [...]}: all of them need to be true to fire
++        // {"type": "or", "conditions": [...]}: one of them need to be true to fire
 +        case "and":
 +        case "or":
-+            return ["conditions"];
-     }
- 
-     return undefined;
-@@ -446,6 +461,53 @@ function scr_gnx_resolve_condition_refs(arg0, arg1)
-         }
-     }
- 
-+    // GNX-EVENT: and / or for conditionals
-+    if (variable_struct_exists(arg0, "type") && (arg0.type == "and" || arg0.type == "or") && variable_struct_exists(arg0, "conditions"))
-+    {
-+        if (is_array(arg0.conditions))
-+        {
-+            for (var _ni = 0; _ni < array_length(arg0.conditions); _ni++)
-+                scr_gnx_resolve_condition_refs(arg0.conditions[_ni], arg1);
-+        }
-+        else
-+        {
-+            gnx_report_mod_error("Mod '" + string(arg1) + "': condition " + string(arg0.type) + ": conditions must be a list of conditions; it never matches");
-+        }
++            if (!is_array(arg0.conditions))
++                return false;
++
++            var _any = (_type == "or");
++
++            for (var _ci = 0; _ci < array_length(arg0.conditions); _ci++)
++            {
++                // or: the first that holds decides; and: the first that fails decides
++                // ? : a condition may give a number for true: compare as true / false
++                if ((scr_gnx_eval_condition(arg0.conditions[_ci], arg1, arg2, arg3) ? true : false) == _any)
++                    return _any;
++            }
++
++            return !_any;
 +    }
 +
-+    // GNX-EVENT: an event_equals path
-+    if (variable_struct_exists(arg0, "type") && arg0.type == "event_equals" && variable_struct_exists(arg0, "path"))
++    return false;
++}
++
++
++// scr_gnx_resolve_condition_refs: the GNX-EVENT condition types, at load (arg0 = the condition, an object;
++// arg1 = the mod's folder)
++function gnx_events_resolve_condition(arg0, arg1)
++{
++    if (!variable_struct_exists(arg0, "type") || !is_string(arg0.type))
++        exit;
++
++    switch (arg0.type)
 +    {
-+        var _p = arg0.path;
-+        var _pr = is_string(_p) ? ((string_pos(".", _p) == 0) ? _p : string_copy(_p, 1, string_pos(".", _p) - 1)) : "";
++        case "and":
++        case "or":
++            gnx_events_resolve_bool_condition(arg0, arg1);
++            break;
 +
-+        // its keys, once (gnx_cond_event_equals reads them)
-+        if (is_string(_p))
-+            arg0.gnx_path = gnx_events_split_path(_p);
-+
-+        if (!gnx_events_path_root_ok(_pr))
-+            gnx_report_mod_error_once("cond path " + string(arg1) + " " + string(_p), "Mod '" + string(arg1) + "': event_equals path \"" + string(_p) + "\" must start with source., observer., payload. or mon.; it never matches");
-+
-+        // a path ending in h_type compared with a cell name
-+        // ("py_more_cells_mod.MILK BAR", or "MILK BAR" if inside py_more_cells_mod)
-+        var _pl = is_string(_p) ? string_length(_p) : 0;
-+
-+        if (variable_struct_exists(arg0, "value") && is_string(arg0.value) && _pl >= 6 && string_copy(_p, _pl - 5, 6) == "h_type" && (_pl == 6 || string_char_at(_p, _pl - 6) == "."))
-+        {
-+            var _vref = arg0.value;
-+
-+            if (string_pos(".", _vref) == 0)
-+                _vref = arg1 + "." + _vref;
-+
-+            var _vid = ds_map_find_value(global.gnx_cell_name_to_id, _vref);
-+
-+            if (_vid != undefined)
-+                arg0.value = _vid;
-+            else if (!global.gnx_loading_classes)
-+                gnx_ref_missing("cell", _vref, arg1);
-+        }
++        case "event_equals":
++            gnx_events_resolve_event_equals(arg0, arg1);
++            break;
 +    }
++}
 +
-     // GNX-FIX: cell_built, cell_occupied and cell_count need the cell's h_type; without it the condition never
-     // matches (is_struct: a condition is an object; && = and, || = or, ! = not)
-     // GNX-CELLSET: or a category (a build tab), which names every cell of it
-@@ -600,11 +662,175 @@ function scr_gnx_resolve_side_effect_refs(arg0, arg1)
-         if (_cid != undefined)
-             arg0.class = _cid;
-     }
 +
-+    // GNX-EVENT: Early exit if lacking type (or a type that is not text)
++// and / or arg0 of mod arg1: each nested condition is resolved as any other
++function gnx_events_resolve_bool_condition(arg0, arg1)
++{
++    if (!variable_struct_exists(arg0, "conditions"))
++        exit;
++
++    if (is_array(arg0.conditions))
++    {
++        for (var _ni = 0; _ni < array_length(arg0.conditions); _ni++)
++            scr_gnx_resolve_condition_refs(arg0.conditions[_ni], arg1);
++    }
++    else
++    {
++        gnx_report_mod_error("Mod '" + string(arg1) + "': condition " + string(arg0.type) + ": conditions must be a list of conditions; it never matches");
++    }
++}
++
++
++// event_equals arg0 of mod arg1: its path split once, its root checked, a cell name for h_type made an id
++function gnx_events_resolve_event_equals(arg0, arg1)
++{
++    if (!variable_struct_exists(arg0, "path"))
++        exit;
++
++    var _p = arg0.path;
++    var _pr = is_string(_p) ? ((string_pos(".", _p) == 0) ? _p : string_copy(_p, 1, string_pos(".", _p) - 1)) : "";
++
++    // its keys, once (gnx_cond_event_equals reads them)
++    if (is_string(_p))
++        arg0.gnx_path = gnx_events_split_path(_p);
++
++    if (!gnx_events_path_root_ok(_pr))
++        gnx_report_mod_error_once("cond path " + string(arg1) + " " + string(_p), "Mod '" + string(arg1) + "': event_equals path \"" + string(_p) + "\" must start with source., observer., payload. or mon.; it never matches");
++
++    // a path ending in h_type compared with a cell name
++    // ("py_more_cells_mod.MILK BAR", or "MILK BAR" if inside py_more_cells_mod)
++    var _pl = is_string(_p) ? string_length(_p) : 0;
++
++    if (variable_struct_exists(arg0, "value") && is_string(arg0.value) && _pl >= 6 && string_copy(_p, _pl - 5, 6) == "h_type" && (_pl == 6 || string_char_at(_p, _pl - 6) == "."))
++    {
++        var _vref = arg0.value;
++
++        if (string_pos(".", _vref) == 0)
++            _vref = arg1 + "." + _vref;
++
++        var _vid = ds_map_find_value(global.gnx_cell_name_to_id, _vref);
++
++        if (_vid != undefined)
++            arg0.value = _vid;
++        else if (!global.gnx_loading_classes)
++            gnx_ref_missing("cell", _vref, arg1);
++    }
++}
++
++
++// scr_gnx_resolve_side_effect_refs: the GNX-EVENT side effects, at load (arg0 = the side effect, arg1 = the
++// mod's folder)
++function gnx_events_resolve_side_effect(arg0, arg1)
++{
++    // Early exit if lacking type (or a type that is not text)
 +    // results go in gnx_* fields, the mod's keys stay untouched: this runs again for every
 +    // side effect when a map mod loads late (gnx_reresolve_quest_refs), resolved or not
 +    if (!variable_struct_exists(arg0, "type") || !is_string(arg0.type))
@@ -1354,44 +1333,310 @@ index 7c482da..42d4298 100644
 +
 +            break;
 +
-+        // options [{ weight, side_effects }]: each option's side effects are resolved as any others
++        // options [{ weight, side_effects }] (gnx_events_resolve_one_of)
 +        case "one_of":
-+            var _opts = variable_struct_exists(arg0, "options") ? arg0.options : undefined;
-+            var _okn = 0;
++            gnx_events_resolve_one_of(arg0, arg1, _who);
++            break;
++    }
++}
 +
-+            if (is_array(_opts))
++
++// one_of arg0 of mod arg1 (arg2 = "Mod '<mod>': side effect one_of", for its errors): each option's side
++// effects are resolved as any others
++function gnx_events_resolve_one_of(arg0, arg1, arg2)
++{
++    var _opts = variable_struct_exists(arg0, "options") ? arg0.options : undefined;
++    var _okn = 0;
++
++    if (is_array(_opts))
++    {
++        for (var _o = 0; _o < array_length(_opts); _o++)
++        {
++            var _op = _opts[_o];
++
++            if (!is_struct(_op) || !variable_struct_exists(_op, "side_effects") || !is_array(_op.side_effects))
 +            {
-+                for (var _o = 0; _o < array_length(_opts); _o++)
-+                {
-+                    var _op = _opts[_o];
-+
-+                    if (!is_struct(_op) || !variable_struct_exists(_op, "side_effects") || !is_array(_op.side_effects))
-+                    {
-+                        gnx_report_mod_error_once("one_of " + string(arg1) + " " + string(_o), _who + ": option " + string(_o + 1) + " needs a \"side_effects\" list; it does nothing");
-+                        continue;
-+                    }
-+
-+                    if (variable_struct_exists(_op, "weight") && !(is_numeric(_op.weight) && _op.weight >= 0))
-+                        gnx_report_mod_error_once("one_of weight " + string(arg1) + " " + string(_o), _who + ": option " + string(_o + 1) + ": weight must be a number of 0 or more; 1 is used");
-+
-+                    for (var _s = 0; _s < array_length(_op.side_effects); _s++)
-+                    {
-+                        if (is_struct(_op.side_effects[_s]))
-+                            scr_gnx_resolve_side_effect_refs(_op.side_effects[_s], arg1);
-+                    }
-+
-+                    _okn++;
-+                }
++                gnx_report_mod_error_once("one_of " + string(arg1) + " " + string(_o), arg2 + ": option " + string(_o + 1) + " needs a \"side_effects\" list; it does nothing");
++                continue;
 +            }
 +
-+            if (_okn == 0)
-+                gnx_report_mod_error_once("one_of " + string(arg1), _who + ": \"options\" must be a list of { \"weight\", \"side_effects\" }; it does nothing");
++            if (variable_struct_exists(_op, "weight") && !(is_numeric(_op.weight) && _op.weight >= 0))
++                gnx_report_mod_error_once("one_of weight " + string(arg1) + " " + string(_o), arg2 + ": option " + string(_o + 1) + ": weight must be a number of 0 or more; 1 is used");
++
++            for (var _s = 0; _s < array_length(_op.side_effects); _s++)
++            {
++                if (is_struct(_op.side_effects[_s]))
++                    scr_gnx_resolve_side_effect_refs(_op.side_effects[_s], arg1);
++            }
++
++            _okn++;
++        }
++    }
++
++    if (_okn == 0)
++        gnx_report_mod_error_once("one_of " + string(arg1), arg2 + ": \"options\" must be a list of { \"weight\", \"side_effects\" }; it does nothing");
++}
++
++
++// scr_gnx_apply_side_effects' default: the GNX-EVENT side effects; other types do nothing
++// arg0 = the side effect, arg1 = the mod's folder
++function gnx_events_apply_side_effect(arg0, arg1)
++{
++    var _se = arg0;
++    var _ctx = global.gnx_event_ctx;
++
++    switch (_se.type)
++    {
++        // {"type": "pop_up", "text": "Spotted!", "icon": 4, "target": "source"} (gnx_events_se_pop_up)
++        case "pop_up":
++            gnx_events_se_pop_up(_se, arg1, _ctx);
++            break;
++
++        // {"type": "modify", "target": "mon", "path": "mon_data.spd", "op": "multiply", "value": 2}
++        // add, subtract, multiply, set. Only for cell triggers (it needs an event's target)
++        case "modify":
++            gnx_events_modify(_se, gnx_events_target(_se, _ctx));
++            break;
++
++        // {"type": "emit", "event": "my_mod:alarm"}: other triggers can listen to it. The source is
++        // the cell running the trigger; the event's payload goes along (its mon stays the mon)
++        case "emit":
++            if (!variable_struct_exists(_se, "gnx_event") || !is_string(_se.gnx_event) || !gnx_side_effect_depth_ok(_se.gnx_event, arg1))
++                break;
++
++            global.gnx_se_depth++;
++            gnx_emit(_se.gnx_event, is_struct(_ctx) ? _ctx.observer : noone, is_struct(_ctx) ? _ctx.payload : {});
++            global.gnx_se_depth--;
++            break;
++
++        // {"type": "fire_event", "event": "first_visitor"}: a quests.json event, as a trigger fires it. Its side
++        // effects run without this trigger's context, as they do anywhere else
++        case "fire_event":
++            if (!variable_struct_exists(_se, "gnx_event") || !is_string(_se.gnx_event))
++                break;
++
++            if (!ds_map_exists(global.gnx_quest_events, _se.gnx_event))
++            {
++                gnx_report_mod_error_once("fire_event missing " + _se.gnx_event, "Mod '" + string(arg1) + "': fire_event: no quests.json event '" + _se.gnx_event + "'; skipped");
++                break;
++            }
++
++            if (!gnx_side_effect_depth_ok(_se.gnx_event, arg1))
++                break;
++
++            global.gnx_se_depth++;
++            global.gnx_event_ctx = undefined;
++            scr_gnx_fire_event(_se.gnx_event);
++            global.gnx_event_ctx = _ctx;
++            global.gnx_se_depth--;
++            break;
++
++        // {"type": "mood", "value": 0.5, "target": "mon"} (gnx_events_se_mood)
++        case "mood":
++            gnx_events_se_mood(_se, _ctx);
++            break;
++
++        // {"type": "play_sound", "sound": "ding.ogg"}: a file of the mod's sounds/, at the sound volume
++        case "play_sound":
++            if (variable_struct_exists(_se, "gnx_snd") && _se.gnx_snd != -1 && audio_exists(_se.gnx_snd))
++                audio_play_sound(_se.gnx_snd, 1, false, global.val.sfx_vol);
++
++            break;
++
++        // {"type": "one_of", "options": [{"weight": 2, "side_effects": [...]}, ...]}: one option's
++        // side effects, picked at random by weight (default 1)
++        case "one_of":
++            var _pick = gnx_one_of_pick(_se);
++
++            if (_pick != undefined)
++                scr_gnx_apply_side_effects(_pick.side_effects, arg1);
 +
 +            break;
 +    }
++}
++
++
++// Side effect pop_up arg0 of mod arg1, cell trigger context arg2 (undefined: the top banner)
++// Similar to food shrine popup, or milk
++// Note that mons leave via the centre of the cell, so for all cells, the popup appears at the centre :(
++function gnx_events_se_pop_up(arg0, arg1, arg2)
++{
++    if (!variable_struct_exists(arg0, "text"))
++        exit;
++
++    var _pk = string(arg0.text);
++    var _ptext = ds_map_find_value(global.gnx_popups, (string_pos(".", _pk) == 0) ? (string(arg1) + "." + _pk) : _pk);
++
++    if (_ptext == undefined)
++        _ptext = _pk;
++
++    var _at = gnx_events_target(arg0, arg2);
++    var _on_mon = variable_struct_exists(arg0, "target") && is_string(arg0.target) && arg0.target == "mon";
++    var _icon = variable_struct_exists(arg0, "icon") ? floor(gnx_json_num(arg0.icon, -1)) : -1;
++
++    // is the cell still there?
++    if (!gnx_is_live_inst(_at))
++        scr_gnx_pop_up_create(_ptext);
++    else if (_on_mon)
++    {
++        // the top centre of its drawn art, else its mood bubble (gnx_events_mon_anchor)
++        var _ma = gnx_events_mon_anchor(_at);
++        gnx_text_pop_up_create(_ma[0], _ma[1], _ptext, _icon);
++    }
++    else
++        gnx_text_pop_up_create(_at.x + (_at.image_xscale * 0.5), _at.y - 50, _ptext, _icon);
++}
++
++
++// Side effect mood arg0, cell trigger context arg1
++// changes the nest's mood (game scale); there is no per-monster mood
++// a monster target also shows its mood bubble (spr_unit_mood: 3 happy, 2 / 1 / 0 less and less happy)
++// couldn't actually tell if this was working or not
++function gnx_events_se_mood(arg0, arg1)
++{
++    if (!variable_struct_exists(arg0, "value") || !is_numeric(arg0.value))
++        exit;
++
++    scr_mood_value_set(arg0.value);
++    var _mm = gnx_events_target(arg0, arg1);
++
++    if (gnx_events_is_mon(_mm))
++    {
++        _mm.mon_data.mood_type = (arg0.value > 0) ? 3 : ((arg0.value <= -0.5) ? 0 : ((arg0.value <= -0.2) ? 1 : 2));
++        _mm.mon_data.mood_timer = 180;
++    }
++}
++
++enum UnknownEnum
++{
++    Value_0,
++    Value_1,
++    Value_2,
++    Value_3,
++    Value_4,
++    Value_5,
++    Value_7 = 7,
++    Value_12 = 12,
++    Value_33 = 33,
++    Value_40 = 40,
++    Value_56 = 56
++}
+diff --git a/gml_base/gml_GlobalScript_s_gnx_mods.gml b/gml/gml_GlobalScript_s_gnx_mods.gml
+index 72e6017..e4d776f 100644
+--- a/gml_base/gml_GlobalScript_s_gnx_mods.gml
++++ b/gml/gml_GlobalScript_s_gnx_mods.gml
+@@ -1805,8 +1805,14 @@ function scr_gnx_load_mods()
+     
+     global.gnx_quest_events = ds_map_create();
+     global.gnx_quest_triggers = [];
++    global.gnx_cell_triggers = [];
++    global.gnx_cell_triggers_by_hook = {};  // GNX-EVENT: Hook to triggers dictionary
++    global.gnx_cell_cache_frame = -1;  // GNX-EVENT: Last frame cell to slot dictionary was populated
+     global.gnx_active_quests = [];
+     global.gnx_active_notis = [];
++
++    // GNX-EVT: Clear the listeners
++    gnx_events_reset();
+     
+     if (variable_global_exists("gnx_portraits") && ds_exists(global.gnx_portraits, ds_type_map))
+         ds_map_destroy(global.gnx_portraits);
+@@ -2046,6 +2052,26 @@ function scr_gnx_load_mods()
+                 undo_popup: "Verbose debug logging OFF",
+                 guard: -1,
+                 guard_fail_popup: ""
++            },
++            {
++                label: "EVENTS",
++                toggle: "events",
++                actions: [
++                {
++                    type: "set_var",
++                    key: "gnx_debug_events",
++                    value: 1
++                }],
++                undo_actions: [
++                {
++                    type: "set_var",
++                    key: "gnx_debug_events",
++                    value: 0
++                }],
++                popup: "Event logging ON",
++                undo_popup: "Event logging OFF",
++                guard: -1,
++                guard_fail_popup: ""
+             }, 
+             {
+                 label: "RELOAD MODS",
+@@ -2917,6 +2943,11 @@ function scr_gnx_load_mod_stage(arg0, arg1, arg2)
+     
+         exit;
+     }
++
++    // GNX-EVENT: by now, all the cells should have loaded
++    // so we can get to adding triggers
++    gnx_cell_triggers_load(arg0);
++
+     if (variable_struct_exists(_manifest, "quests"))
+         scr_gnx_load_quests(arg0, _manifest.quests);
+ 
+diff --git a/gml_base/gml_GlobalScript_s_gnx_quests.gml b/gml/gml_GlobalScript_s_gnx_quests.gml
+index 8663d06..37b7a63 100644
+--- a/gml_base/gml_GlobalScript_s_gnx_quests.gml
++++ b/gml/gml_GlobalScript_s_gnx_quests.gml
+@@ -120,6 +120,9 @@ function gnx_reresolve_quest_refs()
+         
+         _k = ds_map_find_next(global.gnx_quest_events, _k);
+     }
++
++    // GNX-EVENT: cell trigger conditions may name the late map mod's cells too, so we need to resolve them again.
++    gnx_cell_triggers_reresolve();
  }
  
+ function scr_gnx_load_quests(arg0, arg1)
+@@ -264,6 +267,9 @@ function gnx_quests_triggers(arg0, _data, _log)
+             }
+             
+             array_push(global.gnx_quest_triggers, _tdef);
++            // GNX-EVENT: a trigger on an event id listens on the event bus (e.g. a quest after milking 10 hathors)
++            gnx_events_quest_trigger_subscribe(_tdef);
++
+             var _nconds = variable_struct_exists(_tdef, "conditions") ? array_length(_tdef.conditions) : 0;
+             gnx_log_write(_log, "[GNX] trigger hook=" + _tdef.hook + " event=" + string(_tdef.event) + " conditions=" + string(_nconds) + "\n");
+             _trigger_count++;
+@@ -434,6 +440,13 @@ function gnx_cond_required(arg0)
+         case "unit_count":
+         case "raid_won":
+             return [];
++        case "event_equals":
++            return ["path", "value"];
++        case "chance":
++            return ["value"];
++        case "and":
++        case "or":
++            return ["conditions"];
+     }
  
+     return undefined;
+@@ -476,6 +489,9 @@ function scr_gnx_resolve_condition_refs(arg0, arg1)
+         }
+     }
+ 
++    // GNX-EVENT: and / or (their nested conditions), event_equals (its path)
++    gnx_events_resolve_condition(arg0, arg1);
++
+     // GNX-FIX: cell_built, cell_occupied and cell_count need the cell's h_type; without it the condition never
+     // matches (is_struct: a condition is an object; && = and, || = or, ! = not)
+     // GNX-CELLSET: or a category (a build tab), which names every cell of it
+@@ -630,11 +646,80 @@ function scr_gnx_resolve_side_effect_refs(arg0, arg1)
+         if (_cid != undefined)
+             arg0.class = _cid;
+     }
++
++    // GNX-EVENT: the event side effects (modify, emit, fire_event, mood, play_sound, one_of)
++    gnx_events_resolve_side_effect(arg0, arg1);
++}
++
++
 +// GNX-EVENT: emit and fire_event can set off each other
 +// This prevents runaway
 +// arg0 = the event
@@ -1451,9 +1696,9 @@ index 7c482da..42d4298 100644
 +
 +    // rounding can leave _r at the very end
 +    return _last;
-+}
-+
-+
+ }
+ 
+ 
 +// arg0 = hook name
 +// GNX-EVENT: arg1 = ({ name, source, payload }) when the hook is an event id,
 +// otherwise undefined for the legacy hooks (day_start, post_raid...)
@@ -1463,18 +1708,26 @@ index 7c482da..42d4298 100644
      var _n = array_length(global.gnx_quest_triggers);
      
      for (var _i = 0; _i < _n; _i++)
-@@ -622,7 +848,7 @@ function scr_gnx_check_triggers(arg0)
-             
-             for (var _ci = 0; _ci < array_length(_conds); _ci++)
-             {
--                if (!scr_gnx_eval_condition(_conds[_ci], _trig.mod_name))
-+                if (!scr_gnx_eval_condition(_conds[_ci], _trig.mod_name, undefined, -1, arg1))
-                 {
-                     _pass = false;
-                     break;
-@@ -633,14 +859,20 @@ function scr_gnx_check_triggers(arg0)
+@@ -645,6 +730,9 @@ function scr_gnx_check_triggers(arg0)
+             continue;
+         
+         var _pass = true;
++        // GNX-EVENT: the conditions see the event (arg1, for event_equals); the quest event fired below does not
++        var _prev_ctx = global.gnx_event_ctx;
++        global.gnx_event_ctx = arg1;
+         
+         if (variable_struct_exists(_trig, "conditions"))
+         {
+@@ -660,15 +748,24 @@ function scr_gnx_check_triggers(arg0)
+             }
+         }
+         
++        global.gnx_event_ctx = undefined;
++
          if (_pass)
              scr_gnx_fire_event(_trig.event);
++
++        global.gnx_event_ctx = _prev_ctx;
      }
 +
 +    // GNX-EVENT: cell triggers on a legacy hook (event ids reach them through their own listener)
@@ -1486,178 +1739,41 @@ index 7c482da..42d4298 100644
  /// arg0 = the condition, arg1 = the mod's folder; GNX-BUILD: arg2 = the quest whose completion it is (its
  /// build_count starts when the quest appeared), undefined elsewhere (triggers, raids, tools: the whole save)
  /// GNX-MULTI: arg3 = the objective's place in a completion list (-1: a single completion)
-+/// GNX-EVENT: arg4 = the emitted event a trigger runs for (undefined elsewhere: event_* conditions don't match)
++/// GNX-EVENT: the event a trigger runs for is global.gnx_event_ctx (undefined elsewhere: event_equals doesn't match)
  function scr_gnx_eval_condition(arg0, arg1, arg2 = undefined, arg3 = -1)
  {
-+    var arg4 = (argument_count > 4) ? argument[4] : undefined;
      // GNX-FIX: a condition that is no object, or has no type, matches nothing (reading .type of it stopped the
-     // game); the quest loader reports it (! = not, || = or)
-     if (!is_struct(arg0) || !variable_struct_exists(arg0, "type"))
-@@ -783,6 +1015,10 @@ function scr_gnx_eval_condition(arg0, arg1, arg2 = undefined, arg3 = -1)
-         
-         case "raid_won":
-             return true;
-+
-+        // GNX-EVENT: {"type": "chance", "value": 25}: holds 25 % of the times it is checked
-+        case "chance":
-+            return is_numeric(arg0.value) && random(100) < arg0.value;
-         
-         case "gold_gte":
-             return global.val.money >= arg0.value;
-@@ -823,6 +1059,31 @@ function scr_gnx_eval_condition(arg0, arg1, arg2 = undefined, arg3 = -1)
+@@ -853,6 +950,10 @@ function scr_gnx_eval_condition(arg0, arg1, arg2 = undefined, arg3 = -1)
              // GNX-CELLSET: h_type may be a list and category a build tab: the builds of all those cells add up
              // GNX-MULTI: arg3 = the objective's place, for its own starting count; gnx_cond_need = value, else 1
              return gnx_build_done(arg0, arg2, arg3) >= gnx_cond_need(arg0);
 +
-+        // GNX-EVENT: {"type": "event_equals", "path": "source.slot_data.h_type", "value": 39}
-+        // arg4 = the event, undefined outside event hooks
-+        case "event_equals":
-+            return gnx_cond_event_equals(arg0, arg4);
-+
-+        // GNX-EVENT: Boolean operators
-+        // {"type": "and", "conditions": [...]}: all of them need to be true to fire
-+        // {"type": "or", "conditions": [...]}: one of them need to be true to fire
-+        case "and":
-+        case "or":
-+            if (!is_array(arg0.conditions))
-+                return false;
-+
-+            var _any = (_type == "or");
-+
-+            for (var _ci = 0; _ci < array_length(arg0.conditions); _ci++)
-+            {
-+                // or: the first that holds decides; and: the first that fails decides
-+                // ? : a condition may give a number for true: compare as true / false
-+                if ((scr_gnx_eval_condition(arg0.conditions[_ci], arg1, arg2, arg3, arg4) ? true : false) == _any)
-+                    return _any;
-+            }
-+
-+            return !_any;
++        // GNX-EVENT: chance, event_equals, and, or (gnx_events_eval_condition); other types: no match
++        default:
++            return gnx_events_eval_condition(arg0, arg1, arg2, arg3);
      }
      
      return false;
-@@ -981,8 +1242,10 @@ function scr_gnx_fire_event(arg0)
+@@ -1011,6 +1112,7 @@ function scr_gnx_fire_event(arg0)
  }
  
  
-+// GNX-EVENT: arg2 (optional) = a cell trigger's context ({ name, source, payload, observer })
++// GNX-EVENT: a cell trigger's context ({ name, source, payload, observer }) is global.gnx_event_ctx
  function scr_gnx_apply_side_effects(arg0, arg1)
  {
-+    var arg2 = (argument_count > 2) ? argument[2] : undefined;
      for (var _i = 0; _i < array_length(arg0); _i++)
-     {
-         var _se = arg0[_i];
-@@ -1070,6 +1333,109 @@ function scr_gnx_apply_side_effects(arg0, arg1)
+@@ -1121,11 +1223,46 @@ function scr_gnx_apply_side_effects(arg0, arg1)
+                 }
  
                  break;
- 
-+            // GNX-EVENT: {"type": "pop_up", "text": "Spotted!", "icon": 4, "target": "source"}
-+            // Similar to food shrine popup, or milk
-+            // Note that mons leave via the centre of the cell, so for all cells, the popup appears at the centre :(
-+            case "pop_up":
-+                if (!variable_struct_exists(_se, "text"))
-+                    break;
 +
-+                var _pk = string(_se.text);
-+                var _ptext = ds_map_find_value(global.gnx_popups, (string_pos(".", _pk) == 0) ? (string(arg1) + "." + _pk) : _pk);
-+
-+                if (_ptext == undefined)
-+                    _ptext = _pk;
-+
-+                var _at = gnx_events_target(_se, arg2);
-+                var _on_mon = variable_struct_exists(_se, "target") && is_string(_se.target) && _se.target == "mon";
-+                var _icon = variable_struct_exists(_se, "icon") ? floor(gnx_json_num(_se.icon, -1)) : -1;
-+
-+                // is the cell still there?
-+                if (!gnx_is_live_inst(_at))
-+                    scr_gnx_pop_up_create(_ptext);
-+                else if (_on_mon)
-+                {
-+                    // the top centre of its drawn art, else its mood bubble (gnx_events_mon_anchor)
-+                    var _ma = gnx_events_mon_anchor(_at);
-+                    gnx_text_pop_up_create(_ma[0], _ma[1], _ptext, _icon);
-+                }
-+                else
-+                    gnx_text_pop_up_create(_at.x + (_at.image_xscale * 0.5), _at.y - 50, _ptext, _icon);
-+
++            // GNX-EVENT: pop_up, modify, emit, fire_event, mood, play_sound, one_of (gnx_events_apply_side_effect);
++            // other types do nothing
++            default:
++                gnx_events_apply_side_effect(_se, arg1);
 +                break;
-+
-+            // GNX-EVENT: {"type": "modify", "target": "mon", "path": "mon_data.spd", "op": "multiply", "value": 2}
-+            // add, subtract, multiply, set. Only for cell triggers (it needs an event's target)
-+            case "modify":
-+                gnx_events_modify(_se, gnx_events_target(_se, arg2));
-+                break;
-+
-+            // GNX-EVENT: {"type": "emit", "event": "my_mod:alarm"}: other triggers can listen to it. The source is
-+            // the cell running the trigger; the event's payload goes along (its mon stays the mon)
-+            case "emit":
-+                if (!variable_struct_exists(_se, "gnx_event") || !is_string(_se.gnx_event) || !gnx_side_effect_depth_ok(_se.gnx_event, arg1))
-+                    break;
-+
-+                global.gnx_se_depth++;
-+                gnx_emit(_se.gnx_event, is_struct(arg2) ? arg2.observer : noone, is_struct(arg2) ? arg2.payload : {});
-+                global.gnx_se_depth--;
-+                break;
-+
-+            // GNX-EVENT: {"type": "fire_event", "event": "first_visitor"}: a quests.json event, as a trigger fires it
-+            case "fire_event":
-+                if (!variable_struct_exists(_se, "gnx_event") || !is_string(_se.gnx_event))
-+                    break;
-+
-+                if (!ds_map_exists(global.gnx_quest_events, _se.gnx_event))
-+                {
-+                    gnx_report_mod_error_once("fire_event missing " + _se.gnx_event, "Mod '" + string(arg1) + "': fire_event: no quests.json event '" + _se.gnx_event + "'; skipped");
-+                    break;
-+                }
-+
-+                if (!gnx_side_effect_depth_ok(_se.gnx_event, arg1))
-+                    break;
-+
-+                global.gnx_se_depth++;
-+                scr_gnx_fire_event(_se.gnx_event);
-+                global.gnx_se_depth--;
-+                break;
-+
-+            // GNX-EVENT: {"type": "mood", "value": 0.5, "target": "mon"}
-+            // changes the nest's mood (game scale); there is no per-monster mood
-+            // a monster target also shows its mood bubble (spr_unit_mood: 3 happy, 2 / 1 / 0 less and less happy)
-+            // couldn't actually tell if this was working or not
-+            case "mood":
-+                if (!variable_struct_exists(_se, "value") || !is_numeric(_se.value))
-+                    break;
-+
-+                scr_mood_value_set(_se.value);
-+                var _mm = gnx_events_target(_se, arg2);
-+
-+                if (gnx_events_is_mon(_mm))
-+                {
-+                    _mm.mon_data.mood_type = (_se.value > 0) ? 3 : ((_se.value <= -0.5) ? 0 : ((_se.value <= -0.2) ? 1 : 2));
-+                    _mm.mon_data.mood_timer = 180;
-+                }
-+
-+                break;
-+
-+            // GNX-EVENT: {"type": "play_sound", "sound": "ding.ogg"}: a file of the mod's sounds/, at the sound volume
-+            case "play_sound":
-+                if (variable_struct_exists(_se, "gnx_snd") && _se.gnx_snd != -1 && audio_exists(_se.gnx_snd))
-+                    audio_play_sound(_se.gnx_snd, 1, false, global.val.sfx_vol);
-+
-+                break;
-+
-+            // GNX-EVENT: {"type": "one_of", "options": [{"weight": 2, "side_effects": [...]}, ...]}: one option's
-+            // side effects, picked at random by weight (default 1)
-+            case "one_of":
-+                var _pick = gnx_one_of_pick(_se);
-+
-+                if (_pick != undefined)
-+                    scr_gnx_apply_side_effects(_pick.side_effects, arg1, arg2);
-+
-+                break;
-+
-             case "lock_class":  // F61: undoes unlock_class (class_unlocked is false again); a class never unlocked stays as it is
-                 var _lcls = _se.class;
- 
-@@ -1096,6 +1462,35 @@ function scr_gnx_apply_side_effects(arg0, arg1)
+         }
+     }
  }
  
  
@@ -1694,22 +1810,50 @@ index 7c482da..42d4298 100644
  function gnx_class_unlocked(arg0)
  {
 diff --git a/gml_base/gml_GlobalScript_s_gnx_tools.gml b/gml/gml_GlobalScript_s_gnx_tools.gml
-index 30e9cc0..648fef3 100644
+index 30e9cc0..10c5d7e 100644
 --- a/gml_base/gml_GlobalScript_s_gnx_tools.gml
 +++ b/gml/gml_GlobalScript_s_gnx_tools.gml
-@@ -1114,6 +1114,10 @@ function scr_gnx_exec_tool_action(arg0, arg1)
-                 case "gnx_debug_verbose":
-                     global.gnx_debug_verbose = _v != 0;
+@@ -1143,10 +1143,9 @@ function scr_gnx_exec_tool_action(arg0, arg1)
+                     global.gnx_econ_on = _v != 0;
                      break;
-+
-+                case "gnx_debug_events":
-+                    global.gnx_debug_events = _v != 0;
-+                    break;
                  
-                 case "gnx_force_capture_100":
-                     global.gnx_force_capture_100 = _v != 0;
++                // GNX-EVENT: gnx_debug_events, else the unknown key is logged (gnx_tool_set_var_other)
+                 default:
+-                    var _log = gnx_log_open();
+-                    gnx_log_write(_log, "[GNX-TOOL] unknown set_var key: " + _key + "\n");
+-                    gnx_log_close(_log);
++                    gnx_tool_set_var_other(_key, _v);
+                     break;
+             }
+             
+@@ -1283,6 +1282,25 @@ function scr_gnx_exec_tool_action(arg0, arg1)
+ }
+ 
+ 
++// GNX-EVENT: set_var keys that scr_gnx_exec_tool_action's own list doesn't have; an unknown key is logged
++// arg0 = the key, arg1 = the value
++function gnx_tool_set_var_other(arg0, arg1)
++{
++    switch (arg0)
++    {
++        case "gnx_debug_events":
++            global.gnx_debug_events = arg1 != 0;
++            break;
++
++        default:
++            var _log = gnx_log_open();
++            gnx_log_write(_log, "[GNX-TOOL] unknown set_var key: " + arg0 + "\n");
++            gnx_log_close(_log);
++            break;
++    }
++}
++
++
+ function scr_gnx_exec_tool_button(arg0, arg1)
+ {
+     if (global.gnx_debug_verbose)
 diff --git a/gml_base/gml_GlobalScript_s_initials.gml b/gml/gml_GlobalScript_s_initials.gml
-index 6c5765e..f9e75d2 100644
+index 6c5765e..ddd80e1 100644
 --- a/gml_base/gml_GlobalScript_s_initials.gml
 +++ b/gml/gml_GlobalScript_s_initials.gml
 @@ -199,6 +199,7 @@ global.mask_collision = false;
@@ -1720,7 +1864,7 @@ index 6c5765e..f9e75d2 100644
          capture100: 0,
          free_floor_copy: 0,
          raid_routes: 0,
-@@ -3312,11 +3313,28 @@ global.mask_collision = false;
+@@ -3312,11 +3313,29 @@ global.mask_collision = false;
      global.gnx_free_floor_copy = false;
      global.gnx_reload_pending = false;  // GNX-RELOAD: a reload asked for and not done yet
  global.gnx_debug_verbose = false;
@@ -1735,6 +1879,7 @@ index 6c5765e..f9e75d2 100644
 +    global.gnx_cell_cache_n = -1;
 +    global.gnx_cell_triggers_by_hook = {};
 +    global.gnx_se_depth = 0;  // GNX-EVENT: how deep emit / fire_event side effects have set each other off
++    global.gnx_event_ctx = undefined;  // GNX-EVENT: the event a cell trigger runs for (gnx_cell_triggers_run)
      global.gnx_trace_entities = false;
      global.gnx_perf_hud = false;
      global.gnx_perf_slots_drawn = 0;
