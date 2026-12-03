@@ -34,7 +34,12 @@ def built_after(label, built, sources, problems):
 def main():
     problems = []
     with open(p("CHANGELOG.md"), encoding="utf-8") as f:
-        m = re.search(r"^## (.+)$", f.read(), re.M)
+        log = f.read()
+    # An empty "## Unreleased" (headings only) may sit on top; with entries it must become the version first.
+    unrel = re.search(r"^## Unreleased\s*$(.*?)(?=^## )", log, re.M | re.S)
+    if unrel and re.search(r"^\s*[-*] ", unrel.group(1), re.M):
+        problems.append("CHANGELOG: '## Unreleased' has entries: rename it to the version being released")
+    m = re.search(r"^## (?!Unreleased\s*$)(.+)$", log, re.M)
     head = m.group(1).strip()
     if not head.startswith("v"):
         problems.append(f"CHANGELOG: the top section is '{head}', not a version")

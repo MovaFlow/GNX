@@ -17,9 +17,18 @@ already be working on it, or there may be a simpler way with keys that exist.
 The repository does not hold the GML source. GNX is patched into the game's decompiled code, and that code
 belongs to BadColor, so only the changes are public (`GNX/diffs/`, `GNX/gnx.patch`).
 
-Ask MovaFlow on Discord for the sources zip of the current release (for example `GNX_1.5.4_sources.zip`). It
-holds `gml/` (every file GNX changes, with comments), `GNX_assets/`, `install_foundation.csx` and
-`GNX_SOURCE_MAP.md`. Do not share the zip or the files in it, and do not commit them.
+Ask for the sources zip of the latest release, `GNX_<version>_sources.zip` (for example
+`GNX_1.5.6_sources.zip` for the tag `v1.5.6`). Two ways:
+
+- open a GitHub issue with the **Sources request** template, or
+- ask MovaFlow in the GNX thread on Discord.
+
+The zip holds `gml/` (every file GNX changes, with comments), `GNX_assets/`, `install_foundation.csx` and
+`GNX_SOURCE_MAP.md`. Its sha256 is listed in the GitHub release notes of that version: check it before you
+start.
+
+Most of the code in `gml/` is BadColor's decompiled game code, which is not ours to share. Do not publish the zip
+or the files in it, and do not commit them; only your changes go into the pull request, as a patch (section 7).
 
 Set up your fork:
 
@@ -27,8 +36,8 @@ Set up your fork:
 2. Unzip the zip's `gml/` folder twice: into `GNX/gml/` (you edit this one) and into `GNX/gml_base/` (you never
    touch it; it is the base of your patch).
 3. Add `GNX/gml_base/` to `.git/info/exclude`. `GNX/gml/` is already in `.gitignore`.
-4. Check that `GNX/GNX_assets/` and `GNX/install_foundation.csx` match the zip. Start from the release the zip
-   was made for, not from a later `main`.
+4. Branch from the release tag the zip was made for (`git switch -c <feature> v<version>`), not from a later
+   `main`, and check that `GNX/GNX_assets/` and `GNX/install_foundation.csx` match the zip.
 
 ## 3. Find your way in the code
 
@@ -38,6 +47,21 @@ Set up your fork:
   with GNX hooks in it.
 - The decompiler removed the game's enum names: they read `UnknownEnum.Value_N`. Each file ends with its own
   copy of `enum UnknownEnum`; a file that uses a new value needs it in its own copy.
+
+**Hotspots: talk first.** These functions have the most branches in GNX (cyclomatic complexity 50 to 106) and
+most mods go through them, so a small change can break content far from your feature. Before changing one, say
+so in your issue or Discord post; your pull request then needs a scenario that runs the branch you changed.
+
+| Function | File | What it does |
+|----------|------|--------------|
+| `scr_gnx_patch_cell` | `s_gnx_content` | applies a mod's patch to a vanilla or GNX cell |
+| `gnx_resolve_sprite_raw` | `s_gnx_content` | turns a mod's sprite reference into a sprite |
+| `gnx_floor_copy_down` | `s_gnx_nest` | the floor edit COPY DOWN |
+| `scr_gnx_load_mod` | `s_gnx_mods` | loads one mod folder |
+| `scr_gnx_eval_condition` | `s_gnx_quests` | every quest, unlock and map condition |
+| `gnx_replace_one` | `s_gnx_draw` | sprite replacement and swaps |
+| `scr_gnx_load_quests` | `s_gnx_quests` | reads quests.json |
+| `scr_gnx_apply_map_start` | `s_gnx_travel` | a map's first visit (`map_start`) |
 
 ## 4. Rules for GML changes
 
