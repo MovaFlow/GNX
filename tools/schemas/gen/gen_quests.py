@@ -58,6 +58,11 @@ d['condition'] = typed({
     "on_map": ({"map": S}, ["map"], "The player is on that map (\"vanilla\" = the village)."),
     "map_visited": ({"map": S}, ["map"], "The player has been on that map."),
     "map_unlocked": ({"map": S}, ["map"], "That map can be travelled to."),
+    # GNX-EVENT
+    "event_equals": ({"path": {"type": "string", "pattern": "^(source|observer|payload|mon)(\\.|$)", "description": "Dotted path from source (the cell the event came from), observer (the cell running a cell trigger), payload or mon (the event's monster, on_mon_enter / on_mon_exit), e.g. \"source.slot_data.h_type\"."}, "value": ANY}, ["path", "value"], "Event triggers only: the value at path equals value (number with number, text with text). A path ending in h_type takes a cell name."),
+    "and": ({"conditions": {"$ref": "#/definitions/conditions"}}, ["conditions"], "All of the listed conditions hold (an empty list holds). Nests."),
+    "or": ({"conditions": {"$ref": "#/definitions/conditions"}}, ["conditions"], "At least one of the listed conditions holds (an empty list does not). Nests."),
+    "chance": ({"value": {"type": "number", "minimum": 0, "maximum": 100}}, ["value"], "Holds value % of the times it is checked (each cell of a cell trigger rolls on its own)."),
 }, "A quest condition (QUESTS_SCHEMA.md, Condition types).")
 # a cell condition names its cells by h_type or category (one of them is required)
 for _a in d['condition']['allOf']:
@@ -67,6 +72,7 @@ d['conditions'] = {"type": "array", "items": {"$ref": "#/definitions/condition"}
 json.dump(common, open('common.schema.json', 'w', encoding='utf-8', newline='\n'), indent=2, ensure_ascii=False)
 
 AMOUNT = {"type": "number"}
+TARGET = {"enum": ["slot", "source", "mon"], "description": "Cell triggers: slot (default) = the cell running the trigger, source = the cell the event came from, mon = the event's monster."}
 side_effect = typed({
     "set_state": ({"key": S, "value": ANY}, ["key", "value"], "Sets the mod's save state key to value."),
     "add_gold": ({"amount": AMOUNT}, ["amount"], "Adds gold."),
@@ -77,6 +83,14 @@ side_effect = typed({
     "unlock_class": ({"class": {"$ref": C + "ref"}}, ["class"], "Unlocks a class (saved, shared by every map); gate raid_spawns entries or quests on it with the condition class_unlocked."),
     "unlock_map": ({"map": S}, ["map"], "Opens a mod map in the travel menu for good."),
     "create_unit": UNIT + ("Puts a new captive of that class and level (default 1) into the prison.",),
+    # GNX-EVENT
+    "pop_up": ({"text": {"type": "string", "description": "A key of the mod's popups, or the text itself."}, "icon": {"type": "integer", "description": "spr_icon frame after the text (-1 = none)."}, "target": TARGET}, ["text"], "Cell triggers: text floating over the target; elsewhere (or no such target) the top banner."),
+    "modify": ({"path": {"type": "string", "description": "A variable of the target, then struct fields, e.g. \"mon_data.spd\"."}, "op": {"enum": ["add", "subtract", "multiply", "set"]}, "value": {"type": ["number", "string"], "description": "A number; text only with set (on a text field)."}, "target": TARGET}, ["path", "op", "value"], "Cell triggers only: changes an existing field of the same kind on the target (a missing field is never made). Saved with the target."),
+    "emit": ({"event": {"type": "string", "pattern": "^[^:]+:.+", "description": "An event id with a colon, e.g. \"my_mod:alarm\" (core: is GNX's own)."}}, ["event"], "Sends that event: triggers keyed by it run. In a cell trigger its source is the trigger's cell and the event's payload goes along."),
+    "fire_event": ({"event": {"type": "string", "description": "A quests.json event: \"id\" of this mod or \"other_mod.id\"."}}, ["event"], "Fires that quests.json event, as a trigger would."),
+    "mood": ({"value": {"type": "number", "description": "The game's scale: a dirty cell costs -0.18 to -0.54, a monster turned away -0.7."}, "target": TARGET}, ["value"], "Changes the nest's mood; a monster target (cell triggers) also shows its mood bubble."),
+    "play_sound": ({"sound": {"type": "string", "description": "A file in the mod's sounds/ folder (.ogg)."}}, ["sound"], "Plays that sound at the game's sound volume."),
+    "one_of": ({"options": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["side_effects"], "properties": {"weight": {"type": "number", "minimum": 0, "description": "Default 1."}, "side_effects": {"type": "array", "items": {"$ref": "#/definitions/side_effect"}}}, "patternProperties": {"^_": {}}, "additionalProperties": False}}}, ["options"], "Runs the side effects of one option, picked at random by weight."),
 }, "A side effect, applied when the event fires (QUESTS_SCHEMA.md, Side effect types).")
 for a in side_effect['allOf']:
     for k, v in a['then']['properties'].items():
@@ -141,7 +155,7 @@ quests = {
             "description": "Fires the event every time the hook runs and all conditions hold (guard one-time events with a state key).",
             "properties": {
                 "event": S,
-                "hook": {"enum": HOOKS},
+                "hook": {"description": "A hook, or an event id with a colon (core:mon_exit, core:scene_start; see the modding guide, cell triggers).", "anyOf": [{"enum": HOOKS}, {"type": "string", "pattern": ":"}]},
                 "conditions": {"$ref": C + "conditions"},
             },
             "patternProperties": {"^_": {}}, "additionalProperties": False},
