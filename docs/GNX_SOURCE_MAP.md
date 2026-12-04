@@ -12,7 +12,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 121 | 4206 |
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 149 | 6195 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 65 | 2002 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 488 | 10919 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 489 | 10933 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 10 | 316 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 67 | 3220 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 60 | 1514 |
@@ -20,8 +20,8 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 46 | 1975 |
 | `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 67 | 2166 |
 | `s_gnx_sound.gml` | sounds.json, voices, sfx, ambience | 24 | 782 |
-| `s_gnx_tests.gml` | boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters | 67 | 2413 |
-| `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 25 | 1805 |
+| `s_gnx_tests.gml` | boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters | 67 | 2422 |
+| `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 66 | 1876 |
 | `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 72 | 2577 |
 | `s_gnx_util.gml` | logging and small shared helpers | 29 | 618 |
 | `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3474 |
@@ -742,6 +742,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_close_textbox` | `s_gnx_harness.gml` |
 | `gnx_scn_cmap_has` | `s_gnx_harness.gml` |
 | `gnx_scn_cond_known` | `s_gnx_harness.gml` |
+| `gnx_scn_continuous_count` | `s_gnx_harness.gml` |
 | `gnx_scn_copy_down_msg` | `s_gnx_harness.gml` |
 | `gnx_scn_cost_delta` | `s_gnx_harness.gml` |
 | `gnx_scn_cost_mark` | `s_gnx_harness.gml` |
@@ -1163,6 +1164,47 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_tent_type_check` | `s_gnx_cells.gml` |
 | `gnx_test_check` | `s_gnx_tests.gml` |
 | `gnx_time_log` | `s_gnx_util.gml` |
+| `gnx_tool_act_add_day_time` | `s_gnx_tools.gml` |
+| `gnx_tool_act_add_floor` | `s_gnx_tools.gml` |
+| `gnx_tool_act_add_food` | `s_gnx_tools.gml` |
+| `gnx_tool_act_add_gold` | `s_gnx_tools.gml` |
+| `gnx_tool_act_add_milk` | `s_gnx_tools.gml` |
+| `gnx_tool_act_add_orbs` | `s_gnx_tools.gml` |
+| `gnx_tool_act_add_troop_exp` | `s_gnx_tools.gml` |
+| `gnx_tool_act_create_unit` | `s_gnx_tools.gml` |
+| `gnx_tool_act_create_unit_cage` | `s_gnx_tools.gml` |
+| `gnx_tool_act_fire_event` | `s_gnx_tools.gml` |
+| `gnx_tool_act_fire_trigger` | `s_gnx_tools.gml` |
+| `gnx_tool_act_give_blueprint` | `s_gnx_tools.gml` |
+| `gnx_tool_act_give_item` | `s_gnx_tools.gml` |
+| `gnx_tool_act_give_prop` | `s_gnx_tools.gml` |
+| `gnx_tool_act_play_sfx` | `s_gnx_tools.gml` |
+| `gnx_tool_act_popup` | `s_gnx_tools.gml` |
+| `gnx_tool_act_reload_mods` | `s_gnx_tools.gml` |
+| `gnx_tool_act_reroll_encounters` | `s_gnx_tools.gml` |
+| `gnx_tool_act_reroll_shop` | `s_gnx_tools.gml` |
+| `gnx_tool_act_reroll_trade` | `s_gnx_tools.gml` |
+| `gnx_tool_act_reroll_voices` | `s_gnx_tools.gml` |
+| `gnx_tool_act_set_continuous` | `s_gnx_tools.gml` |
+| `gnx_tool_act_set_day` | `s_gnx_tools.gml` |
+| `gnx_tool_act_set_skill_level` | `s_gnx_tools.gml` |
+| `gnx_tool_act_set_speed` | `s_gnx_tools.gml` |
+| `gnx_tool_act_set_state` | `s_gnx_tools.gml` |
+| `gnx_tool_act_set_troop_level` | `s_gnx_tools.gml` |
+| `gnx_tool_act_set_troop_size` | `s_gnx_tools.gml` |
+| `gnx_tool_act_set_val` | `s_gnx_tools.gml` |
+| `gnx_tool_act_set_var` | `s_gnx_tools.gml` |
+| `gnx_tool_act_show_debug_overlay` | `s_gnx_tools.gml` |
+| `gnx_tool_act_spawn_mon` | `s_gnx_tools.gml` |
+| `gnx_tool_act_swap_mouse` | `s_gnx_tools.gml` |
+| `gnx_tool_act_travel_map` | `s_gnx_tools.gml` |
+| `gnx_tool_act_unlock_all_cells` | `s_gnx_tools.gml` |
+| `gnx_tool_act_unlock_boss` | `s_gnx_tools.gml` |
+| `gnx_tool_act_unlock_breeds` | `s_gnx_tools.gml` |
+| `gnx_tool_act_unlock_cell` | `s_gnx_tools.gml` |
+| `gnx_tool_act_unlock_prop` | `s_gnx_tools.gml` |
+| `gnx_tool_act_unlock_raid` | `s_gnx_tools.gml` |
+| `gnx_tool_act_unlock_stage_next` | `s_gnx_tools.gml` |
 | `gnx_tool_resolve_cell` | `s_gnx_tools.gml` |
 | `gnx_tool_resolve_class` | `s_gnx_tools.gml` |
 | `gnx_topbar_layout` | `s_gnx_nest.gml` |

@@ -87,6 +87,9 @@ These come from bugs that already happened once.
 - **Struct keys:** the compiler has no `s[$ "key"]`. Use `variable_struct_get` and `variable_struct_set`.
 - **Logging:** never open `gnx_debug.txt` per line. Use `gnx_log_open`, `gnx_log_write`, `gnx_log_writeln`,
   `gnx_log_close`. High-frequency traces go behind `global.gnx_debug_verbose`.
+- **Tool actions:** each `tools.json` action type is one function, `gnx_tool_act_<type>(action, mod)` in
+  `s_gnx_tools`; `scr_gnx_exec_tool_action` finds it by name. A new type also goes in the known list of test T37
+  (`s_gnx_tests`), which fails the boot when a listed type has no function.
 - **UI:** GNX buttons and windows use interact types 9000 and up. Low numbers belong to the game.
 - **Singletons:** never destroy `obj_np.obj_raid` or the dungeon HUD button groups in a cleanup. Other code
   keeps references to them.

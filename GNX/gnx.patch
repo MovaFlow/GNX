@@ -18768,7 +18768,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10918 @@
+@@ -0,0 +1,10932 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -29686,6 +29686,20 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +
 +    var _g = _e.fx.glows[arg1];
 +    return "kind=" + string(_g.kind) + " at=" + string(_g.at_x) + "," + string(_g.at_y) + " r=" + string(_g.r0) + "-" + string(_g.r1) + " s=" + string(_g.s0) + "-" + string(_g.s1) + " a=" + string_format(_g.a0, 1, 2) + "-" + string_format(_g.a1, 1, 2) + " colors=" + string(array_length(_g.colors)) + " loop=" + (_g.loop ? "1" : "0") + " behind=" + (_g.behind ? "1" : "0") + " period=" + string(_g.period) + " flicker=" + ((_g.flicker == 0) ? "0" : string_format(_g.flicker, 1, 2));
++}
++
++// for {"assert": "fn"}: how many continuous effects named arg0 are on (any mod)
++function gnx_scn_continuous_count(arg0)
++{
++    var _n = 0;
++
++    for (var _i = 0; _i < array_length(global.gnx_continuous_effects); _i++)
++    {
++        if (global.gnx_continuous_effects[_i].key == arg0)
++            _n++;
++    }
++
++    return _n;
 +}
 diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_items.gml
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
@@ -42104,7 +42118,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 diff -uN gml_138/gml_GlobalScript_s_gnx_tests.gml gml/gml_GlobalScript_s_gnx_tests.gml
 --- gml_138/gml_GlobalScript_s_gnx_tests.gml
 +++ gml/gml_GlobalScript_s_gnx_tests.gml
-@@ -0,0 +1,2412 @@
+@@ -0,0 +1,2421 @@
 +// GNX: boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -43080,6 +43094,15 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tests.gml gml/gml_GlobalScript_s_gnx_tes
 +        }
 +    }
 +    
++    // every known type runs through its handler gnx_tool_act_<type> (scr_gnx_exec_tool_action finds it by name)
++    for (var _hk = 0; _hk < array_length(_known_types); _hk++)
++    {
++        var _hf = asset_get_index("gnx_tool_act_" + _known_types[_hk]);
++
++        if (_hf < 0 || !script_exists(_hf))
++            _bad37 += ("no_handler(" + _known_types[_hk] + ") ");
++    }
++
 +    gnx_test_check(_r, _log, _bad37 == "", "T37 all tool button action types valid", "T37 invalid tool actions: " + _bad37);
 +}
 +
@@ -44520,7 +44543,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tests.gml gml/gml_GlobalScript_s_gnx_tes
 diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_tools.gml
 --- gml_138/gml_GlobalScript_s_gnx_tools.gml
 +++ gml/gml_GlobalScript_s_gnx_tools.gml
-@@ -0,0 +1,1804 @@
+@@ -0,0 +1,1875 @@
 +// GNX: tools.json menus, actions, keybinds, continuous effects, GNX DEBUG
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -45060,749 +45083,820 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 +function scr_gnx_exec_tool_action(arg0, arg1)
 +{
 +    var _type = arg0.type;
-+    
-+    switch (_type)
++
++    // one function per action type: gnx_tool_act_<type> (below); T37 checks that every known type has one.
++    // "gml" does nothing
++    if (_type == "gml")
++        exit;
++
++    var _fn = is_string(_type) ? asset_get_index("gnx_tool_act_" + _type) : -1;
++
++    if (_fn >= 0 && script_exists(_fn))
 +    {
-+        case "add_gold":
-+            global.val.money = max(0, global.val.money + arg0.amount);
-+            break;
-+        
-+        case "add_food":
-+            global.val.food = max(0, global.val.food + arg0.amount);
-+            break;
-+        
-+        case "add_milk":
-+            var _rarity = gnx_opt(arg0, "rarity", -1);
-+            var _amt = gnx_opt(arg0, "amount", 1);
-+            
-+            if (_rarity == -1)
-+            {
-+                for (var _r = 0; _r <= 4; _r++)
-+                    scr_add_milk_item(_r, _amt);
-+            }
-+            else
-+            {
-+                scr_add_milk_item(_rarity, _amt);
-+            }
-+            
-+            break;
-+        
-+        case "add_orbs":
-+            global.val.orb_num = max(0, global.val.orb_num + arg0.amount);
-+            break;
-+        
-+        case "give_item":
-+            // GNX-ITEM: {"item": "MOON SHARD", "amount": 2} gives mod items (items.json); item_type/data/level is the
-+            // game's internal item data
-+            if (variable_struct_exists(arg0, "item"))
-+            {
-+                var _git = gnx_item_resolve(arg0.item, arg1);
++        script_execute(_fn, arg0, arg1);
++        exit;
++    }
 +
-+                if (_git != -1)
-+                    scr_add_item(scr_set_item_data(_git, variable_struct_exists(arg0, "amount") ? max(1, floor(gnx_json_num(arg0.amount, 1))) : 1, 0));
-+            }
-+            else
-+            {
-+                scr_add_item(scr_set_item_data(arg0.item_type, arg0.data, arg0.level));  // GNX fix: the item was never passed
-+            }
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-TOOL] unknown action type: " + _type + "\n");
++    gnx_log_close(_log);
++}
 +
-+            break;
-+        
-+        case "give_blueprint":
-+            var _ht = gnx_tool_resolve_cell(arg0.h_type, arg1);
++// tool action "add_gold" (scr_gnx_exec_tool_action)
++function gnx_tool_act_add_gold(arg0, arg1)
++{
++    global.val.money = max(0, global.val.money + arg0.amount);
++}
 +
-+            // POPRAWKA: nieznana cela -> komunikat zamiast blueprintu na nieistniejaca cele
-+            if (_ht == -1 || !ds_map_exists(global.cell_registry, _ht))
-+            {
-+                scr_gnx_pop_up_create("Unknown cell (" + string(arg0.h_type) + "). Contact modder.");
-+                break;
-+            }
-+            var _frag = gnx_opt(arg0, "fragment", false);
-+            var _lvl = _frag ? (gnx_opt(arg0, "lvl", 1)) : 3;
-+            scr_add_item(scr_set_item_data(5, _ht, _lvl));  // GNX fix: the item was never passed
-+            break;
++// tool action "add_food" (scr_gnx_exec_tool_action)
++function gnx_tool_act_add_food(arg0, arg1)
++{
++    global.val.food = max(0, global.val.food + arg0.amount);
++}
++
++// tool action "add_milk" (scr_gnx_exec_tool_action)
++function gnx_tool_act_add_milk(arg0, arg1)
++{
++    var _rarity = gnx_opt(arg0, "rarity", -1);
++    var _amt = gnx_opt(arg0, "amount", 1);
++    
++    if (_rarity == -1)
++    {
++        for (var _r = 0; _r <= 4; _r++)
++            scr_add_milk_item(_r, _amt);
++    }
++    else
++    {
++        scr_add_milk_item(_rarity, _amt);
++    }
++}
++
++// tool action "add_orbs" (scr_gnx_exec_tool_action)
++function gnx_tool_act_add_orbs(arg0, arg1)
++{
++    global.val.orb_num = max(0, global.val.orb_num + arg0.amount);
++}
++
++// tool action "give_item" (scr_gnx_exec_tool_action)
++function gnx_tool_act_give_item(arg0, arg1)
++{
++    // GNX-ITEM: {"item": "MOON SHARD", "amount": 2} gives mod items (items.json); item_type/data/level is the
++    // game's internal item data
++    if (variable_struct_exists(arg0, "item"))
++    {
++        var _git = gnx_item_resolve(arg0.item, arg1);
++
++        if (_git != -1)
++            scr_add_item(scr_set_item_data(_git, variable_struct_exists(arg0, "amount") ? max(1, floor(gnx_json_num(arg0.amount, 1))) : 1, 0));
++    }
++    else
++    {
++        scr_add_item(scr_set_item_data(arg0.item_type, arg0.data, arg0.level));  // GNX fix: the item was never passed
++    }
++}
++
++// tool action "give_blueprint" (scr_gnx_exec_tool_action)
++function gnx_tool_act_give_blueprint(arg0, arg1)
++{
++    var _ht = gnx_tool_resolve_cell(arg0.h_type, arg1);
++
++    // POPRAWKA: nieznana cela -> komunikat zamiast blueprintu na nieistniejaca cele
++    if (_ht == -1 || !ds_map_exists(global.cell_registry, _ht))
++    {
++        scr_gnx_pop_up_create("Unknown cell (" + string(arg0.h_type) + "). Contact modder.");
++        return;
++    }
++    var _frag = gnx_opt(arg0, "fragment", false);
++    var _lvl = _frag ? (gnx_opt(arg0, "lvl", 1)) : 3;
++    scr_add_item(scr_set_item_data(5, _ht, _lvl));  // GNX fix: the item was never passed
++}
++
++// tool action "give_prop" (scr_gnx_exec_tool_action)
++function gnx_tool_act_give_prop(arg0, arg1)
++{
++    // GNX-PROP: prop_id may be a name ("Mod.id", or "id" of this mod, arg1)
++    var _gpid = gnx_prop_resolve_id(arg0.prop_id, arg1);
++    
++    if (_gpid != -1)
++        scr_add_new_prop_type(_gpid, true);
++}
++
++// tool action "spawn_mon" (scr_gnx_exec_tool_action)
++function gnx_tool_act_spawn_mon(arg0, arg1)
++{
++    // GNX-TYPES: species is 0-3 or a monster type name
++    var _sp = gnx_mon_type_id(arg0.species);
++    
++    if (_sp < 0)
++        exit;
++    
++    var _amt = arg0.amount;
++    var _sp_struct = scr_mon_type_construct(_sp);
++    var _gc_start = 0;
++    var _gc_end = 3;
++    
++    if (variable_struct_exists(arg0, "class"))
++    {
++        _gc_start = arg0.class;
++        _gc_end = arg0.class;
++    }
++    
++    for (var _gc = _gc_start; _gc <= _gc_end; _gc++)
++    {
++        if (_sp_struct.num[_gc] == -1)
++        {
++            scr_mon_num_edit(_sp, _gc, 1, true);
++            
++            if (_amt > 1)
++                scr_mon_num_edit(_sp, _gc, _amt - 1, true);
++        }
++        else
++        {
++            scr_mon_num_edit(_sp, _gc, _amt, true);
++        }
++    }
++    
++    // POPRAWKA: populacja (nest_num[0]) liczona od nowa z mon_num - inaczej licznik goni dopiero po rajdzie albo wczytaniu
++    global.val.nest_num[0] = scr_all_mon_num_cal();
++}
++
++// tool action "set_troop_level" (scr_gnx_exec_tool_action)
++function gnx_tool_act_set_troop_level(arg0, arg1)
++{
++    var _sp = gnx_mon_type_id(arg0.species);
++    
++    if (_sp < 0)
++        exit;
++    
++    var _sp_struct = scr_mon_type_construct(_sp);
++    _sp_struct.lvl[arg0.class] = arg0.value;
++}
++
++// tool action "add_troop_exp" (scr_gnx_exec_tool_action)
++function gnx_tool_act_add_troop_exp(arg0, arg1)
++{
++    var _sp = gnx_mon_type_id(arg0.species);
++    
++    if (_sp < 0)
++        exit;
++    
++    scr_mon_exp_edit(_sp, arg0.class, 99, arg0.amount, false);
++}
++
++// tool action "set_skill_level" (scr_gnx_exec_tool_action)
++function gnx_tool_act_set_skill_level(arg0, arg1)
++{
++    var _sp = gnx_mon_type_id(arg0.species);
++    
++    if (_sp < 0)
++        exit;
++    
++    var _sp_struct = scr_mon_type_construct(_sp);
++    _sp_struct.skill_lvl[arg0.class] = arg0.value;
++}
++
++// tool action "set_troop_size" (scr_gnx_exec_tool_action)
++function gnx_tool_act_set_troop_size(arg0, arg1)
++{
++    global.val.troop_size = clamp(arg0.value, 0, 7);
++}
++
++// tool action "create_unit" (scr_gnx_exec_tool_action)
++function gnx_tool_act_create_unit(arg0, arg1)
++{
++    var _cls = gnx_tool_resolve_class(arg0.class_id, arg1);
++    
++    // POPRAWKA: nieznana nazwa klasy -> komunikat (wczesniej tylko wpis w logu)
++    if (_cls < 0)
++    {
++        scr_gnx_pop_up_create("Unknown class (" + string(arg0.class_id) + "). Contact modder.");
++        return;
++    }
++    
++    var _lvl = gnx_opt(arg0, "level", -1);
++    
++    if (_lvl <= 0)
++        _lvl = variable_global_exists("gnx_spawn_rank") ? global.gnx_spawn_rank : 0;
++    
++    var _is_special = false;
++    
++    if (ds_map_exists(global.class_registry, _cls))
++    {
++        var _cr = ds_map_find_value(global.class_registry, _cls);
 +        
-+        case "give_prop":
-+            // GNX-PROP: prop_id may be a name ("Mod.id", or "id" of this mod, arg1)
-+            var _gpid = gnx_prop_resolve_id(arg0.prop_id, arg1);
-+            
-+            if (_gpid != -1)
-+                scr_add_new_prop_type(_gpid, true);
-+            
++        if (variable_struct_exists(_cr, "is_special"))
++            _is_special = _cr.is_special;
++    }
++    
++    if (_is_special)
++    {
++        if (_lvl != 6 && _lvl != 7)
++            _lvl = 5;
++    }
++    else if (_lvl != 6 && _lvl > 4)
++    {
++        _lvl = 4;
++    }
++    
++    if (!ds_map_exists(global.class_registry, _cls))
++    {
++        scr_gnx_pop_up_create("Unknown class (id=" + string(_cls) + "). Contact modder.");
++        return;
++    }
++    
++    var _unit = scr_create_unit_base(_cls, _lvl);
++    var _placed = false;
++    
++    for (var _ui = 0; _ui < ds_list_size(global.unit_list); _ui++)
++    {
++        if (ds_list_find_value(global.unit_list, _ui) == -1)
++        {
++            ds_list_set(global.unit_list, _ui, _unit);
++            _placed = true;
 +            break;
++        }
++    }
++    
++    if (_placed)
++    {
++        var _uname = "";
 +        
-+        case "spawn_mon":
-+            // GNX-TYPES: species is 0-3 or a monster type name
-+            var _sp = gnx_mon_type_id(arg0.species);
++        if (ds_map_exists(global.class_registry, _cls))
++            _uname = ds_map_find_value(global.class_registry, _cls).name;
++        
++        scr_gnx_pop_up_create((_uname != "") ? (_uname + " added!") : "Unit added!");
++        
++        if (variable_instance_exists(obj_np, "unit_button") && obj_np.unit_button.child_window != -1)
++            scr_reset_unit_window(-1);
++    }
++    else
++    {
++        scr_gnx_pop_up_create("Prison is full!");
++    }
++}
++
++// tool action "create_unit_cage" (scr_gnx_exec_tool_action)
++function gnx_tool_act_create_unit_cage(arg0, arg1)
++{
++    var _cls = gnx_tool_resolve_class(arg0.class_id, arg1);
++    
++    // POPRAWKA: nieznana nazwa klasy -> komunikat (wczesniej tylko wpis w logu)
++    if (_cls < 0)
++    {
++        scr_gnx_pop_up_create("Unknown class (" + string(arg0.class_id) + "). Contact modder.");
++        return;
++    }
++    
++    if (!ds_map_exists(global.class_registry, _cls))
++    {
++        scr_gnx_pop_up_create("Unknown class (id=" + string(_cls) + "). Contact modder.");
++        return;
++    }
++    
++    var _lvl = gnx_opt(arg0, "level", 1);
++    var _unit = scr_create_unit_base(_cls, _lvl);
++    array_push(global.val.cage, _unit);
++}
++
++// tool action "unlock_boss" (scr_gnx_exec_tool_action)
++function gnx_tool_act_unlock_boss(arg0, arg1)
++{
++    var _idx = arg0.index;
++    
++    if (_idx >= 0 && _idx <= 4 && global.unlock.boss[_idx] == -1)
++        scr_add_event(31 + _idx, false);
++}
++
++// tool action "unlock_stage_next" (scr_gnx_exec_tool_action)
++function gnx_tool_act_unlock_stage_next(arg0, arg1)
++{
++    var _stage = gnx_stage_ref(arg0.stage, arg1);
++    
++    // GNX-STAGE: a mod stage: discover it, or open its next level
++    if (gnx_stage_def(_stage) != undefined)
++    {
++        if (global.val.stage_info[_stage] == -1)
++        {
++            gnx_stage_discover(_stage);
++        }
++        else if (global.val.stage_info[_stage].max_lvl < array_length(gnx_stage_def(_stage).levels))
++        {
++            global.val.stage_info[_stage].max_lvl++;
++            global.val.stage_lvl_sel[_stage] = min(global.val.stage_lvl_sel[_stage] + 1, gnx_stage_max_lvl(_stage));
++            scr_set_stage_data(_stage, global.val.stage_info[_stage].max_lvl, false);
++        }
++        
++        return;
++    }
++    
++    if (_stage < 0 || _stage > 3)
++        return;
++    
++    if (global.val.stage_info[_stage] == -1)
++    {
++        scr_set_stage_data(_stage, 0, false);
++        
++        if (_stage == 1)
++            scr_add_event(23, false);
++        else if (_stage == 2)
++            scr_add_event(24, false);
++        else if (_stage == 3)
++            scr_add_event(25, false);
++    }
++    else
++    {
++        var _si = global.val.stage_info[_stage];
++        _si.max_lvl++;
++        global.val.stage_lvl_sel[_stage] = min(global.val.stage_lvl_sel[_stage] + 1, 2);
++        scr_set_stage_data(_stage, _si.max_lvl, false);
++    }
++    
++    scr_check_quest_raid();
++}
++
++// tool action "unlock_breeds" (scr_gnx_exec_tool_action)
++function gnx_tool_act_unlock_breeds(arg0, arg1)
++{
++    global.val.br_unlock = [[[0, 7], [6, 4], [2, 5], [1, 3]], [[1, 5], [0, 6], [4, 2], [3, 7]], [[6, 4], [0, 1], [2, 5], [3, 7]], [[0, 6], [4, 2], [1, 3], [7, 5]]];
++}
++
++// tool action "unlock_cell" (scr_gnx_exec_tool_action)
++function gnx_tool_act_unlock_cell(arg0, arg1)
++{
++    var _ht_uc = gnx_tool_resolve_cell(arg0.h_type, arg1);
++
++    // POPRAWKA: nieznana cela -> komunikat zamiast crasha w scr_add_new_slot_h_type
++    if (_ht_uc == -1 || !ds_map_exists(global.cell_registry, _ht_uc))
++    {
++        scr_gnx_pop_up_create("Unknown cell (" + string(arg0.h_type) + "). Contact modder.");
++        return;
++    }
++
++    // POPRAWKA: komunikat "unlocked" tylko gdy cela naprawde trafila do menu budowy
++    if (scr_add_new_slot_h_type(_ht_uc, false) == false)
++    {
++        scr_gnx_pop_up_create("Cell has no build category. Contact modder.");
++        return;
++    }
++
++    var _cn = "";
++    
++    if (ds_map_exists(global.cell_registry, _ht_uc))
++        _cn = ds_map_find_value(global.cell_registry, _ht_uc).name;
++    
++    scr_gnx_pop_up_create((_cn != "") ? (_cn + " unlocked!") : "Cell unlocked!");
++}
++
++// tool action "unlock_prop" (scr_gnx_exec_tool_action)
++function gnx_tool_act_unlock_prop(arg0, arg1)
++{
++    // GNX-PROP: prop_id may be a name ("Mod.id", or "id" of this mod, arg1)
++    var _upid = gnx_prop_resolve_id(arg0.prop_id, arg1);
++    
++    if (_upid != -1)
++        scr_add_new_prop_type(_upid, true);
++}
++
++// tool action "unlock_raid" (scr_gnx_exec_tool_action)
++function gnx_tool_act_unlock_raid(arg0, arg1)
++{
++    global.unlock.raid = true;
++}
++
++// tool action "unlock_all_cells" (scr_gnx_exec_tool_action)
++function gnx_tool_act_unlock_all_cells(arg0, arg1)
++{
++    var _orders = [global.breed_order, global.utility_order, global.pleasure_order];
++    var _unlocks = [global.unlock.breed, global.unlock.utility, global.unlock.pleasure];
++    
++    for (var _oi = 0; _oi < 3; _oi++)
++    {
++        var _ord = _orders[_oi];
++        var _ulk = _unlocks[_oi];
++        
++        for (var _ci = 0; _ci < array_length(_ord); _ci++)
++        {
++            var _ht = _ord[_ci];
++            var _found = false;
 +            
-+            if (_sp < 0)
-+                exit;
-+            
-+            var _amt = arg0.amount;
-+            var _sp_struct = scr_mon_type_construct(_sp);
-+            var _gc_start = 0;
-+            var _gc_end = 3;
-+            
-+            if (variable_struct_exists(arg0, "class"))
++            for (var _ui = 0; _ui < array_length(_ulk); _ui++)
 +            {
-+                _gc_start = arg0.class;
-+                _gc_end = arg0.class;
-+            }
-+            
-+            for (var _gc = _gc_start; _gc <= _gc_end; _gc++)
-+            {
-+                if (_sp_struct.num[_gc] == -1)
++                if (_ulk[_ui] == _ht)
 +                {
-+                    scr_mon_num_edit(_sp, _gc, 1, true);
-+                    
-+                    if (_amt > 1)
-+                        scr_mon_num_edit(_sp, _gc, _amt - 1, true);
-+                }
-+                else
-+                {
-+                    scr_mon_num_edit(_sp, _gc, _amt, true);
-+                }
-+            }
-+            
-+            // POPRAWKA: populacja (nest_num[0]) liczona od nowa z mon_num - inaczej licznik goni dopiero po rajdzie albo wczytaniu
-+            global.val.nest_num[0] = scr_all_mon_num_cal();
-+            break;
-+        
-+        case "set_troop_level":
-+            var _sp = gnx_mon_type_id(arg0.species);
-+            
-+            if (_sp < 0)
-+                exit;
-+            
-+            var _sp_struct = scr_mon_type_construct(_sp);
-+            _sp_struct.lvl[arg0.class] = arg0.value;
-+            break;
-+        
-+        case "add_troop_exp":
-+            var _sp = gnx_mon_type_id(arg0.species);
-+            
-+            if (_sp < 0)
-+                exit;
-+            
-+            scr_mon_exp_edit(_sp, arg0.class, 99, arg0.amount, false);
-+            break;
-+        
-+        case "set_skill_level":
-+            var _sp = gnx_mon_type_id(arg0.species);
-+            
-+            if (_sp < 0)
-+                exit;
-+            
-+            var _sp_struct = scr_mon_type_construct(_sp);
-+            _sp_struct.skill_lvl[arg0.class] = arg0.value;
-+            break;
-+        
-+        case "set_troop_size":
-+            global.val.troop_size = clamp(arg0.value, 0, 7);
-+            break;
-+        
-+        case "create_unit":
-+            var _cls = gnx_tool_resolve_class(arg0.class_id, arg1);
-+            
-+            // POPRAWKA: nieznana nazwa klasy -> komunikat (wczesniej tylko wpis w logu)
-+            if (_cls < 0)
-+            {
-+                scr_gnx_pop_up_create("Unknown class (" + string(arg0.class_id) + "). Contact modder.");
-+                break;
-+            }
-+            
-+            var _lvl = gnx_opt(arg0, "level", -1);
-+            
-+            if (_lvl <= 0)
-+                _lvl = variable_global_exists("gnx_spawn_rank") ? global.gnx_spawn_rank : 0;
-+            
-+            var _is_special = false;
-+            
-+            if (ds_map_exists(global.class_registry, _cls))
-+            {
-+                var _cr = ds_map_find_value(global.class_registry, _cls);
-+                
-+                if (variable_struct_exists(_cr, "is_special"))
-+                    _is_special = _cr.is_special;
-+            }
-+            
-+            if (_is_special)
-+            {
-+                if (_lvl != 6 && _lvl != 7)
-+                    _lvl = 5;
-+            }
-+            else if (_lvl != 6 && _lvl > 4)
-+            {
-+                _lvl = 4;
-+            }
-+            
-+            if (!ds_map_exists(global.class_registry, _cls))
-+            {
-+                scr_gnx_pop_up_create("Unknown class (id=" + string(_cls) + "). Contact modder.");
-+                break;
-+            }
-+            
-+            var _unit = scr_create_unit_base(_cls, _lvl);
-+            var _placed = false;
-+            
-+            for (var _ui = 0; _ui < ds_list_size(global.unit_list); _ui++)
-+            {
-+                if (ds_list_find_value(global.unit_list, _ui) == -1)
-+                {
-+                    ds_list_set(global.unit_list, _ui, _unit);
-+                    _placed = true;
++                    _found = true;
 +                    break;
-+                }
-+            }
-+            
-+            if (_placed)
-+            {
-+                var _uname = "";
-+                
-+                if (ds_map_exists(global.class_registry, _cls))
-+                    _uname = ds_map_find_value(global.class_registry, _cls).name;
-+                
-+                scr_gnx_pop_up_create((_uname != "") ? (_uname + " added!") : "Unit added!");
-+                
-+                if (variable_instance_exists(obj_np, "unit_button") && obj_np.unit_button.child_window != -1)
-+                    scr_reset_unit_window(-1);
-+            }
-+            else
-+            {
-+                scr_gnx_pop_up_create("Prison is full!");
-+            }
-+            
-+            break;
-+        
-+        case "create_unit_cage":
-+            var _cls = gnx_tool_resolve_class(arg0.class_id, arg1);
-+            
-+            // POPRAWKA: nieznana nazwa klasy -> komunikat (wczesniej tylko wpis w logu)
-+            if (_cls < 0)
-+            {
-+                scr_gnx_pop_up_create("Unknown class (" + string(arg0.class_id) + "). Contact modder.");
-+                break;
-+            }
-+            
-+            if (!ds_map_exists(global.class_registry, _cls))
-+            {
-+                scr_gnx_pop_up_create("Unknown class (id=" + string(_cls) + "). Contact modder.");
-+                break;
-+            }
-+            
-+            var _lvl = gnx_opt(arg0, "level", 1);
-+            var _unit = scr_create_unit_base(_cls, _lvl);
-+            array_push(global.val.cage, _unit);
-+            break;
-+        
-+        case "unlock_boss":
-+            var _idx = arg0.index;
-+            
-+            if (_idx >= 0 && _idx <= 4 && global.unlock.boss[_idx] == -1)
-+                scr_add_event(31 + _idx, false);
-+            
-+            break;
-+        
-+        case "unlock_stage_next":
-+            var _stage = gnx_stage_ref(arg0.stage, arg1);
-+            
-+            // GNX-STAGE: a mod stage: discover it, or open its next level
-+            if (gnx_stage_def(_stage) != undefined)
-+            {
-+                if (global.val.stage_info[_stage] == -1)
-+                {
-+                    gnx_stage_discover(_stage);
-+                }
-+                else if (global.val.stage_info[_stage].max_lvl < array_length(gnx_stage_def(_stage).levels))
-+                {
-+                    global.val.stage_info[_stage].max_lvl++;
-+                    global.val.stage_lvl_sel[_stage] = min(global.val.stage_lvl_sel[_stage] + 1, gnx_stage_max_lvl(_stage));
-+                    scr_set_stage_data(_stage, global.val.stage_info[_stage].max_lvl, false);
-+                }
-+                
-+                break;
-+            }
-+            
-+            if (_stage < 0 || _stage > 3)
-+                break;
-+            
-+            if (global.val.stage_info[_stage] == -1)
-+            {
-+                scr_set_stage_data(_stage, 0, false);
-+                
-+                if (_stage == 1)
-+                    scr_add_event(23, false);
-+                else if (_stage == 2)
-+                    scr_add_event(24, false);
-+                else if (_stage == 3)
-+                    scr_add_event(25, false);
-+            }
-+            else
-+            {
-+                var _si = global.val.stage_info[_stage];
-+                _si.max_lvl++;
-+                global.val.stage_lvl_sel[_stage] = min(global.val.stage_lvl_sel[_stage] + 1, 2);
-+                scr_set_stage_data(_stage, _si.max_lvl, false);
-+            }
-+            
-+            scr_check_quest_raid();
-+            break;
-+        
-+        case "unlock_breeds":
-+            global.val.br_unlock = [[[0, 7], [6, 4], [2, 5], [1, 3]], [[1, 5], [0, 6], [4, 2], [3, 7]], [[6, 4], [0, 1], [2, 5], [3, 7]], [[0, 6], [4, 2], [1, 3], [7, 5]]];
-+            break;
-+        
-+        case "unlock_cell":
-+            var _ht_uc = gnx_tool_resolve_cell(arg0.h_type, arg1);
-+
-+            // POPRAWKA: nieznana cela -> komunikat zamiast crasha w scr_add_new_slot_h_type
-+            if (_ht_uc == -1 || !ds_map_exists(global.cell_registry, _ht_uc))
-+            {
-+                scr_gnx_pop_up_create("Unknown cell (" + string(arg0.h_type) + "). Contact modder.");
-+                break;
-+            }
-+
-+            // POPRAWKA: komunikat "unlocked" tylko gdy cela naprawde trafila do menu budowy
-+            if (scr_add_new_slot_h_type(_ht_uc, false) == false)
-+            {
-+                scr_gnx_pop_up_create("Cell has no build category. Contact modder.");
-+                break;
-+            }
-+
-+            var _cn = "";
-+            
-+            if (ds_map_exists(global.cell_registry, _ht_uc))
-+                _cn = ds_map_find_value(global.cell_registry, _ht_uc).name;
-+            
-+            scr_gnx_pop_up_create((_cn != "") ? (_cn + " unlocked!") : "Cell unlocked!");
-+            break;
-+        
-+        case "unlock_prop":
-+            // GNX-PROP: prop_id may be a name ("Mod.id", or "id" of this mod, arg1)
-+            var _upid = gnx_prop_resolve_id(arg0.prop_id, arg1);
-+            
-+            if (_upid != -1)
-+                scr_add_new_prop_type(_upid, true);
-+            
-+            break;
-+        
-+        case "unlock_raid":
-+            global.unlock.raid = true;
-+            break;
-+        
-+        case "unlock_all_cells":
-+            var _orders = [global.breed_order, global.utility_order, global.pleasure_order];
-+            var _unlocks = [global.unlock.breed, global.unlock.utility, global.unlock.pleasure];
-+            
-+            for (var _oi = 0; _oi < 3; _oi++)
-+            {
-+                var _ord = _orders[_oi];
-+                var _ulk = _unlocks[_oi];
-+                
-+                for (var _ci = 0; _ci < array_length(_ord); _ci++)
-+                {
-+                    var _ht = _ord[_ci];
-+                    var _found = false;
-+                    
-+                    for (var _ui = 0; _ui < array_length(_ulk); _ui++)
-+                    {
-+                        if (_ulk[_ui] == _ht)
-+                        {
-+                            _found = true;
-+                            break;
-+                        }
-+                    }
-+                    
-+                    if (!_found)
-+                        array_push(_ulk, _ht);
-+                }
-+            }
-+            
-+            var _b_orders = [global.b_breed_order, global.b_utility_order, global.b_pleasure_order];
-+            var _b_unlocks = [global.unlock.b_breed, global.unlock.b_utility, global.unlock.b_other];
-+            
-+            for (var _oi = 0; _oi < 3; _oi++)
-+            {
-+                var _ord = _b_orders[_oi];
-+                var _ulk = _b_unlocks[_oi];
-+                
-+                for (var _ci = 0; _ci < array_length(_ord); _ci++)
-+                {
-+                    var _ht = _ord[_ci];
-+                    var _found = false;
-+                    
-+                    for (var _ui = 0; _ui < array_length(_ulk); _ui++)
-+                    {
-+                        if (_ulk[_ui] == _ht)
-+                        {
-+                            _found = true;
-+                            break;
-+                        }
-+                    }
-+                    
-+                    if (!_found)
-+                        array_push(_ulk, _ht);
-+                }
-+            }
-+            
-+            var _t_orders = [global.t_breed_order, global.t_utility_order];
-+            var _t_unlocks = [global.unlock.t_breed, global.unlock.t_utility];
-+            
-+            for (var _oi = 0; _oi < 2; _oi++)
-+            {
-+                var _ord = _t_orders[_oi];
-+                var _ulk = _t_unlocks[_oi];
-+                
-+                for (var _ci = 0; _ci < array_length(_ord); _ci++)
-+                {
-+                    var _ht = _ord[_ci];
-+                    var _found = false;
-+                    
-+                    for (var _ui = 0; _ui < array_length(_ulk); _ui++)
-+                    {
-+                        if (_ulk[_ui] == _ht)
-+                        {
-+                            _found = true;
-+                            break;
-+                        }
-+                    }
-+                    
-+                    if (!_found)
-+                        array_push(_ulk, _ht);
-+                }
-+            }
-+
-+            // XL cells too
-+            for (var _ci = 0; _ci < array_length(global.xl_breed_order); _ci++)
-+            {
-+                if (!array_contains(global.unlock.xl_breed, global.xl_breed_order[_ci]))
-+                    array_push(global.unlock.xl_breed, global.xl_breed_order[_ci]);
-+            }
-+
-+            // GNX-UG: underground cells too, like the XL cells (their unlock list may not exist yet in an
-+            // old save: ! = not, so it is made first)
-+            if (!variable_struct_exists(global.unlock, "ug_breed"))
-+                global.unlock.ug_breed = [];
-+
-+            for (var _ci = 0; _ci < array_length(global.ug_breed_order); _ci++)
-+            {
-+                if (!array_contains(global.unlock.ug_breed, global.ug_breed_order[_ci]))
-+                    array_push(global.unlock.ug_breed, global.ug_breed_order[_ci]);
-+            }
-+
-+            scr_gnx_apply_unlocks();
-+            break;
-+        
-+        case "add_floor":
-+            global.val.floor++;
-+            array_push(global.slot_x, -1);
-+            array_push(global.slot_list, ds_list_create());
-+            var _start_id = scr_create_slot(UnknownEnum.Value_4, global.val.floor, 0, false);
-+            
-+            with (_start_id)
-+                scr_create_slot(UnknownEnum.Value_3, global.val.floor, 1, true);
-+            
-+            break;
-+        
-+        case "set_day":
-+            global.val.day = max(1, arg0.value);
-+            break;
-+        
-+        case "add_day_time":
-+            global.val.day_timer += arg0.amount;
-+            break;
-+        
-+        case "set_speed":
-+            var _target = arg0.target;
-+            var _val = arg0.value;
-+            
-+            if (_target == "world")
-+                global.w_spd = clamp(_val, 0, 10);
-+            else if (_target == "cart")
-+                global.val.cart_spd = clamp(_val, 0, 10);
-+            else if (_target == "range")
-+                gnx_set_range_total(_val);
-+            
-+            break;
-+        
-+        case "swap_mouse":
-+            var _tmp = global.val.camera_click;
-+            global.val.camera_click = global.val.select_click;
-+            global.val.select_click = _tmp;
-+            break;
-+        
-+        case "show_debug_overlay":
-+            var _en = gnx_opt(arg0, "enable", true);
-+            
-+            if (_en)
-+                show_debug_overlay(true);
-+            else
-+                show_debug_overlay(false);
-+            
-+            break;
-+        
-+        case "set_val":
-+            var _key = arg0.key;
-+            var _v = arg0.value;
-+            
-+            switch (_key)
-+            {
-+                case "mood":
-+                    global.val.mood = clamp(_v, 0, 100);
-+                    break;
-+                
-+                case "food":
-+                    global.val.food = max(0, _v);
-+                    break;
-+                
-+                case "money":
-+                    global.val.money = max(0, _v);
-+                    break;
-+                
-+                case "cart_spd":
-+                    global.val.cart_spd = clamp(_v, 0, 10);
-+                    break;
-+                
-+                case "add_range":
-+                    gnx_set_range_total(_v);
-+                    break;
-+                
-+                case "day":
-+                    global.val.day = max(1, _v);
-+                    break;
-+                
-+                case "day_timer":
-+                    global.val.day_timer = max(0, _v);
-+                    break;
-+                
-+                case "orb_num":
-+                    global.val.orb_num = max(0, _v);
-+                    break;
-+                
-+                case "sfx_vol":
-+                    global.val.sfx_vol = clamp(_v, 0, 1);
-+                    break;
-+                
-+                case "bgm_vol":
-+                    global.val.bgm_vol = clamp(_v, 0, 1);
-+                    break;
-+                
-+                case "alpha_type":
-+                    global.val.alpha_type = clamp(_v, 0, 2);
-+                    break;
-+                
-+                case "mon_alpha":
-+                    global.val.mon_alpha = clamp(_v, 0, 1);
-+                    break;
-+                
-+                case "crate_alpha_type":
-+                    global.val.crate_alpha_type = clamp(_v, 0, 2);
-+                    break;
-+                
-+                case "crate_alpha":
-+                    global.val.crate_alpha = clamp(_v, 0, 1);
-+                    break;
-+                
-+                case "show_head":
-+                    global.val.show_head = _v;
-+                    break;
-+                
-+                case "ui_place":
-+                    global.val.ui_place = _v;
-+                    break;
-+                
-+                default:
-+                    var _log = gnx_log_open();
-+                    gnx_log_write(_log, "[GNX-TOOL] unknown set_val key: " + _key + "\n");
-+                    gnx_log_close(_log);
-+                    break;
-+            }
-+            
-+            break;
-+        
-+        case "set_var":
-+            var _key = arg0.key;
-+            var _v = arg0.value;
-+            
-+            switch (_key)
-+            {
-+                case "w_spd":
-+                    global.w_spd = clamp(_v, 0, 10);
-+                    break;
-+                
-+                case "gnx_perf_enabled":
-+                    global.gnx_perf_enabled = _v != 0;
-+                    break;
-+                
-+                case "gnx_debug_verbose":
-+                    global.gnx_debug_verbose = _v != 0;
-+                    break;
-+                
-+                case "gnx_force_capture_100":
-+                    global.gnx_force_capture_100 = _v != 0;
-+                    break;
-+
-+                case "gnx_free_floor_copy":
-+                    global.gnx_free_floor_copy = _v != 0;
-+                    break;
-+
-+                case "gnx_raid_routes":
-+                    global.gnx_raid_routes = _v != 0;
-+                    break;
-+                
-+                case "gnx_trace_entities":
-+                    global.gnx_trace_entities = _v != 0;
-+                    break;
-+                
-+                case "gnx_perf_hud":
-+                    global.gnx_perf_hud = _v != 0;
-+                    break;
-+
-+                case "gnx_cull_step_off":
-+                    global.gnx_cull_step_off = _v != 0;
-+                    break;
-+
-+                case "gnx_econ_on":
-+                    global.gnx_econ_on = _v != 0;
-+                    break;
-+                
-+                default:
-+                    var _log = gnx_log_open();
-+                    gnx_log_write(_log, "[GNX-TOOL] unknown set_var key: " + _key + "\n");
-+                    gnx_log_close(_log);
-+                    break;
-+            }
-+            
-+            if (_key == "gnx_perf_enabled" || _key == "gnx_debug_verbose" || _key == "gnx_force_capture_100" || _key == "gnx_free_floor_copy" || _key == "gnx_raid_routes" ||_key == "gnx_trace_entities" || _key == "gnx_perf_hud" || _key == "gnx_cull_step_off" || _key == "gnx_econ_on")
-+            {
-+                var _svlog = gnx_log_open();
-+                gnx_log_write(_svlog, "[GNX-TOOL] set_var " + _key + " = " + string(_v) + "\n");
-+                gnx_log_close(_svlog);
-+            }
-+            
-+            break;
-+        
-+        case "reload_mods":
-+            gnx_reload_mods();  // GNX-RELOAD
-+            break;
-+
-+        case "reroll_voices":
-+            gnx_reroll_voices();  // GNX-VOICE: every captive gets a new moan voice
-+            break;
-+
-+        case "reroll_shop":
-+            with (gnx_raid_window())
-+            {
-+                if (activate)
-+                    scr_choose_shop_item();
-+            }
-+            
-+            break;
-+        
-+        case "reroll_trade":
-+            with (gnx_raid_window())
-+            {
-+                if (activate)
-+                    scr_choose_trade_item();
-+            }
-+            
-+            break;
-+        
-+        case "reroll_encounters":
-+            var _raid = gnx_raid_window();
-+            
-+            if (_raid != noone && _raid.activate)
-+            {
-+                var _stage = _raid.raid_data.stage;
-+                var _lvl = global.val.stage_lvl_sel[_stage];
-+                scr_set_stage_data(_stage, _lvl, false);
-+            }
-+            
-+            break;
-+        
-+        case "set_state":
-+            scr_gnx_set_state(arg1, arg0.key, arg0.value);
-+            break;
-+        
-+        case "set_continuous":
-+            var _eff_key = arg0.key;
-+            var _enable = arg0.value;
-+            
-+            if (_enable)
-+            {
-+                var _exists = false;
-+                
-+                for (var _ei = 0; _ei < array_length(global.gnx_continuous_effects); _ei++)
-+                {
-+                    if (global.gnx_continuous_effects[_ei].key == _eff_key && global.gnx_continuous_effects[_ei].mod_name == arg1)
-+                    {
-+                        _exists = true;
-+                        break;
-+                    }
-+                }
-+                
-+                if (!_exists)
-+                {
-+                    array_push(global.gnx_continuous_effects, 
-+                    {
-+                        mod_name: arg1,
-+                        key: _eff_key
-+                    });
-+                }
-+            }
-+            else
-+            {
-+                var _ei = array_length(global.gnx_continuous_effects) - 1;
-+                
-+                while (_ei >= 0)
-+                {
-+                    if (global.gnx_continuous_effects[_ei].key == _eff_key && global.gnx_continuous_effects[_ei].mod_name == arg1)
-+                        array_delete(global.gnx_continuous_effects, _ei, 1);
-+                    
-+                    _ei--;
 +                }
 +            }
 +            
-+            break;
++            if (!_found)
++                array_push(_ulk, _ht);
++        }
++    }
++    
++    var _b_orders = [global.b_breed_order, global.b_utility_order, global.b_pleasure_order];
++    var _b_unlocks = [global.unlock.b_breed, global.unlock.b_utility, global.unlock.b_other];
++    
++    for (var _oi = 0; _oi < 3; _oi++)
++    {
++        var _ord = _b_orders[_oi];
++        var _ulk = _b_unlocks[_oi];
 +        
-+        case "fire_event":
-+            var _eid = arg0.event_id;
++        for (var _ci = 0; _ci < array_length(_ord); _ci++)
++        {
++            var _ht = _ord[_ci];
++            var _found = false;
 +            
-+            if (is_string(_eid))
-+                scr_gnx_fire_event(_eid, arg1);
-+            else
-+                scr_add_event(_eid, false);
++            for (var _ui = 0; _ui < array_length(_ulk); _ui++)
++            {
++                if (_ulk[_ui] == _ht)
++                {
++                    _found = true;
++                    break;
++                }
++            }
 +            
++            if (!_found)
++                array_push(_ulk, _ht);
++        }
++    }
++    
++    var _t_orders = [global.t_breed_order, global.t_utility_order];
++    var _t_unlocks = [global.unlock.t_breed, global.unlock.t_utility];
++    
++    for (var _oi = 0; _oi < 2; _oi++)
++    {
++        var _ord = _t_orders[_oi];
++        var _ulk = _t_unlocks[_oi];
++        
++        for (var _ci = 0; _ci < array_length(_ord); _ci++)
++        {
++            var _ht = _ord[_ci];
++            var _found = false;
++            
++            for (var _ui = 0; _ui < array_length(_ulk); _ui++)
++            {
++                if (_ulk[_ui] == _ht)
++                {
++                    _found = true;
++                    break;
++                }
++            }
++            
++            if (!_found)
++                array_push(_ulk, _ht);
++        }
++    }
++
++    // XL cells too
++    for (var _ci = 0; _ci < array_length(global.xl_breed_order); _ci++)
++    {
++        if (!array_contains(global.unlock.xl_breed, global.xl_breed_order[_ci]))
++            array_push(global.unlock.xl_breed, global.xl_breed_order[_ci]);
++    }
++
++    // GNX-UG: underground cells too, like the XL cells (their unlock list may not exist yet in an
++    // old save: ! = not, so it is made first)
++    if (!variable_struct_exists(global.unlock, "ug_breed"))
++        global.unlock.ug_breed = [];
++
++    for (var _ci = 0; _ci < array_length(global.ug_breed_order); _ci++)
++    {
++        if (!array_contains(global.unlock.ug_breed, global.ug_breed_order[_ci]))
++            array_push(global.unlock.ug_breed, global.ug_breed_order[_ci]);
++    }
++
++    scr_gnx_apply_unlocks();
++}
++
++// tool action "add_floor" (scr_gnx_exec_tool_action)
++function gnx_tool_act_add_floor(arg0, arg1)
++{
++    global.val.floor++;
++    array_push(global.slot_x, -1);
++    array_push(global.slot_list, ds_list_create());
++    var _start_id = scr_create_slot(UnknownEnum.Value_4, global.val.floor, 0, false);
++    
++    with (_start_id)
++        scr_create_slot(UnknownEnum.Value_3, global.val.floor, 1, true);
++}
++
++// tool action "set_day" (scr_gnx_exec_tool_action)
++function gnx_tool_act_set_day(arg0, arg1)
++{
++    global.val.day = max(1, arg0.value);
++}
++
++// tool action "add_day_time" (scr_gnx_exec_tool_action)
++function gnx_tool_act_add_day_time(arg0, arg1)
++{
++    global.val.day_timer += arg0.amount;
++}
++
++// tool action "set_speed" (scr_gnx_exec_tool_action)
++function gnx_tool_act_set_speed(arg0, arg1)
++{
++    var _target = arg0.target;
++    var _val = arg0.value;
++    
++    if (_target == "world")
++        global.w_spd = clamp(_val, 0, 10);
++    else if (_target == "cart")
++        global.val.cart_spd = clamp(_val, 0, 10);
++    else if (_target == "range")
++        gnx_set_range_total(_val);
++}
++
++// tool action "swap_mouse" (scr_gnx_exec_tool_action)
++function gnx_tool_act_swap_mouse(arg0, arg1)
++{
++    var _tmp = global.val.camera_click;
++    global.val.camera_click = global.val.select_click;
++    global.val.select_click = _tmp;
++}
++
++// tool action "show_debug_overlay" (scr_gnx_exec_tool_action)
++function gnx_tool_act_show_debug_overlay(arg0, arg1)
++{
++    var _en = gnx_opt(arg0, "enable", true);
++    
++    if (_en)
++        show_debug_overlay(true);
++    else
++        show_debug_overlay(false);
++}
++
++// tool action "set_val" (scr_gnx_exec_tool_action)
++function gnx_tool_act_set_val(arg0, arg1)
++{
++    var _key = arg0.key;
++    var _v = arg0.value;
++    
++    switch (_key)
++    {
++        case "mood":
++            global.val.mood = clamp(_v, 0, 100);
 +            break;
 +        
-+        case "fire_trigger":
-+            scr_gnx_check_triggers(arg0.hook);
++        case "food":
++            global.val.food = max(0, _v);
 +            break;
 +        
-+        case "popup":
-+            scr_gnx_pop_up_create(arg0.text);
++        case "money":
++            global.val.money = max(0, _v);
 +            break;
 +        
-+        case "play_sfx":
-+            scr_sfx_play(arg0.sfx_type);
++        case "cart_spd":
++            global.val.cart_spd = clamp(_v, 0, 10);
 +            break;
 +        
-+        case "travel_map":
-+            var _loc = {};
-+            _loc.target = arg0.target;
-+            _loc.label = variable_struct_exists(arg0, "label") ? arg0.label : arg0.target;
-+            scr_gnx_create_travel_selector(_loc);
++        case "add_range":
++            gnx_set_range_total(_v);
 +            break;
 +        
-+        case "gml":
++        case "day":
++            global.val.day = max(1, _v);
++            break;
++        
++        case "day_timer":
++            global.val.day_timer = max(0, _v);
++            break;
++        
++        case "orb_num":
++            global.val.orb_num = max(0, _v);
++            break;
++        
++        case "sfx_vol":
++            global.val.sfx_vol = clamp(_v, 0, 1);
++            break;
++        
++        case "bgm_vol":
++            global.val.bgm_vol = clamp(_v, 0, 1);
++            break;
++        
++        case "alpha_type":
++            global.val.alpha_type = clamp(_v, 0, 2);
++            break;
++        
++        case "mon_alpha":
++            global.val.mon_alpha = clamp(_v, 0, 1);
++            break;
++        
++        case "crate_alpha_type":
++            global.val.crate_alpha_type = clamp(_v, 0, 2);
++            break;
++        
++        case "crate_alpha":
++            global.val.crate_alpha = clamp(_v, 0, 1);
++            break;
++        
++        case "show_head":
++            global.val.show_head = _v;
++            break;
++        
++        case "ui_place":
++            global.val.ui_place = _v;
 +            break;
 +        
 +        default:
 +            var _log = gnx_log_open();
-+            gnx_log_write(_log, "[GNX-TOOL] unknown action type: " + _type + "\n");
++            gnx_log_write(_log, "[GNX-TOOL] unknown set_val key: " + _key + "\n");
 +            gnx_log_close(_log);
 +            break;
 +    }
++}
++
++// tool action "set_var" (scr_gnx_exec_tool_action)
++function gnx_tool_act_set_var(arg0, arg1)
++{
++    var _key = arg0.key;
++    var _v = arg0.value;
++    
++    switch (_key)
++    {
++        case "w_spd":
++            global.w_spd = clamp(_v, 0, 10);
++            break;
++        
++        case "gnx_perf_enabled":
++            global.gnx_perf_enabled = _v != 0;
++            break;
++        
++        case "gnx_debug_verbose":
++            global.gnx_debug_verbose = _v != 0;
++            break;
++        
++        case "gnx_force_capture_100":
++            global.gnx_force_capture_100 = _v != 0;
++            break;
++
++        case "gnx_free_floor_copy":
++            global.gnx_free_floor_copy = _v != 0;
++            break;
++
++        case "gnx_raid_routes":
++            global.gnx_raid_routes = _v != 0;
++            break;
++        
++        case "gnx_trace_entities":
++            global.gnx_trace_entities = _v != 0;
++            break;
++        
++        case "gnx_perf_hud":
++            global.gnx_perf_hud = _v != 0;
++            break;
++
++        case "gnx_cull_step_off":
++            global.gnx_cull_step_off = _v != 0;
++            break;
++
++        case "gnx_econ_on":
++            global.gnx_econ_on = _v != 0;
++            break;
++        
++        default:
++            var _log = gnx_log_open();
++            gnx_log_write(_log, "[GNX-TOOL] unknown set_var key: " + _key + "\n");
++            gnx_log_close(_log);
++            break;
++    }
++    
++    if (_key == "gnx_perf_enabled" || _key == "gnx_debug_verbose" || _key == "gnx_force_capture_100" || _key == "gnx_free_floor_copy" || _key == "gnx_raid_routes" ||_key == "gnx_trace_entities" || _key == "gnx_perf_hud" || _key == "gnx_cull_step_off" || _key == "gnx_econ_on")
++    {
++        var _svlog = gnx_log_open();
++        gnx_log_write(_svlog, "[GNX-TOOL] set_var " + _key + " = " + string(_v) + "\n");
++        gnx_log_close(_svlog);
++    }
++}
++
++// tool action "reload_mods" (scr_gnx_exec_tool_action)
++function gnx_tool_act_reload_mods(arg0, arg1)
++{
++    gnx_reload_mods();  // GNX-RELOAD
++}
++
++// tool action "reroll_voices" (scr_gnx_exec_tool_action)
++function gnx_tool_act_reroll_voices(arg0, arg1)
++{
++    gnx_reroll_voices();  // GNX-VOICE: every captive gets a new moan voice
++}
++
++// tool action "reroll_shop" (scr_gnx_exec_tool_action)
++function gnx_tool_act_reroll_shop(arg0, arg1)
++{
++    with (gnx_raid_window())
++    {
++        if (activate)
++            scr_choose_shop_item();
++    }
++}
++
++// tool action "reroll_trade" (scr_gnx_exec_tool_action)
++function gnx_tool_act_reroll_trade(arg0, arg1)
++{
++    with (gnx_raid_window())
++    {
++        if (activate)
++            scr_choose_trade_item();
++    }
++}
++
++// tool action "reroll_encounters" (scr_gnx_exec_tool_action)
++function gnx_tool_act_reroll_encounters(arg0, arg1)
++{
++    var _raid = gnx_raid_window();
++    
++    if (_raid != noone && _raid.activate)
++    {
++        var _stage = _raid.raid_data.stage;
++        var _lvl = global.val.stage_lvl_sel[_stage];
++        scr_set_stage_data(_stage, _lvl, false);
++    }
++}
++
++// tool action "set_state" (scr_gnx_exec_tool_action)
++function gnx_tool_act_set_state(arg0, arg1)
++{
++    scr_gnx_set_state(arg1, arg0.key, arg0.value);
++}
++
++// tool action "set_continuous" (scr_gnx_exec_tool_action)
++function gnx_tool_act_set_continuous(arg0, arg1)
++{
++    var _eff_key = arg0.key;
++    var _enable = arg0.value;
++    
++    if (_enable)
++    {
++        var _exists = false;
++        
++        for (var _ei = 0; _ei < array_length(global.gnx_continuous_effects); _ei++)
++        {
++            if (global.gnx_continuous_effects[_ei].key == _eff_key && global.gnx_continuous_effects[_ei].mod_name == arg1)
++            {
++                _exists = true;
++                break;
++            }
++        }
++        
++        if (!_exists)
++        {
++            array_push(global.gnx_continuous_effects, 
++            {
++                mod_name: arg1,
++                key: _eff_key
++            });
++        }
++    }
++    else
++    {
++        var _ei = array_length(global.gnx_continuous_effects) - 1;
++        
++        while (_ei >= 0)
++        {
++            if (global.gnx_continuous_effects[_ei].key == _eff_key && global.gnx_continuous_effects[_ei].mod_name == arg1)
++                array_delete(global.gnx_continuous_effects, _ei, 1);
++            
++            _ei--;
++        }
++    }
++}
++
++// tool action "fire_event" (scr_gnx_exec_tool_action)
++function gnx_tool_act_fire_event(arg0, arg1)
++{
++    var _eid = arg0.event_id;
++    
++    if (is_string(_eid))
++        scr_gnx_fire_event(_eid, arg1);
++    else
++        scr_add_event(_eid, false);
++}
++
++// tool action "fire_trigger" (scr_gnx_exec_tool_action)
++function gnx_tool_act_fire_trigger(arg0, arg1)
++{
++    scr_gnx_check_triggers(arg0.hook);
++}
++
++// tool action "popup" (scr_gnx_exec_tool_action)
++function gnx_tool_act_popup(arg0, arg1)
++{
++    scr_gnx_pop_up_create(arg0.text);
++}
++
++// tool action "play_sfx" (scr_gnx_exec_tool_action)
++function gnx_tool_act_play_sfx(arg0, arg1)
++{
++    scr_sfx_play(arg0.sfx_type);
++}
++
++// tool action "travel_map" (scr_gnx_exec_tool_action)
++function gnx_tool_act_travel_map(arg0, arg1)
++{
++    var _loc = {};
++    _loc.target = arg0.target;
++    _loc.label = variable_struct_exists(arg0, "label") ? arg0.label : arg0.target;
++    scr_gnx_create_travel_selector(_loc);
 +}
 +
 +
