@@ -37186,7 +37186,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_quests.gml
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,1974 @@
+@@ -0,0 +1,2055 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -37586,6 +37586,14 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +}
 +
 +
++/// GNX: every condition type (the cases of gnx_cond_required); each has a function gnx_condition_<type>
++/// (scr_gnx_eval_condition), which test T28 checks. A new type goes in both lists and gets its function.
++function gnx_cond_types()
++{
++    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "has_item", "floor_gte", "tower_floor_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count"];
++}
++
++
 +/// GNX: the keys condition type arg0 cannot do without (a list, maybe empty), or undefined when arg0 is no
 +/// condition type. The cell conditions' h_type / category rule is checked on its own.
 +function gnx_cond_required(arg0)
@@ -37868,183 +37876,256 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +    var _type = arg0.type;
 +
 +    // GNX-FIX: a key the type needs is missing: no match (reading it stopped the game); reported at load
-+    // (scr_gnx_resolve_condition_refs). An unknown type falls through the switch: no match either
++    // (scr_gnx_resolve_condition_refs). An unknown type matches nothing either
 +    var _need_keys = gnx_cond_required(_type);
 +
-+    if (_need_keys != undefined)
++    // an unknown condition type: no match (reported at load)
++    if (_need_keys == undefined)
++        return false;
++
++    for (var _nk = 0; _nk < array_length(_need_keys); _nk++)
 +    {
-+        for (var _nk = 0; _nk < array_length(_need_keys); _nk++)
-+        {
-+            // ! = not
-+            if (!variable_struct_exists(arg0, _need_keys[_nk]))
-+                return false;
-+        }
++        // ! = not
++        if (!variable_struct_exists(arg0, _need_keys[_nk]))
++            return false;
 +    }
 +
-+    switch (_type)
++    // one function per condition type: gnx_condition_<type> (below); T28 checks that every type has one
++    var _fn = asset_get_index("gnx_condition_" + _type);
++
++    if (_fn < 0 || !script_exists(_fn))
++        return false;
++
++    return script_execute(_fn, arg0, arg1, arg2, arg3);
++}
++
++// condition "state_equals" (scr_gnx_eval_condition)
++function gnx_condition_state_equals(arg0, arg1, arg2, arg3)
++{
++    return scr_gnx_get_state(arg1, arg0.key) == arg0.value;
++}
++
++// condition "state_gte" (scr_gnx_eval_condition)
++function gnx_condition_state_gte(arg0, arg1, arg2, arg3)
++{
++    var _v = scr_gnx_get_state(arg1, arg0.key);
++    return _v != undefined && _v >= arg0.value;
++}
++
++// condition "state_lte" (scr_gnx_eval_condition)
++function gnx_condition_state_lte(arg0, arg1, arg2, arg3)
++{
++    var _v = scr_gnx_get_state(arg1, arg0.key);
++    return _v != undefined && _v <= arg0.value;
++}
++
++// condition "day_gte" (scr_gnx_eval_condition)
++function gnx_condition_day_gte(arg0, arg1, arg2, arg3)
++{
++    // GNX-FIX: without "value" it is 1, as gnx_json_num meant: reading arg0.value first stopped the game
++    // (? : = the condition's value when it has one, else 1)
++    return global.val.day >= gnx_json_num(variable_struct_exists(arg0, "value") ? arg0.value : 1, 1);
++}
++
++// condition "day_every" (scr_gnx_eval_condition)
++function gnx_condition_day_every(arg0, arg1, arg2, arg3)
++{
++    // GNX-DAY: every value days (day 0, n, 2n... shifted by offset); value 1 = every day
++    // GNX-FIX: without "value" it is 1 (every day) instead of stopping the game
++    var _every = max(1, floor(gnx_json_num(variable_struct_exists(arg0, "value") ? arg0.value : 1, 1)));
++    var _off = variable_struct_exists(arg0, "offset") ? floor(gnx_json_num(arg0.offset, 0)) : 0;
++    return ((global.val.day - _off) mod _every) == 0;
++}
++
++// condition "stage_discovered" (scr_gnx_eval_condition)
++function gnx_condition_stage_discovered(arg0, arg1, arg2, arg3)
++{
++    // GNX-STAGE: stage = 0-4, "vanilla.FOREST", or a mod stage "folder.ID" (not on this map: false)
++    var _s = gnx_stage_ref(arg0.stage, arg1);
++    return _s >= 0 && global.val.stage_info[_s] != -1;
++}
++
++// condition "stage_cleared" (scr_gnx_eval_condition)
++function gnx_condition_stage_cleared(arg0, arg1, arg2, arg3)
++{
++    var _s = gnx_stage_ref(arg0.stage, arg1);
++    var _ml = arg0.min_level;
++    return _s >= 0 && global.val.stage_info[_s] != -1 && global.val.stage_info[_s].max_lvl >= _ml;
++}
++
++// condition "last_raid" (scr_gnx_eval_condition)
++function gnx_condition_last_raid(arg0, arg1, arg2, arg3)
++{
++    return gnx_last_raid_is(arg0, arg1);
++}
++
++// condition "class_unlocked" (scr_gnx_eval_condition)
++function gnx_condition_class_unlocked(arg0, arg1, arg2, arg3)
++{
++    // GNX-FIX: without "class" it never matches (reading arg0.class stopped the game; && = and)
++    return variable_struct_exists(arg0, "class") && gnx_class_unlocked(arg0.class);
++}
++
++// condition "boss_captured" (scr_gnx_eval_condition)
++function gnx_condition_boss_captured(arg0, arg1, arg2, arg3)
++{
++    var _cls = arg0.class;
++    var _cage = global.val.cage;
++    
++    for (var _ci = 0; _ci < array_length(_cage); _ci++)
 +    {
-+        case "state_equals":
-+            return scr_gnx_get_state(arg1, arg0.key) == arg0.value;
-+        
-+        case "state_gte":
-+            var _v = scr_gnx_get_state(arg1, arg0.key);
-+            return _v != undefined && _v >= arg0.value;
-+        
-+        case "state_lte":
-+            _v = scr_gnx_get_state(arg1, arg0.key);
-+            return _v != undefined && _v <= arg0.value;
-+        
-+        case "day_gte":
-+            // GNX-FIX: without "value" it is 1, as gnx_json_num meant: reading arg0.value first stopped the game
-+            // (? : = the condition's value when it has one, else 1)
-+            return global.val.day >= gnx_json_num(variable_struct_exists(arg0, "value") ? arg0.value : 1, 1);
-+
-+        case "day_every":
-+            // GNX-DAY: every value days (day 0, n, 2n... shifted by offset); value 1 = every day
-+            // GNX-FIX: without "value" it is 1 (every day) instead of stopping the game
-+            var _every = max(1, floor(gnx_json_num(variable_struct_exists(arg0, "value") ? arg0.value : 1, 1)));
-+            var _off = variable_struct_exists(arg0, "offset") ? floor(gnx_json_num(arg0.offset, 0)) : 0;
-+            return ((global.val.day - _off) mod _every) == 0;
-+
-+        // GNX-STAGE: stage = 0-4, "vanilla.FOREST", or a mod stage "folder.ID" (not on this map: false)
-+        case "stage_discovered":
-+            var _s = gnx_stage_ref(arg0.stage, arg1);
-+            return _s >= 0 && global.val.stage_info[_s] != -1;
-+        
-+        case "stage_cleared":
-+            _s = gnx_stage_ref(arg0.stage, arg1);
-+            var _ml = arg0.min_level;
-+            return _s >= 0 && global.val.stage_info[_s] != -1 && global.val.stage_info[_s].max_lvl >= _ml;
-+        
-+        case "last_raid":
-+            return gnx_last_raid_is(arg0, arg1);
-+
-+        case "class_unlocked":
-+            // GNX-FIX: without "class" it never matches (reading arg0.class stopped the game; && = and)
-+            return variable_struct_exists(arg0, "class") && gnx_class_unlocked(arg0.class);
-+
-+        case "boss_captured":
-+            var _cls = arg0.class;
-+            var _cage = global.val.cage;
-+            
-+            for (var _ci = 0; _ci < array_length(_cage); _ci++)
-+            {
-+                if (_cage[_ci] != -1 && is_struct(_cage[_ci]) && variable_struct_exists(_cage[_ci], "class") && _cage[_ci].class == _cls)
-+                    return true;
-+            }
-+            
-+            return false;
-+        
-+        case "cell_built":
-+            // GNX-FIX: a cell condition without h_type matches nothing (reading it stopped the game);
-+            // the quest loader reports it as a mod error (scr_gnx_resolve_condition_refs)
-+            // GNX-CELLSET: the cells it names: h_type (one or a list) and category (a build tab, one or a list)
-+            var _set = gnx_cond_cells(arg0);
-+            
-+            // == undefined: it names no cell
-+            if (_set == undefined)
-+                return false;
-+            
-+            if (instance_exists(obj_slot))
-+            {
-+                with (obj_slot)
-+                {
-+                    // GNX-FIX: gnx_slot_h_type, not slot_data.h_type: passages, stairs and floor entrances
-+                    // have no h_type, and the first one of them stopped the game
-+                    if (array_contains(_set, gnx_slot_h_type(id)))
-+                        return true;
-+                }
-+            }
-+            
-+            return false;
-+        
-+        case "cell_occupied":
-+            // GNX-FIX: no h_type = no match, as in cell_built
-+            // GNX-CELLSET: "value" = how many of those cells must hold a captive (1 when left out)
-+            var _occ = gnx_cell_tally(arg0, true);
-+            
-+            // >= 0: the condition names cells (-1 = none, no match)
-+            return _occ >= 0 && _occ >= gnx_cond_need(arg0);
-+        
-+        case "unit_count":
-+            var _need = variable_struct_exists(arg0, "value") ? arg0.value : 1;
-+            
-+            if (variable_struct_exists(arg0, "class"))
-+            {
-+                var _cls_ref = arg0.class;
-+                
-+                if (is_string(_cls_ref))
-+                {
-+                    var _resolved = ds_map_find_value(global.gnx_class_name_to_id, _cls_ref);
-+                    
-+                    if (_resolved != undefined)
-+                        _cls_ref = _resolved;
-+                    else
-+                        return false;
-+                }
-+                
-+                // GNX-FIX: var: _count was the local of cell_count further down, which no longer has one
-+                var _count = 0;
-+                var _unum = ds_list_size(global.unit_list);
-+                
-+                for (var _ui = 0; _ui < _unum; _ui++)
-+                {
-+                    var _ud = ds_list_find_value(global.unit_list, _ui);
-+                    
-+                    if (_ud != -1 && is_struct(_ud) && variable_struct_exists(_ud, "class") && _ud.class == _cls_ref)
-+                        _count++;
-+                }
-+                
-+                return _count >= _need;
-+            }
-+            
-+            return scr_all_mon_num_cal() >= _need;
-+        
-+        case "raid_won":
++        if (_cage[_ci] != -1 && is_struct(_cage[_ci]) && variable_struct_exists(_cage[_ci], "class") && _cage[_ci].class == _cls)
 +            return true;
-+        
-+        case "gold_gte":
-+            return global.val.money >= arg0.value;
-+
-+        case "has_item":  // {"type": "has_item", "item": "MOON SHARD", "value": 3}: at least that many in the inventory
-+            var _hit = variable_struct_exists(arg0, "item") ? gnx_item_resolve(arg0.item, arg1) : -1;
-+            return _hit != -1 && gnx_item_count(_hit) >= (variable_struct_exists(arg0, "value") ? arg0.value : 1);
-+        
-+        case "floor_gte":
-+            return global.val.floor >= arg0.value;
-+        
-+        // GNX: the highest Tower floor reached (vanilla t_lvl, the number a nest prop shows; raised after each
-+        // Tower win to ct_lvl, the floor count the Tower fights scale with, which never goes down)
-+        case "tower_floor_gte":
-+            return global.val.t_lvl >= arg0.value;
-+        
-+        case "on_map":  // {"type": "on_map", "map": "outpost"}: the player is on that map ("vanilla" = the village)
-+            return variable_struct_exists(arg0, "map") && global.gnx_active_map == arg0.map;
-+        
-+        case "map_visited":  // {"type": "map_visited", "map": "outpost"}: the player has been there (or is there now)
-+            return variable_struct_exists(arg0, "map") && gnx_map_visited(arg0.map);
-+        
-+        case "map_unlocked":  // {"type": "map_unlocked", "map": "outpost"}: the map can be travelled to
-+            return variable_struct_exists(arg0, "map") && gnx_map_is_unlocked(arg0.map);
-+        
-+        case "cell_count":
-+            // GNX-FIX: no h_type = no match, as in cell_built (gnx_slot_h_type: -1 for passages, stairs and floor
-+            // entrances; cell_count looks at every slot, so it stopped the game every time it was checked)
-+            // GNX-CELLSET: every cell the condition names counts (h_type list, category)
-+            var _cnt = gnx_cell_tally(arg0, false);
-+            
-+            // >= 0: the condition names cells (-1 = none, no match)
-+            return _cnt >= 0 && _cnt >= gnx_cond_need(arg0);
-+        
-+        case "build_count":
-+            // GNX-BUILD: how many cells of type h_type (any type without h_type) the player built: in a quest's
-+            // completion since the quest appeared, elsewhere in the whole save (gnx_build_done)
-+            // GNX-CELLSET: h_type may be a list and category a build tab: the builds of all those cells add up
-+            // GNX-MULTI: arg3 = the objective's place, for its own starting count; gnx_cond_need = value, else 1
-+            return gnx_build_done(arg0, arg2, arg3) >= gnx_cond_need(arg0);
 +    }
 +    
 +    return false;
++}
++
++// condition "cell_built" (scr_gnx_eval_condition)
++function gnx_condition_cell_built(arg0, arg1, arg2, arg3)
++{
++    // GNX-FIX: a cell condition without h_type matches nothing (reading it stopped the game);
++    // the quest loader reports it as a mod error (scr_gnx_resolve_condition_refs)
++    // GNX-CELLSET: the cells it names: h_type (one or a list) and category (a build tab, one or a list)
++    var _set = gnx_cond_cells(arg0);
++    
++    // == undefined: it names no cell
++    if (_set == undefined)
++        return false;
++    
++    if (instance_exists(obj_slot))
++    {
++        with (obj_slot)
++        {
++            // GNX-FIX: gnx_slot_h_type, not slot_data.h_type: passages, stairs and floor entrances
++            // have no h_type, and the first one of them stopped the game
++            if (array_contains(_set, gnx_slot_h_type(id)))
++                return true;
++        }
++    }
++    
++    return false;
++}
++
++// condition "cell_occupied" (scr_gnx_eval_condition)
++function gnx_condition_cell_occupied(arg0, arg1, arg2, arg3)
++{
++    // GNX-FIX: no h_type = no match, as in cell_built
++    // GNX-CELLSET: "value" = how many of those cells must hold a captive (1 when left out)
++    var _occ = gnx_cell_tally(arg0, true);
++    
++    // >= 0: the condition names cells (-1 = none, no match)
++    return _occ >= 0 && _occ >= gnx_cond_need(arg0);
++}
++
++// condition "unit_count" (scr_gnx_eval_condition)
++function gnx_condition_unit_count(arg0, arg1, arg2, arg3)
++{
++    var _need = variable_struct_exists(arg0, "value") ? arg0.value : 1;
++    
++    if (variable_struct_exists(arg0, "class"))
++    {
++        var _cls_ref = arg0.class;
++        
++        if (is_string(_cls_ref))
++        {
++            var _resolved = ds_map_find_value(global.gnx_class_name_to_id, _cls_ref);
++            
++            if (_resolved != undefined)
++                _cls_ref = _resolved;
++            else
++                return false;
++        }
++        
++        // GNX-FIX: var: _count was the local of cell_count further down, which no longer has one
++        var _count = 0;
++        var _unum = ds_list_size(global.unit_list);
++        
++        for (var _ui = 0; _ui < _unum; _ui++)
++        {
++            var _ud = ds_list_find_value(global.unit_list, _ui);
++            
++            if (_ud != -1 && is_struct(_ud) && variable_struct_exists(_ud, "class") && _ud.class == _cls_ref)
++                _count++;
++        }
++        
++        return _count >= _need;
++    }
++    
++    return scr_all_mon_num_cal() >= _need;
++}
++
++// condition "raid_won" (scr_gnx_eval_condition)
++function gnx_condition_raid_won(arg0, arg1, arg2, arg3)
++{
++    return true;
++}
++
++// condition "gold_gte" (scr_gnx_eval_condition)
++function gnx_condition_gold_gte(arg0, arg1, arg2, arg3)
++{
++    return global.val.money >= arg0.value;
++}
++
++// condition "has_item" (scr_gnx_eval_condition): {"type": "has_item", "item": "MOON SHARD", "value": 3}: at least that many in the inventory
++function gnx_condition_has_item(arg0, arg1, arg2, arg3)
++{
++    var _hit = variable_struct_exists(arg0, "item") ? gnx_item_resolve(arg0.item, arg1) : -1;
++    return _hit != -1 && gnx_item_count(_hit) >= (variable_struct_exists(arg0, "value") ? arg0.value : 1);
++}
++
++// condition "floor_gte" (scr_gnx_eval_condition)
++function gnx_condition_floor_gte(arg0, arg1, arg2, arg3)
++{
++    return global.val.floor >= arg0.value;
++}
++
++// condition "tower_floor_gte" (scr_gnx_eval_condition)
++function gnx_condition_tower_floor_gte(arg0, arg1, arg2, arg3)
++{
++    // GNX: the highest Tower floor reached (vanilla t_lvl, the number a nest prop shows; raised after each
++    // Tower win to ct_lvl, the floor count the Tower fights scale with, which never goes down)
++    return global.val.t_lvl >= arg0.value;
++}
++
++// condition "on_map" (scr_gnx_eval_condition): {"type": "on_map", "map": "outpost"}: the player is on that map ("vanilla" = the village)
++function gnx_condition_on_map(arg0, arg1, arg2, arg3)
++{
++    return variable_struct_exists(arg0, "map") && global.gnx_active_map == arg0.map;
++}
++
++// condition "map_visited" (scr_gnx_eval_condition): {"type": "map_visited", "map": "outpost"}: the player has been there (or is there now)
++function gnx_condition_map_visited(arg0, arg1, arg2, arg3)
++{
++    return variable_struct_exists(arg0, "map") && gnx_map_visited(arg0.map);
++}
++
++// condition "map_unlocked" (scr_gnx_eval_condition): {"type": "map_unlocked", "map": "outpost"}: the map can be travelled to
++function gnx_condition_map_unlocked(arg0, arg1, arg2, arg3)
++{
++    return variable_struct_exists(arg0, "map") && gnx_map_is_unlocked(arg0.map);
++}
++
++// condition "cell_count" (scr_gnx_eval_condition)
++function gnx_condition_cell_count(arg0, arg1, arg2, arg3)
++{
++    // GNX-FIX: no h_type = no match, as in cell_built (gnx_slot_h_type: -1 for passages, stairs and floor
++    // entrances; cell_count looks at every slot, so it stopped the game every time it was checked)
++    // GNX-CELLSET: every cell the condition names counts (h_type list, category)
++    var _cnt = gnx_cell_tally(arg0, false);
++    
++    // >= 0: the condition names cells (-1 = none, no match)
++    return _cnt >= 0 && _cnt >= gnx_cond_need(arg0);
++}
++
++// condition "build_count" (scr_gnx_eval_condition)
++function gnx_condition_build_count(arg0, arg1, arg2, arg3)
++{
++    // GNX-BUILD: how many cells of type h_type (any type without h_type) the player built: in a quest's
++    // completion since the quest appeared, elsewhere in the whole save (gnx_build_done)
++    // GNX-CELLSET: h_type may be a list and category a build tab: the builds of all those cells add up
++    // GNX-MULTI: arg3 = the objective's place, for its own starting count; gnx_cond_need = value, else 1
++    return gnx_build_done(arg0, arg2, arg3) >= gnx_cond_need(arg0);
 +}
 +
 +
@@ -42118,7 +42199,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 diff -uN gml_138/gml_GlobalScript_s_gnx_tests.gml gml/gml_GlobalScript_s_gnx_tests.gml
 --- gml_138/gml_GlobalScript_s_gnx_tests.gml
 +++ gml/gml_GlobalScript_s_gnx_tests.gml
-@@ -0,0 +1,2421 @@
+@@ -0,0 +1,2435 @@
 +// GNX: boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -42830,6 +42911,20 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tests.gml gml/gml_GlobalScript_s_gnx_tes
 +        gnx_log_write(_log, "[GNX-TEST] FAIL  T28 gnx_quest_events not a valid ds_map\n");
 +        _r.fail++;
 +    }
++
++    // every condition type is known to gnx_cond_required and has its function gnx_condition_<type>
++    var _bad28 = "";
++    var _ct = gnx_cond_types();
++
++    for (var _i = 0; _i < array_length(_ct); _i++)
++    {
++        var _cf = asset_get_index("gnx_condition_" + _ct[_i]);
++
++        if (gnx_cond_required(_ct[_i]) == undefined || _cf < 0 || !script_exists(_cf))
++            _bad28 += (_ct[_i] + " ");
++    }
++
++    gnx_test_check(_r, _log, _bad28 == "", "T28 every condition type has its function", "T28 condition types without a function: " + _bad28);
 +}
 +
 +

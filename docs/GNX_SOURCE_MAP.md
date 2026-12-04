@@ -17,10 +17,10 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 67 | 3220 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 60 | 1514 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 48 | 2420 |
-| `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 46 | 1975 |
+| `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 70 | 2056 |
 | `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 67 | 2166 |
 | `s_gnx_sound.gml` | sounds.json, voices, sfx, ambience | 24 | 782 |
-| `s_gnx_tests.gml` | boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters | 67 | 2422 |
+| `s_gnx_tests.gml` | boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters | 67 | 2436 |
 | `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 66 | 1876 |
 | `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 72 | 2577 |
 | `s_gnx_util.gml` | logging and small shared helpers | 29 | 618 |
@@ -248,6 +248,30 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cond_is` | `s_gnx_quests.gml` |
 | `gnx_cond_need` | `s_gnx_quests.gml` |
 | `gnx_cond_required` | `s_gnx_quests.gml` |
+| `gnx_cond_types` | `s_gnx_quests.gml` |
+| `gnx_condition_boss_captured` | `s_gnx_quests.gml` |
+| `gnx_condition_build_count` | `s_gnx_quests.gml` |
+| `gnx_condition_cell_built` | `s_gnx_quests.gml` |
+| `gnx_condition_cell_count` | `s_gnx_quests.gml` |
+| `gnx_condition_cell_occupied` | `s_gnx_quests.gml` |
+| `gnx_condition_class_unlocked` | `s_gnx_quests.gml` |
+| `gnx_condition_day_every` | `s_gnx_quests.gml` |
+| `gnx_condition_day_gte` | `s_gnx_quests.gml` |
+| `gnx_condition_floor_gte` | `s_gnx_quests.gml` |
+| `gnx_condition_gold_gte` | `s_gnx_quests.gml` |
+| `gnx_condition_has_item` | `s_gnx_quests.gml` |
+| `gnx_condition_last_raid` | `s_gnx_quests.gml` |
+| `gnx_condition_map_unlocked` | `s_gnx_quests.gml` |
+| `gnx_condition_map_visited` | `s_gnx_quests.gml` |
+| `gnx_condition_on_map` | `s_gnx_quests.gml` |
+| `gnx_condition_raid_won` | `s_gnx_quests.gml` |
+| `gnx_condition_stage_cleared` | `s_gnx_quests.gml` |
+| `gnx_condition_stage_discovered` | `s_gnx_quests.gml` |
+| `gnx_condition_state_equals` | `s_gnx_quests.gml` |
+| `gnx_condition_state_gte` | `s_gnx_quests.gml` |
+| `gnx_condition_state_lte` | `s_gnx_quests.gml` |
+| `gnx_condition_tower_floor_gte` | `s_gnx_quests.gml` |
+| `gnx_condition_unit_count` | `s_gnx_quests.gml` |
 | `gnx_copy_keys` | `s_gnx_content.gml` |
 | `gnx_counter_parse` | `s_gnx_props.gml` |
 | `gnx_cov_hit` | `s_gnx_tests.gml` |
