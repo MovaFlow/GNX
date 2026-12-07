@@ -20874,7 +20874,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,11375 @@
+@@ -0,0 +1,11454 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -31585,6 +31585,85 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +}
 +
 +
++// Mav 1.5.4.5 port (F5): the mod item names harness save slot 9 holds (gnx_item_names), "number=name" joined by ", "
++// in number order; "none" when the save has no table
++function gnx_scn_item_names_saved()
++{
++    var _f = "gnx_harness_save.json";
++
++    if (!file_exists(_f))
++        return "no save";
++
++    var _b = buffer_load(_f);
++    var _d = json_parse(buffer_read(_b, buffer_text));
++    buffer_delete(_b);
++
++    if (!variable_struct_exists(_d, "gnx_item_names") || !is_struct(_d.gnx_item_names))
++        return "none";
++
++    var _ks = variable_struct_get_names(_d.gnx_item_names);
++    array_sort(_ks, true);
++    var _s = "";
++
++    for (var i = 0; i < array_length(_ks); i++)
++        _s += ((i > 0) ? ", " : "") + ((gnx_item_entry(real(_ks[i])) != undefined) ? "own" : _ks[i]) + "=" + variable_struct_get(_d.gnx_item_names, _ks[i]);
++
++    return _s;
++}
++
++
++// Mav 1.5.4.5 port (F5): gnx_item_names_check on an inventory of one item arg0 ("folder.NAME") whose saved table names
++// it arg1 ("" = no table at all); returns 1 when the debug log then holds text arg2
++function gnx_scn_item_names_case(arg0, arg1, arg2)
++{
++    var _n = variable_struct_get(global.gnx_item_name_to_id, arg0);
++    var _tab = -1;
++
++    if (arg1 != "")
++    {
++        _tab = {};
++        variable_struct_set(_tab, string(_n), arg1);
++    }
++
++    gnx_item_names_check({global_list: {inv_list: [{item_type: _n, num: 1, lvl: 0}, -1]}}, _tab, "scn " + arg1);
++    gnx_log_flush();
++    return gnx_scn_log_has(arg2);
++}
++
++
++// Mav 1.5.4.5 port (F5): the mod item names of table arg0 (a struct, else "none"), values sorted and joined by ", "
++function gnx_scn_item_names_vals(arg0)
++{
++    if (!is_struct(arg0))
++        return "none";
++
++    var _ks = variable_struct_get_names(arg0);
++    var _v = [];
++
++    for (var i = 0; i < array_length(_ks); i++)
++        array_push(_v, variable_struct_get(arg0, _ks[i]));
++
++    array_sort(_v, true);
++    var _s = "";
++
++    for (var i = 0; i < array_length(_v); i++)
++        _s += ((i > 0) ? ", " : "") + _v[i];
++
++    return _s;
++}
++
++
++// Mav 1.5.4.5 port (F5): the names known for the active map (arg0 = "") or those stored map arg0's snapshot holds
++function gnx_scn_item_names_known(arg0)
++{
++    if (arg0 == "")
++        return gnx_scn_item_names_vals(global.gnx_item_names_known);
++
++    var _s = variable_struct_exists(global.gnx_inactive_maps, arg0) ? variable_struct_get(global.gnx_inactive_maps, arg0) : undefined;
++    return (is_struct(_s) && variable_struct_exists(_s, "gnx_item_names")) ? gnx_scn_item_names_vals(_s.gnx_item_names) : "none";
++}
++
++
 +enum UnknownEnum
 +{
 +    Value_0,
@@ -32253,7 +32332,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_items.gml
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
 +++ gml/gml_GlobalScript_s_gnx_items.gml
-@@ -0,0 +1,913 @@
+@@ -0,0 +1,1287 @@
 +// GNX: mod items (items.json): registry, raid loot, inventory counts for quests
 +// (the functions are global, callable from any script)
 +
@@ -33163,6 +33242,380 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 +        gnx_log_close(_log);
 +}
 +
++// GNX-ITEM (Mav 1.5.4.5): every mod item number a save-shaped struct arg0 (one map's data: global_list, raid_data) holds,
++// counted into struct arg1: string(number) -> {n: records, where: [names of the places]}. The places are the ones the
++// game itself rebuilds after a load (scr_reload_all_item): the inventory, the raid bag, the quest rewards, the loot of
++// each stage level and the raid shop; and the loot pools of the stages (val.stage_item, where mod loot goes), also
++// those of mod stages kept by name (val.gnx_stage_saved, gnx_stage_orphans). Stored maps are other data (each is
++// checked with its own names when it is visited). A struct that is not save-shaped adds nothing
++function gnx_item_names_scan(arg0, arg1)
++{
++    if (!is_struct(arg0))
++        exit;
++    
++    // ? : -1 when the key is missing (each place is checked before it is read)
++    var _g = (variable_struct_exists(arg0, "global_list") && is_struct(arg0.global_list)) ? arg0.global_list : -1;
++    var _lists = [["inv_list", "inventory"], ["raid_inv_list", "raid bag"]];
++    
++    if (_g != -1)
++    {
++        for (var _li = 0; _li < array_length(_lists); _li++)
++        {
++            if (variable_struct_exists(_g, _lists[_li][0]) && is_array(variable_struct_get(_g, _lists[_li][0])))
++            {
++                var _a = variable_struct_get(_g, _lists[_li][0]);
++                
++                for (var i = 0; i < array_length(_a); i++)
++                    gnx_item_names_count(_a[i], _lists[_li][1], arg1);
++            }
++        }
++        
++        if (variable_struct_exists(_g, "quest_list") && is_array(_g.quest_list))
++        {
++            for (var i = 0; i < array_length(_g.quest_list); i++)
++            {
++                // && = and: a quest with a reward
++                if (is_struct(_g.quest_list[i]) && variable_struct_exists(_g.quest_list[i], "quest_reward"))
++                    gnx_item_names_count(_g.quest_list[i].quest_reward, "quest reward", arg1);
++            }
++        }
++        
++        if (variable_struct_exists(_g, "val") && is_struct(_g.val))
++            gnx_item_names_scan_val(_g.val, arg1);
++    }
++    
++    if (variable_struct_exists(arg0, "raid_data") && is_struct(arg0.raid_data) && variable_struct_exists(arg0.raid_data, "shop_item") && is_array(arg0.raid_data.shop_item))
++    {
++        for (var i = 0; i < array_length(arg0.raid_data.shop_item); i++)
++            gnx_item_names_count(arg0.raid_data.shop_item[i], "raid shop", arg1);
++    }
++}
++
++// GNX-ITEM (Mav 1.5.4.5): part of gnx_item_names_scan: the stages of val arg0 (stage_info, stage_item, mod stages kept
++// by name), counted into arg1
++function gnx_item_names_scan_val(arg0, arg1)
++{
++    // the stages by position: what each level shows (stage_info) and what it can still drop (stage_item)
++    if (variable_struct_exists(arg0, "stage_info") && is_array(arg0.stage_info))
++    {
++        for (var i = 0; i < array_length(arg0.stage_info); i++)
++            gnx_item_names_scan_stage(arg0.stage_info[i], arg1);
++    }
++    
++    if (variable_struct_exists(arg0, "stage_item") && is_array(arg0.stage_item))
++    {
++        for (var i = 0; i < array_length(arg0.stage_item); i++)
++            gnx_item_names_scan_pool(arg0.stage_item[i], arg1);
++    }
++    
++    // GNX-STAGE: mod stages kept by name ({info, sel, item}): in a save all of them, in a game the ones whose
++    // mod is not loaded
++    var _by = ["gnx_stage_saved", "gnx_stage_orphans"];
++    
++    for (var _bi = 0; _bi < array_length(_by); _bi++)
++    {
++        if (!variable_struct_exists(arg0, _by[_bi]) || !is_struct(variable_struct_get(arg0, _by[_bi])))
++            continue;
++        
++        var _st = variable_struct_get(arg0, _by[_bi]);
++        var _sk = variable_struct_get_names(_st);
++        
++        for (var i = 0; i < array_length(_sk); i++)
++        {
++            var _one = variable_struct_get(_st, _sk[i]);
++            
++            // ! = not: an entry without the stage's shape adds nothing
++            if (!is_struct(_one))
++                continue;
++            
++            if (variable_struct_exists(_one, "info"))
++                gnx_item_names_scan_stage(_one.info, arg1);
++            
++            if (variable_struct_exists(_one, "item"))
++                gnx_item_names_scan_pool(_one.item, arg1);
++        }
++    }
++}
++
++// GNX-ITEM (Mav 1.5.4.5): the items a stage shows per level (a stage_info entry: {info: [{item: [items]}, ...]}; -1 for a
++// stage not found yet), counted as "stage loot"
++function gnx_item_names_scan_stage(arg0, arg1)
++{
++    // ! || = not, or: no stage, or one without its levels
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "info") || !is_array(arg0.info))
++        exit;
++    
++    for (var ii = 0; ii < array_length(arg0.info); ii++)
++    {
++        var _lv = arg0.info[ii];
++        
++        if (is_struct(_lv) && variable_struct_exists(_lv, "item") && is_array(_lv.item))
++        {
++            for (var iii = 0; iii < array_length(_lv.item); iii++)
++                gnx_item_names_count(_lv.item[iii], "stage loot", arg1);
++        }
++    }
++}
++
++// GNX-ITEM (Mav 1.5.4.5): a stage's loot pool, what its levels can still drop (stage_item[stage]: per level a list of
++// [item_type, num, index]; gnx_loot_sync puts mod loot there), counted as "loot pool"
++function gnx_item_names_scan_pool(arg0, arg1)
++{
++    if (!is_array(arg0))
++        exit;
++    
++    for (var ii = 0; ii < array_length(arg0); ii++)
++    {
++        if (!is_array(arg0[ii]))
++            continue;
++        
++        for (var iii = 0; iii < array_length(arg0[ii]); iii++)
++        {
++            var _e = arg0[ii][iii];
++            
++            // && > = and, more than: an entry with its number first
++            if (is_array(_e) && array_length(_e) > 0)
++                gnx_item_names_count_type(_e[0], "loot pool", arg1);
++        }
++    }
++}
++
++// GNX-ITEM (Mav 1.5.4.5): adds item arg0 (a saved item: {item_type, num, lvl}) to the counts arg2 under place name arg1
++function gnx_item_names_count(arg0, arg1, arg2)
++{
++    // ! || = not, or: no saved item (an empty shop slot is -1), or one without its number
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "item_type"))
++        exit;
++    
++    gnx_item_names_count_type(arg0.item_type, arg1, arg2);
++}
++
++// GNX-ITEM (Mav 1.5.4.5): adds item number arg0 to the counts arg2 under place name arg1. A game item (no number, or one
++// below 100) adds nothing. A mod item number is a whole number from 100 to 9999 (what gnx_items gives); any other
++// number (a fraction, 10000 and up: a damaged record) is counted under "?" so the check can say so, and is left as
++// it is (no rounding)
++function gnx_item_names_count_type(arg0, arg1, arg2)
++{
++    // ! || < = not, or, below
++    if (!is_numeric(arg0) || arg0 < 100)
++        exit;
++    
++    // ? : && = and: the number's own key, or "?" for one no mod item can have
++    var _k = (arg0 == floor(arg0) && arg0 <= 9999) ? string(arg0) : "?";
++    
++    if (!variable_struct_exists(arg2, _k))
++        variable_struct_set(arg2, _k, {n: 0, where: []});
++    
++    var _u = variable_struct_get(arg2, _k);
++    _u.n++;
++    
++    if (!array_contains(_u.where, arg1))
++        array_push(_u.where, arg1);
++}
++
++// GNX-ITEM (Mav 1.5.4.5): the texts of array arg0, one after another with ", " between them
++function gnx_item_names_join(arg0)
++{
++    var _t = "";
++    
++    // > 0: a comma before every one but the first
++    for (var i = 0; i < array_length(arg0); i++)
++        _t += ((i > 0) ? ", " : "") + string(arg0[i]);
++    
++    return _t;
++}
++
++// GNX-ITEM (Mav 1.5.4.5): the table of mod item names for one map's records, string(number) -> "folder.NAME". arg0 = that
++// map's data, read with the registry of this moment (scr_save_game: the active map, as written; a trip's start: the
++// map left and the carried inventory). The name is the one the number has now; a number no loaded item has keeps the
++// name known for it here (global.gnx_item_names_known: from the save or snapshot this map came from, the inventory
++// carried here, and the last save), so saving or travelling without an item's mod does not lose its name. A number
++// with no name either way is left out, and so is "?"
++function gnx_item_names_table(arg0)
++{
++    var _use = {};
++    gnx_item_names_scan(arg0, _use);
++    // ? : the names known for this map, else none (a new game)
++    var _old = (variable_global_exists("gnx_item_names_known") && is_struct(global.gnx_item_names_known)) ? global.gnx_item_names_known : {};
++    var _tab = {};
++    var _ks = variable_struct_get_names(_use);
++    
++    for (var i = 0; i < array_length(_ks); i++)
++    {
++        if (_ks[i] == "?")
++            continue;
++        
++        var _e = gnx_item_entry(real(_ks[i]));
++        
++        // != undefined: a loaded item has this number
++        if (_e != undefined)
++            variable_struct_set(_tab, _ks[i], _e.full_name);
++        else if (variable_struct_exists(_old, _ks[i]) && is_string(variable_struct_get(_old, _ks[i])))
++            variable_struct_set(_tab, _ks[i], variable_struct_get(_old, _ks[i]));
++    }
++    
++    return _tab;
++}
++
++// GNX-ITEM (Mav 1.5.4.5): the name table map data arg0 came with (gnx_item_names: a save's active map, a stored map's
++// snapshot), else -1 (made before 1.5.4.5)
++function gnx_item_names_of(arg0)
++{
++    // ? : && = and
++    return (is_struct(arg0) && variable_struct_exists(arg0, "gnx_item_names") && is_struct(arg0.gnx_item_names)) ? arg0.gnx_item_names : -1;
++}
++
++// GNX-ITEM (Mav 1.5.4.5): checks the mod item numbers of one map's data arg0 against table arg1 (string(number) -> the
++// name it had when arg0 was saved or left; -1 = no table) with this map's registry now; arg2 names the moment for the
++// log ("load", "travel A -> B: ..."). One line for each number whose meaning changed, one for the numbers that have
++// no saved name, one for records whose number no mod item can have. Nothing is changed: a record whose number means
++// another item now counts as that item (and is saved so)
++function gnx_item_names_check(arg0, arg1, arg2)
++{
++    var _use = {};
++    gnx_item_names_scan(arg0, _use);
++    var _ks = variable_struct_get_names(_use);
++    
++    // == 0: no mod item in this data, nothing to check
++    if (array_length(_ks) == 0)
++        exit;
++    
++    var _l = gnx_log_open();
++    var _unknown = [];  // the numbers with no saved name
++    array_sort(_ks, true);
++    
++    for (var i = 0; i < array_length(_ks); i++)
++    {
++        var _k = _ks[i];
++        var _u = variable_struct_get(_use, _k);
++        var _what = string(_u.n) + " record(s) (" + gnx_item_names_join(_u.where) + ")";
++        
++        // == "?": records whose number is no whole number from 100 to 9999
++        if (_k == "?")
++        {
++            gnx_log_write(_l, "[GNX-WARN] " + arg2 + ": " + _what + " hold an item number no mod item can have (no whole number from 100 to 9999); left as they are\n");
++            continue;
++        }
++        
++        // ? : && = and: the saved name, "" when the table has none
++        var _was = (is_struct(arg1) && variable_struct_exists(arg1, _k)) ? variable_struct_get(arg1, _k) : "";
++        
++        // ! || == = not, or: no saved name, so the meaning cannot be checked
++        if (!is_string(_was) || _was == "")
++        {
++            array_push(_unknown, _k);
++            continue;
++        }
++        
++        var _now = gnx_item_entry(real(_k));
++        // ? : the name the number has now, "" when no loaded item has it
++        var _now_name = (_now != undefined) ? _now.full_name : "";
++        
++        if (_now_name == _was)
++            continue;
++        
++        // the number the saved item has now, -1 when no item has its name here
++        var _moved = variable_struct_exists(global.gnx_item_name_to_id, _was) ? variable_struct_get(global.gnx_item_name_to_id, _was) : -1;
++        
++        if (_now != undefined)
++            gnx_log_write(_l, "[GNX-WARN] " + arg2 + ": mod item number " + _k + " meant '" + _was + "' and means '" + _now_name + "' now: its " + _what + " count as '" + _now_name + "' from here on" + ((_moved != -1) ? ("; '" + _was + "' is number " + string(_moved) + " now") : ("; '" + _was + "' is no item in this map's registry")) + " (the mods, their order, or the map's mods differ)\n");
++        else if (_moved != -1)
++            gnx_log_write(_l, "[GNX-WARN] " + arg2 + ": '" + _was + "' was number " + _k + " and is number " + string(_moved) + " now: its " + _what + " are kept but not shown while " + _k + " is no item\n");
++        else
++            gnx_log_write(_l, "[GNX] " + arg2 + ": '" + _was + "' (number " + _k + ") is no item in this map's registry: its " + _what + " are kept, not shown; they mean it again only when number " + _k + " is given to it again (the same mods, in the same order)\n");
++    }
++    
++    // > 0: the numbers that could not be checked, in one line (! = not: no table at all)
++    if (array_length(_unknown) > 0)
++    {
++        if (!is_struct(arg1))
++            gnx_log_write(_l, "[GNX] " + arg2 + ": no item names for its " + string(array_length(_unknown)) + " mod item number(s) (" + gnx_item_names_join(_unknown) + "): made before GNX 1.5.4.5, or the names were lost, so their meaning cannot be checked; saving writes them\n");
++        else
++            gnx_log_write(_l, "[GNX] " + arg2 + ": " + string(array_length(_unknown)) + " mod item number(s) have no saved name, so their meaning cannot be checked: " + gnx_item_names_join(_unknown) + "\n");
++    }
++    
++    gnx_log_close(_l);
++}
++
++// GNX-ITEM (Mav 1.5.4.5): the names map data arg0 came with become the ones known for this map (a copy, so adding the
++// carried inventory's names later does not change arg0)
++function gnx_item_names_take(arg0)
++{
++    global.gnx_item_names_known = {};
++    var _t = gnx_item_names_of(arg0);
++    
++    if (!is_struct(_t))
++        exit;
++    
++    var _ks = variable_struct_get_names(_t);
++    
++    for (var i = 0; i < array_length(_ks); i++)
++        variable_struct_set(global.gnx_item_names_known, _ks[i], variable_struct_get(_t, _ks[i]));
++}
++
++// GNX-ITEM (Mav 1.5.4.5): a trip's start (scr_gnx_travel), while the registry is still the map left's: the names of the
++// carried inventory (global.gnx_travel_item_names, checked on arrival before it is merged) and of the map left (into
++// its snapshot arg0, checked when that map is visited again; a trip rebuilds the registry, and another map can load
++// other mods). arg1 = the map left, arg2 = the map reached. Then nothing is known for the map reached until its data
++// and the inventory arrive
++function gnx_item_names_travel_leave(arg0, arg1, arg2)
++{
++    global.gnx_travel_item_names = {from: arg1, to: arg2, tab: gnx_item_names_table({global_list: {inv_list: global.gnx_carry_inv}})};
++    
++    if (is_struct(arg0))
++        arg0.gnx_item_names = gnx_item_names_table(arg0);
++    
++    global.gnx_item_names_known = {};
++}
++
++// GNX-ITEM (Mav 1.5.4.5): a trip's arrival (obj_control, before gnx_merge_inventory), with the registry of the map reached:
++// the carried inventory against the names it left with; then those names join the ones known here. A number this
++// map's own records name otherwise, and that no item has here, keeps this map's name (one line: the stacks are
++// merged by number, so one name is all the save can keep)
++function gnx_item_names_travel_arrive()
++{
++    // ! || = not, or: no trip under way (a new game, a load)
++    if (!variable_global_exists("gnx_travel_item_names") || !is_struct(global.gnx_travel_item_names))
++        exit;
++    
++    var _t = global.gnx_travel_item_names;
++    global.gnx_travel_item_names = -1;
++    var _ctx = "travel " + _t.from + " -> " + _t.to;
++    gnx_item_names_check({global_list: {inv_list: global.gnx_carry_inv}}, _t.tab, _ctx + ": the carried inventory");
++    
++    if (!variable_global_exists("gnx_item_names_known") || !is_struct(global.gnx_item_names_known))
++        global.gnx_item_names_known = {};
++    
++    var _ks = variable_struct_get_names(_t.tab);
++    var _l = -1;
++    
++    for (var i = 0; i < array_length(_ks); i++)
++    {
++        var _n = variable_struct_get(_t.tab, _ks[i]);
++        
++        if (!variable_struct_exists(global.gnx_item_names_known, _ks[i]))
++        {
++            variable_struct_set(global.gnx_item_names_known, _ks[i], _n);
++            continue;
++        }
++        
++        var _here = variable_struct_get(global.gnx_item_names_known, _ks[i]);
++        
++        // != && == = differs, and: two names for one number, and no item has it here (an item that has it decides)
++        if (_here != _n && gnx_item_entry(real(_ks[i])) == undefined)
++        {
++            if (_l == -1)
++                _l = gnx_log_open();
++            
++            gnx_log_write(_l, "[GNX-WARN] " + _ctx + ": mod item number " + _ks[i] + " meant '" + _n + "' in the carried inventory and '" + _here + "' in this map's records, and no item has it here: the inventory merges them by number, and the save names it '" + _here + "'\n");
++        }
++    }
++    
++    if (_l != -1)
++        gnx_log_close(_l);
++}
++
++
 +enum UnknownEnum
 +{
 +    Value_0
@@ -33170,7 +33623,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3311 @@
+@@ -0,0 +1,3313 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -34964,7 +35417,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +        global.gnx_carry_inv = -1;  // the inventory, moved to the destination on arrival (shared by every map)
 +        global.gnx_trip_cost = -1;  // {gold, food, days} paid for the trip under way (refunded if it is refused)
 +        global.gnx_loaded_mod_record = -1;  // the mod record of the save last loaded (s_save_load)
-+    }
++        global.gnx_item_names_known = -1;  // GNX-ITEM (Mav 1.5.4.5): the mod item names known for this map (a load sets them)
++        global.gnx_travel_item_names = -1;  // GNX-ITEM (Mav 1.5.4.5): the carried inventory's names during a trip
++}
 +
 +    global.gnx_vmouse = -1;    // scenario stand-in mouse {x, y, down, pressed} (gnx_mx/gnx_my/gnx_mb)
 +    global.gnx_ui_rects = -1;  // an array while a scenario's layout_check records what GNX UI draws
@@ -50101,7 +50556,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_travel.gml
 --- gml_138/gml_GlobalScript_s_gnx_travel.gml
 +++ gml/gml_GlobalScript_s_gnx_travel.gml
-@@ -0,0 +1,2581 @@
+@@ -0,0 +1,2583 @@
 +// GNX: multi-map travel: maps, selector, carry, troops
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -50581,7 +51036,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +
 +    ds_list_clear(global.inv_list);
 +    var _snapshot = scr_gnx_snapshot_map();
-+    if (variable_global_exists("gnx_scn") && global.gnx_scn != -1)
++    // GNX-ITEM (Mav 1.5.4.5): the names of the carried inventory and of the map left, while the registry is still this map's
++    gnx_item_names_travel_leave(_snapshot, global.gnx_active_map, arg0);
++if (variable_global_exists("gnx_scn") && global.gnx_scn != -1)
 +        gnx_scn_log("TIME travel snapshot = " + string((get_timer() - _gnx_st0) / 1000) + " ms");
 +    variable_struct_set(global.gnx_inactive_maps, global.gnx_active_map, _snapshot);
 +    var _target_snapshot = variable_struct_get(global.gnx_inactive_maps, arg0);
@@ -66136,7 +66593,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      _save_data.global_list = _global;
      var _save_type;
      
-@@ -216,15 +237,84 @@
+@@ -216,15 +237,95 @@
              _save_type = "save_file_3.json";
              scr_pop_up_create(UnknownEnum.Value_23);
              break;
@@ -66212,16 +66669,27 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +        }
 +    }
 +    
++    // GNX-ITEM (Mav 1.5.4.5): the name of each mod item number of this map's records as they are written (after the
++    // stage packs above), so a load can tell a number that means another item by then (gnx_item_names_check). Each
++    // stored map keeps the table its snapshot got when it was left (gnx_item_names_travel_leave)
++    // (only when the save holds mod items: a save without them keeps the shape of older builds)
++    var _gnx_item_tab = gnx_item_names_table(_save_data);
++
++    if (variable_struct_names_count(_gnx_item_tab) > 0)
++        _save_data.gnx_item_names = _gnx_item_tab;
++
      var _buff = buffer_create(1, buffer_grow, 1);
      buffer_write(_buff, buffer_text, json_stringify(_save_data));
      buffer_save(_buff, _save_type);
      buffer_delete(_buff);
++    // GNX-ITEM (Mav 1.5.4.5): the names just saved are the ones known for this map from now on
++    global.gnx_item_names_known = _gnx_item_tab;
 +    scr_gnx_stage_apply();
-+    gnx_save_cache_clear();  // the menus re-read this save
++gnx_save_cache_clear();  // the menus re-read this save
  }
  
  function scr_save_lang()
-@@ -246,44 +336,181 @@
+@@ -246,44 +347,192 @@
  
  function scr_load_slot()
  {
@@ -66328,8 +66796,13 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                gnx_log_close(_flog);
 +                return false;
 +            }
++
++            // GNX-ITEM (Mav 1.5.4.5): the map reached, against the names it was left with (with its own registry then;
++            // the trip rebuilt the registry for this map), then those names are the ones known for it
++            gnx_item_names_check(_load_data, gnx_item_names_of(_load_data), "travel to " + global.gnx_active_map + ": the map's own records");
++            gnx_item_names_take(_load_data);
 +        }
-+        else
++else
 +        {
 +            var _gnx_lt0 = get_timer();
 +            var _buff = buffer_load(_load_type);
@@ -66416,6 +66889,12 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +            {
 +                scr_gnx_load_deferred_map_mods();
 +            }
++
++            // GNX-ITEM (Mav 1.5.4.5): the loaded map's mod item numbers against the names it was saved with (after the
++            // map's mods, whose items have their numbers now; only the log is written), then those names are the ones
++            // known for it
++            gnx_item_names_check(_load_data, gnx_item_names_of(_load_data), "load");
++            gnx_item_names_take(_load_data);
 +        }
 +
 +        _gnx_pt0 = get_timer();
@@ -66429,7 +66908,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          var _slot_list = _load_data.slot_list;
          var _start_x = -1;
          
-@@ -302,9 +529,12 @@
+@@ -302,9 +551,12 @@
              
              with (_slot_id)
              {
@@ -66442,7 +66921,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                      
                      if (_data.unit_data != -1)
                      {
-@@ -365,6 +595,29 @@
+@@ -365,6 +617,29 @@
                      spr_base = _spr;
                  }
                  
@@ -66472,7 +66951,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                  if (_data.slot_data.slot_type == UnknownEnum.Value_2 && _data.slot_data.base_type == UnknownEnum.Value_5)
                      spr_base = spr_tent_back_full;
                  
-@@ -408,30 +661,139 @@
+@@ -408,30 +683,139 @@
                      global.slot_x[slot_data.slot_floor] += _diff;
                  }
                  
@@ -66543,12 +67022,12 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                    }
 +                    
 +                    array_push(_gnx_kept, _pd);
++                    
++                    if (variable_struct_exists(_pd, "prop_pos"))
++                        array_push(_gnx_rows, _pd.prop_pos);
                      
 -                    var _prop = scr_create_prop(id, _data.slot_data.prop[ii].prop_type, _infant, _data.slot_data.prop[ii].prop_step);
 -                    _prop.prop_data = _data.slot_data.prop[ii];
-+                    if (variable_struct_exists(_pd, "prop_pos"))
-+                        array_push(_gnx_rows, _pd.prop_pos);
-+                    
 +                    _prop.prop_data = _pd;
                      _prop.prop_data.prop_id = _prop;
 -                    _prop.x = _data.slot_data.prop[ii].x_pos;
@@ -66623,7 +67102,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
              }
          }
          
-@@ -467,37 +829,48 @@
+@@ -467,37 +851,48 @@
                  var _old_slot_id = mon_data.slot_id;
                  mon_data = _data.mon_data;
                  mon_data.slot_id = _old_slot_id;
@@ -66687,7 +67166,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                              break;
                          
                          case UnknownEnum.Value_8:
-@@ -554,20 +927,94 @@
+@@ -554,20 +949,94 @@
                      case UnknownEnum.Value_10:
                          sprite_index = spr_patrol;
                          spr_unit = scr_set_patrol_spr_data(_old_slot_id.unit_data);
@@ -66783,7 +67262,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.unit_list);
          _num = array_length(_global.unit_list);
          
-@@ -585,7 +1032,22 @@
+@@ -585,7 +1054,22 @@
          
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row, _global.back_row[i]);
@@ -66807,7 +67286,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.new_button_list);
          _num = array_length(_global.new_button_list);
          
-@@ -606,11 +1068,21 @@
+@@ -606,11 +1090,21 @@
          
          ds_list_clear(global.quest_list);
          _num = array_length(_global.quest_list);
@@ -66830,7 +67309,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          }
          
          for (var i = 0; i < ds_list_size(global.quest_list); i++)
-@@ -634,7 +1106,12 @@
+@@ -634,7 +1128,12 @@
          _num = array_length(_global.noti_list);
          
          for (var i = 0; i < _num; i++)
@@ -66843,7 +67322,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1131,479 @@
+@@ -654,8 +1153,479 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -67323,7 +67802,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      }
      
      return _load;
-@@ -663,6 +1611,7 @@
+@@ -663,6 +1633,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -67331,7 +67810,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1631,25 @@
+@@ -682,33 +1653,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -67376,7 +67855,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
  }
  
  enum UnknownEnum
-@@ -733,3 +1674,119 @@
+@@ -733,3 +1696,119 @@
      Value_40 = 40,
      Value_52 = 52
  }
@@ -86571,7 +87050,7 @@ diff -uN gml_138/gml_Object_obj_bg_Draw_0.gml gml/gml_Object_obj_bg_Draw_0.gml
 diff -uN gml_138/gml_Object_obj_control_Step_0.gml gml/gml_Object_obj_control_Step_0.gml
 --- gml_138/gml_Object_obj_control_Step_0.gml
 +++ gml/gml_Object_obj_control_Step_0.gml
-@@ -1 +1,142 @@
+@@ -1 +1,143 @@
 +if (global.gnx_multimap_enabled && variable_global_exists("gnx_trigger_load") && global.gnx_trigger_load)
 +{
 +    global.gnx_trigger_load = false;
@@ -86669,8 +87148,9 @@ diff -uN gml_138/gml_Object_obj_control_Step_0.gml gml/gml_Object_obj_control_St
 +{
 +    scr_gnx_merge_unlocks(global.gnx_carry_unlock);
 +    global.gnx_carry_unlock = -1;
++    gnx_item_names_travel_arrive();  // GNX-ITEM (Mav 1.5.4.5): the carried inventory against the names it left with
 +    gnx_merge_inventory(global.gnx_carry_inv);  // the inventory is shared too
-+    global.gnx_carry_inv = -1;
++global.gnx_carry_inv = -1;
 +    scr_gnx_check_triggers("map_arrive");  // quest triggers on arrival (conditions: on_map, map_visited...)
 +}
 +

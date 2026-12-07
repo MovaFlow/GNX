@@ -13,9 +13,9 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 155 | 6399 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 67 | 2034 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 40 | 1412 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 513 | 11376 |
-| `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 28 | 914 |
-| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 75 | 3312 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 517 | 11455 |
+| `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 41 | 1288 |
+| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 75 | 3314 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 60 | 1523 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2480 |
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 81 | 2282 |
@@ -23,7 +23,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_sound.gml` | sounds.json, voices, sfx, ambience | 24 | 782 |
 | `s_gnx_tests.gml` | boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters | 67 | 2436 |
 | `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 67 | 1893 |
-| `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 72 | 2582 |
+| `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 72 | 2584 |
 | `s_gnx_util.gml` | logging and small shared helpers | 29 | 618 |
 | `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3493 |
 
@@ -439,6 +439,19 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_item_default_origin` | `s_gnx_items.gml` |
 | `gnx_item_entry` | `s_gnx_items.gml` |
 | `gnx_item_name` | `s_gnx_items.gml` |
+| `gnx_item_names_check` | `s_gnx_items.gml` |
+| `gnx_item_names_count` | `s_gnx_items.gml` |
+| `gnx_item_names_count_type` | `s_gnx_items.gml` |
+| `gnx_item_names_join` | `s_gnx_items.gml` |
+| `gnx_item_names_of` | `s_gnx_items.gml` |
+| `gnx_item_names_scan` | `s_gnx_items.gml` |
+| `gnx_item_names_scan_pool` | `s_gnx_items.gml` |
+| `gnx_item_names_scan_stage` | `s_gnx_items.gml` |
+| `gnx_item_names_scan_val` | `s_gnx_items.gml` |
+| `gnx_item_names_table` | `s_gnx_items.gml` |
+| `gnx_item_names_take` | `s_gnx_items.gml` |
+| `gnx_item_names_travel_arrive` | `s_gnx_items.gml` |
+| `gnx_item_names_travel_leave` | `s_gnx_items.gml` |
 | `gnx_item_own_name` | `s_gnx_items.gml` |
 | `gnx_item_read_lure` | `s_gnx_items.gml` |
 | `gnx_item_read_shop` | `s_gnx_items.gml` |
@@ -918,6 +931,10 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_home_pick` | `s_gnx_harness.gml` |
 | `gnx_scn_item_count` | `s_gnx_harness.gml` |
 | `gnx_scn_item_name` | `s_gnx_harness.gml` |
+| `gnx_scn_item_names_case` | `s_gnx_harness.gml` |
+| `gnx_scn_item_names_known` | `s_gnx_harness.gml` |
+| `gnx_scn_item_names_saved` | `s_gnx_harness.gml` |
+| `gnx_scn_item_names_vals` | `s_gnx_harness.gml` |
 | `gnx_scn_item_origin` | `s_gnx_harness.gml` |
 | `gnx_scn_item_price` | `s_gnx_harness.gml` |
 | `gnx_scn_item_type` | `s_gnx_harness.gml` |

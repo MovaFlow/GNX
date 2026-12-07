@@ -4,6 +4,7 @@
 
 ### New Features
 
+- **Mod item names in saves:** a save names every mod item number its records hold (inventory, raid bag, quest rewards, stage loot, raid shop), and a load or a trip checks them: when the mods or their order changed so that a number means another item, the log says which records changed meaning (nothing in the save is changed). Saves made before this have no names; the next save writes them. (Mav)
 - **Tower lures:** an item with `tower_lure` (`class`, `guaranteed` 0-5, `chance` 0-100) makes the Tower bring that captive while the player holds it: `guaranteed` enemies of each Tower fight are surely her and each other one has `chance` in 100 to be her, once her boss is beaten (or her `tower_boss_condition` holds). The raid on those enemies spends one item. See GNX_MODDING.md section 25.3. (Mav)
 - **Mod items in the raid shop:** an item with `shop` (`condition`, `charges`, `price`) is offered among the blueprints while its condition holds; a purchase gives `charges` items. See GNX_MODDING.md section 25.3. (Mav)
 - **Tower quest conditions:** `tower_floor_every` (the last raid took the Tower to a multiple of `value`) and `tower_climbed_gte` (floors climbed; in a quest's completion since the quest appeared). `tower_floor_gte` and `tower_climbed_gte` show their progress in the quest text, e.g. `(7/10)`, and a count written as text (`"10"`) is read as a number. See QUESTS_SCHEMA.md. (Mav)

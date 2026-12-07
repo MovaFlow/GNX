@@ -59,7 +59,7 @@
      _save_data.global_list = _global;
      var _save_type;
      
-@@ -216,15 +237,84 @@
+@@ -216,15 +237,95 @@
              _save_type = "save_file_3.json";
              scr_pop_up_create(UnknownEnum.Value_23);
              break;
@@ -135,16 +135,27 @@
 +        }
 +    }
 +    
++    // GNX-ITEM (Mav 1.5.4.5): the name of each mod item number of this map's records as they are written (after the
++    // stage packs above), so a load can tell a number that means another item by then (gnx_item_names_check). Each
++    // stored map keeps the table its snapshot got when it was left (gnx_item_names_travel_leave)
++    // (only when the save holds mod items: a save without them keeps the shape of older builds)
++    var _gnx_item_tab = gnx_item_names_table(_save_data);
++
++    if (variable_struct_names_count(_gnx_item_tab) > 0)
++        _save_data.gnx_item_names = _gnx_item_tab;
++
      var _buff = buffer_create(1, buffer_grow, 1);
      buffer_write(_buff, buffer_text, json_stringify(_save_data));
      buffer_save(_buff, _save_type);
      buffer_delete(_buff);
++    // GNX-ITEM (Mav 1.5.4.5): the names just saved are the ones known for this map from now on
++    global.gnx_item_names_known = _gnx_item_tab;
 +    scr_gnx_stage_apply();
-+    gnx_save_cache_clear();  // the menus re-read this save
++gnx_save_cache_clear();  // the menus re-read this save
  }
  
  function scr_save_lang()
-@@ -246,44 +336,181 @@
+@@ -246,44 +347,192 @@
  
  function scr_load_slot()
  {
@@ -251,8 +262,13 @@
 +                gnx_log_close(_flog);
 +                return false;
 +            }
++
++            // GNX-ITEM (Mav 1.5.4.5): the map reached, against the names it was left with (with its own registry then;
++            // the trip rebuilt the registry for this map), then those names are the ones known for it
++            gnx_item_names_check(_load_data, gnx_item_names_of(_load_data), "travel to " + global.gnx_active_map + ": the map's own records");
++            gnx_item_names_take(_load_data);
 +        }
-+        else
++else
 +        {
 +            var _gnx_lt0 = get_timer();
 +            var _buff = buffer_load(_load_type);
@@ -339,6 +355,12 @@
 +            {
 +                scr_gnx_load_deferred_map_mods();
 +            }
++
++            // GNX-ITEM (Mav 1.5.4.5): the loaded map's mod item numbers against the names it was saved with (after the
++            // map's mods, whose items have their numbers now; only the log is written), then those names are the ones
++            // known for it
++            gnx_item_names_check(_load_data, gnx_item_names_of(_load_data), "load");
++            gnx_item_names_take(_load_data);
 +        }
 +
 +        _gnx_pt0 = get_timer();
@@ -352,7 +374,7 @@
          var _slot_list = _load_data.slot_list;
          var _start_x = -1;
          
-@@ -302,9 +529,12 @@
+@@ -302,9 +551,12 @@
              
              with (_slot_id)
              {
@@ -365,7 +387,7 @@
                      
                      if (_data.unit_data != -1)
                      {
-@@ -365,6 +595,29 @@
+@@ -365,6 +617,29 @@
                      spr_base = _spr;
                  }
                  
@@ -395,7 +417,7 @@
                  if (_data.slot_data.slot_type == UnknownEnum.Value_2 && _data.slot_data.base_type == UnknownEnum.Value_5)
                      spr_base = spr_tent_back_full;
                  
-@@ -408,30 +661,139 @@
+@@ -408,30 +683,139 @@
                      global.slot_x[slot_data.slot_floor] += _diff;
                  }
                  
@@ -466,12 +488,12 @@
 +                    }
 +                    
 +                    array_push(_gnx_kept, _pd);
++                    
++                    if (variable_struct_exists(_pd, "prop_pos"))
++                        array_push(_gnx_rows, _pd.prop_pos);
                      
 -                    var _prop = scr_create_prop(id, _data.slot_data.prop[ii].prop_type, _infant, _data.slot_data.prop[ii].prop_step);
 -                    _prop.prop_data = _data.slot_data.prop[ii];
-+                    if (variable_struct_exists(_pd, "prop_pos"))
-+                        array_push(_gnx_rows, _pd.prop_pos);
-+                    
 +                    _prop.prop_data = _pd;
                      _prop.prop_data.prop_id = _prop;
 -                    _prop.x = _data.slot_data.prop[ii].x_pos;
@@ -546,7 +568,7 @@
              }
          }
          
-@@ -467,37 +829,48 @@
+@@ -467,37 +851,48 @@
                  var _old_slot_id = mon_data.slot_id;
                  mon_data = _data.mon_data;
                  mon_data.slot_id = _old_slot_id;
@@ -610,7 +632,7 @@
                              break;
                          
                          case UnknownEnum.Value_8:
-@@ -554,20 +927,94 @@
+@@ -554,20 +949,94 @@
                      case UnknownEnum.Value_10:
                          sprite_index = spr_patrol;
                          spr_unit = scr_set_patrol_spr_data(_old_slot_id.unit_data);
@@ -706,7 +728,7 @@
          ds_list_clear(global.unit_list);
          _num = array_length(_global.unit_list);
          
-@@ -585,7 +1032,22 @@
+@@ -585,7 +1054,22 @@
          
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row, _global.back_row[i]);
@@ -730,7 +752,7 @@
          ds_list_clear(global.new_button_list);
          _num = array_length(_global.new_button_list);
          
-@@ -606,11 +1068,21 @@
+@@ -606,11 +1090,21 @@
          
          ds_list_clear(global.quest_list);
          _num = array_length(_global.quest_list);
@@ -753,7 +775,7 @@
          }
          
          for (var i = 0; i < ds_list_size(global.quest_list); i++)
-@@ -634,7 +1106,12 @@
+@@ -634,7 +1128,12 @@
          _num = array_length(_global.noti_list);
          
          for (var i = 0; i < _num; i++)
@@ -766,7 +788,7 @@
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1131,479 @@
+@@ -654,8 +1153,479 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -1246,7 +1268,7 @@
      }
      
      return _load;
-@@ -663,6 +1611,7 @@
+@@ -663,6 +1633,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -1254,7 +1276,7 @@
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1631,25 @@
+@@ -682,33 +1653,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -1299,7 +1321,7 @@
  }
  
  enum UnknownEnum
-@@ -733,3 +1674,119 @@
+@@ -733,3 +1696,119 @@
      Value_40 = 40,
      Value_52 = 52
  }
