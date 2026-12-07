@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,4234 @@
+@@ -0,0 +1,4311 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -212,6 +212,83 @@
 +        return "Mod '" + global.gnx_current_loading_mod + "': ";
 +    
 +    return "";
++}
++
++
++// GNX-FIX: frames arg0 (file paths, "" = keep frame i of game sprite arg3) as one sprite of arg3's size, origin arg1, arg2.
++// For sprite_replace folders with gaps; the game's frames past the last file stay too. Each frame is drawn at 0,0 like
++// gnx_load_sprite_frames does. -1 when a file is not the game sprite's size (the caller reports the entry as left out)
++function gnx_load_frames_gap_fill(arg0, arg1, arg2, arg3)
++{
++    var _n = max(array_length(arg0), sprite_exists(arg3) ? sprite_get_number(arg3) : 0);
++
++    if (_n == 0 || !sprite_exists(arg3))
++        return -1;
++
++    var _w = sprite_get_width(arg3);
++    var _h = sprite_get_height(arg3);
++    var _surf = surface_create(_w, _h);
++
++    if (!surface_exists(_surf))
++        return -1;
++
++    var _spr = -1;
++    var _bad = false;
++    gpu_push_state();
++    gpu_set_fog(false, c_white, 0, 0);
++    gpu_set_blendmode_ext(bm_one, bm_zero);  // copy pixels with their alpha, no blending
++
++    for (var _i = 0; _i < _n; _i++)
++    {
++        var _tmp = -1;
++        surface_set_target(_surf);
++        draw_clear_alpha(c_black, 0);
++
++        if (_i >= array_length(arg0) || arg0[_i] == "")
++        {
++            if (_i < sprite_get_number(arg3))
++                draw_sprite(arg3, _i, sprite_get_xoffset(arg3), sprite_get_yoffset(arg3));
++        }
++        else
++        {
++            _tmp = sprite_add(arg0[_i], 1, false, false, 0, 0);
++
++            if (_tmp != -1)
++            {
++                if (sprite_get_width(_tmp) != _w || sprite_get_height(_tmp) != _h)
++                {
++                    gnx_report_mod_error(gnx_err_mod_prefix() + filename_name(arg0[_i]) + " is " + string(sprite_get_width(_tmp)) + " x " + string(sprite_get_height(_tmp)) + ", the game sprite " + string(_w) + " x " + string(_h) + "; the folder is left out");
++                    _bad = true;
++                }
++
++                draw_sprite_ext(_tmp, 0, 0, 0, 1, 1, 0, c_white, 1);
++            }
++        }
++
++        surface_reset_target();  // flushes the draw: the file's sprite can go only after it
++
++        if (_tmp != -1)
++            sprite_delete(_tmp);
++
++        if (_spr == -1)
++            _spr = sprite_create_from_surface(_surf, 0, 0, _w, _h, false, false, arg1, arg2);
++        else
++            sprite_add_from_surface(_spr, _surf, 0, 0, _w, _h, false, false);
++    }
++
++    gpu_pop_state();
++    surface_free(_surf);
++
++    if (_spr != -1 && _bad)
++    {
++        sprite_delete(_spr);
++        _spr = -1;
++    }
++
++    if (_spr != -1)
++        array_push(global.gnx_runtime_sprites, _spr);
++
++    return _spr;
 +}
 +
 +

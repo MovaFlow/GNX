@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,11122 @@
+@@ -0,0 +1,11201 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -2240,6 +2240,34 @@
 +
 +// for {"assert": "fn"}: 1 when game sprite arg0 shows its own art again: the middle pixel of every frame matches the
 +// copy GNX kept before replacing it (1 too when it was never replaced)
++// for {"assert": "fn"}: 1 when frame arg1 of game sprite arg0 has the middle pixel of the same frame of the copy GNX kept
++// (a sprite_replace folder with a gap keeps the game's frame there), 0 when it differs or the sprite was never replaced
++function gnx_scn_frame_is_original(arg0, arg1)
++{
++    var _spr = asset_get_index(arg0);
++
++    if (!ds_map_exists(global.gnx_sprite_backup, _spr))
++        return 0;
++
++    var _bak = ds_map_find_value(global.gnx_sprite_backup, _spr);
++    var _s = surface_create(sprite_get_width(_spr), sprite_get_height(_spr));
++    var _x = sprite_get_width(_spr) div 2;
++    var _y = sprite_get_height(_spr) div 2;
++    surface_set_target(_s);
++    draw_clear_alpha(c_black, 0);
++    draw_sprite(_spr, arg1, sprite_get_xoffset(_spr), sprite_get_yoffset(_spr));
++    surface_reset_target();
++    var _a = surface_getpixel_ext(_s, _x, _y);
++    surface_set_target(_s);
++    draw_clear_alpha(c_black, 0);
++    draw_sprite(_bak, arg1, sprite_get_xoffset(_bak), sprite_get_yoffset(_bak));
++    surface_reset_target();
++    var _b = surface_getpixel_ext(_s, _x, _y);
++    surface_free(_s);
++    return (_a == _b) ? 1 : 0;
++}
++
++
 +function gnx_scn_sprite_is_original(arg0)
 +{
 +    var _spr = asset_get_index(arg0);
@@ -2516,6 +2544,23 @@
 +function gnx_scn_stage_here(arg0)
 +{
 +    return (gnx_stage_index(arg0) != -1) ? 1 : 0;
++}
++
++
++// for {"assert": "fn"}: how many Return-to-the-village locations the map the player is on has (1 on a mod map)
++function gnx_scn_travel_returns()
++{
++    var _n = 0;
++
++    for (var _i = 0; _i < array_length(global.gnx_travel_locations); _i++)
++    {
++        var _tl = global.gnx_travel_locations[_i];
++
++        if (_tl.target == "vanilla" && variable_struct_exists(_tl, "show_on") && _tl.show_on == global.gnx_active_map)
++            _n++;
++    }
++
++    return _n;
 +}
 +
 +
@@ -10279,6 +10324,28 @@
 +}
 +
 +
++// for {"call"} and {"assert": "fn"}: gnx_scn_list_mark remembers the next free ds_list id, gnx_scn_list_growth says how far
++// it moved since (the runtime hands freed ids out again, so a rise = lists left alive)
++function gnx_scn_list_next()
++{
++    var _l = ds_list_create();
++    ds_list_destroy(_l);
++    return real(_l);
++}
++
++
++function gnx_scn_list_mark()
++{
++    global.gnx_scn_list_mark = gnx_scn_list_next();
++}
++
++
++function gnx_scn_list_growth()
++{
++    return gnx_scn_list_next() - global.gnx_scn_list_mark;
++}
++
++
 +// for {"call"}: captures the boss of mod stage arg0, level arg1, as a raid would (gnx_mark_boss_captured on the unit the
 +// level rolled as its boss); 1 when the encounter had a boss, else 0
 +function gnx_scn_capture_stage_boss(arg0, arg1)
@@ -10918,6 +10985,18 @@
 +
 +    var _g = _e.fx.glows[arg1];
 +    return "kind=" + string(_g.kind) + " at=" + string(_g.at_x) + "," + string(_g.at_y) + " r=" + string(_g.r0) + "-" + string(_g.r1) + " s=" + string(_g.s0) + "-" + string(_g.s1) + " a=" + string_format(_g.a0, 1, 2) + "-" + string_format(_g.a1, 1, 2) + " colors=" + string(array_length(_g.colors)) + " loop=" + (_g.loop ? "1" : "0") + " behind=" + (_g.behind ? "1" : "0") + " period=" + string(_g.period) + " flicker=" + ((_g.flicker == 0) ? "0" : string_format(_g.flicker, 1, 2));
++}
++
++// for {"assert": "fn"}: 1 when glow 0 of prop arg0 has its rings baked into a live sprite, else 0
++function gnx_scn_glow_baked(arg0)
++{
++    var _e = gnx_scn_prop_find(arg0);
++
++    if (_e == undefined || !is_struct(_e.fx) || array_length(_e.fx.glows) == 0)
++        return 0;
++
++    var _g = _e.fx.glows[0];
++    return (variable_struct_exists(_g, "baked") && _g.baked != -1 && sprite_exists(_g.baked)) ? 1 : 0;
 +}
 +
 +// for {"assert": "fn"}: how many continuous effects named arg0 are on (any mod)

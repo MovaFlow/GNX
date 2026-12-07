@@ -144,7 +144,7 @@
  }
  
  function scr_save_lang()
-@@ -246,44 +336,158 @@
+@@ -246,44 +336,179 @@
  
  function scr_load_slot()
  {
@@ -315,7 +315,28 @@
 +                }
 +            }
 +
-+            scr_gnx_load_deferred_map_mods();
++            // GNX-FIX: the mods were loaded for another map (the menu loads them for the village): load them again for
++            // the save's map, as a travel does, so its stages, map art, shop and trader and its mods' content are there
++            // (Discord: a save on a mod map came back with the village's map art and no raids). Else only the mods
++            // deferred to this map are missing, if any
++            if (global.gnx_multimap_enabled && global.gnx_active_map != global.gnx_loader_map)
++            {
++                var _gnx_rl = gnx_log_open();
++                gnx_log_write(_gnx_rl, "[GNX-MAP] save is on map '" + global.gnx_active_map + "', the mods were loaded for '" + global.gnx_loader_map + "': loading them again for the save's map\n");
++                gnx_log_close(_gnx_rl);
++                var _gnx_rec = global.gnx_loaded_mod_record;
++                var _gnx_lf = global.load_file;
++                global.gnx_in_travel = true;  // keeps the active and inactive maps through the re-initialise
++                gnx_game_teardown();
++                scr_create_initials();
++                global.gnx_in_travel = false;
++                global.gnx_loaded_mod_record = _gnx_rec;
++                global.load_file = _gnx_lf;
++            }
++            else
++            {
++                scr_gnx_load_deferred_map_mods();
++            }
 +        }
 +
 +        _gnx_pt0 = get_timer();
@@ -329,7 +350,7 @@
          var _slot_list = _load_data.slot_list;
          var _start_x = -1;
          
-@@ -302,9 +506,12 @@
+@@ -302,9 +527,12 @@
              
              with (_slot_id)
              {
@@ -342,7 +363,7 @@
                      
                      if (_data.unit_data != -1)
                      {
-@@ -365,6 +572,29 @@
+@@ -365,6 +593,29 @@
                      spr_base = _spr;
                  }
                  
@@ -372,7 +393,7 @@
                  if (_data.slot_data.slot_type == UnknownEnum.Value_2 && _data.slot_data.base_type == UnknownEnum.Value_5)
                      spr_base = spr_tent_back_full;
                  
-@@ -408,30 +638,139 @@
+@@ -408,30 +659,139 @@
                      global.slot_x[slot_data.slot_floor] += _diff;
                  }
                  
@@ -430,9 +451,7 @@
 +                    // load order (audit P10)
 +                    var _gnx_pt = gnx_prop_saved_type(_pd);
 +                    var _prop = (_gnx_pt == -1) ? -1 : scr_create_prop(id, _gnx_pt, _infant, _pd.prop_step);
-                     
--                    var _prop = scr_create_prop(id, _data.slot_data.prop[ii].prop_type, _infant, _data.slot_data.prop[ii].prop_step);
--                    _prop.prop_data = _data.slot_data.prop[ii];
++                    
 +                    // GNX-FIX: no prop made (its mod is missing): kept aside, not read (that stopped the load)
 +                    if (is_undefined(_prop) || _prop == -1 || !instance_exists(_prop))
 +                    {
@@ -448,7 +467,9 @@
 +                    
 +                    if (variable_struct_exists(_pd, "prop_pos"))
 +                        array_push(_gnx_rows, _pd.prop_pos);
-+                    
+                     
+-                    var _prop = scr_create_prop(id, _data.slot_data.prop[ii].prop_type, _infant, _data.slot_data.prop[ii].prop_step);
+-                    _prop.prop_data = _data.slot_data.prop[ii];
 +                    _prop.prop_data = _pd;
                      _prop.prop_data.prop_id = _prop;
 -                    _prop.x = _data.slot_data.prop[ii].x_pos;
@@ -523,7 +544,7 @@
              }
          }
          
-@@ -467,6 +806,16 @@
+@@ -467,6 +827,16 @@
                  var _old_slot_id = mon_data.slot_id;
                  mon_data = _data.mon_data;
                  mon_data.slot_id = _old_slot_id;
@@ -540,7 +561,7 @@
                  var _place = mon_data.placement_num;
                  
                  if (_old_slot_id != -1 && _old_slot_id.slot_data.slot_type != UnknownEnum.Value_3)
-@@ -482,22 +831,16 @@
+@@ -482,22 +852,16 @@
                  
                  var _spr_data = _data.mon_data.spr_data;
                  
@@ -567,7 +588,7 @@
                              break;
                          
                          case UnknownEnum.Value_8:
-@@ -554,6 +897,10 @@
+@@ -554,6 +918,10 @@
                      case UnknownEnum.Value_10:
                          sprite_index = spr_patrol;
                          spr_unit = scr_set_patrol_spr_data(_old_slot_id.unit_data);
@@ -578,7 +599,7 @@
                          scr_mon_draw = scr_draw_orgre_patrol;
                          scr_mon_begin_step = scr_ogre_spd_b;
                          break;
-@@ -567,7 +914,72 @@
+@@ -567,7 +935,72 @@
          obj_np.obj_raid.raid_data = _load_data.raid_data;
          var _global = _load_data.global_list;
          global.val = _global.val;
@@ -651,7 +672,7 @@
          ds_list_clear(global.unit_list);
          _num = array_length(_global.unit_list);
          
-@@ -585,7 +997,22 @@
+@@ -585,7 +1018,22 @@
          
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row, _global.back_row[i]);
@@ -675,7 +696,7 @@
          ds_list_clear(global.new_button_list);
          _num = array_length(_global.new_button_list);
          
-@@ -606,11 +1033,21 @@
+@@ -606,11 +1054,21 @@
          
          ds_list_clear(global.quest_list);
          _num = array_length(_global.quest_list);
@@ -698,7 +719,7 @@
          }
          
          for (var i = 0; i < ds_list_size(global.quest_list); i++)
-@@ -634,7 +1071,12 @@
+@@ -634,7 +1092,12 @@
          _num = array_length(_global.noti_list);
          
          for (var i = 0; i < _num; i++)
@@ -711,7 +732,7 @@
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1096,438 @@
+@@ -654,8 +1117,438 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -1150,7 +1171,7 @@
      }
      
      return _load;
-@@ -663,6 +1535,7 @@
+@@ -663,6 +1556,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -1158,7 +1179,7 @@
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1555,25 @@
+@@ -682,33 +1576,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -1203,7 +1224,7 @@
  }
  
  enum UnknownEnum
-@@ -733,3 +1598,119 @@
+@@ -733,3 +1619,119 @@
      Value_40 = 40,
      Value_52 = 52
  }

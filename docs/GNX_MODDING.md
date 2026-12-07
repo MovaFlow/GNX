@@ -1133,7 +1133,7 @@ frame number = skin × (frames ÷ 3) + pose
 
 | Value | What GNX loads |
 |---|---|
-| a folder | one PNG per frame, ordered by the number at the end of the name; numbering from 0 or from 1 both work (as exported by UndertaleModTool or Aseprite) |
+| a folder | one PNG per frame, by the number at the end of the name; numbering from 0 or from 1 both work (as exported by UndertaleModTool or Aseprite). Each file replaces the frame its number names: a missing number, and every frame after the last file, keeps the game's own art, so `milk_1`, `milk_2`, `milk_4` replace frames 0, 1 and 3 of `spr_milk_item` only |
 | a `.png` file | a strip with as many frames as the game sprite |
 | an object | a sprite entry as in [5.2](#52-where-gnx-takes-the-image-from) (`strip` + `frames`, `folder`, `frames` list) |
 | `{"atlas": "<entry>"}` | new in 1.5.4: the entry of your own atlas ([20](#20-atlas-packing)), drawn in place of the game sprite; see below |

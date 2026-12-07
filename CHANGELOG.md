@@ -8,6 +8,12 @@
 
 ### Bug Fixes
 
+- A save made on a mod's map, loaded from the menu, came back with the village's map art, without that map's raids, and with the shop, trader and stages of the village; travelling away and back fixed it. Loading such a save now loads the mods for its map, as a trip there does. The same mismatch kept a village-only mod (the Christmas mod) on a mod map after a load, though a trip there leaves it out.
+- Moving the shop or the trader low on a mod's map (`map_info.shop` / `trader`) gave a mod error about a level bar they do not have.
+- A `"like": "tentacle"` monster type got a counter in the nest's top bar; like the game's tentacles, it never walks in, so it has none now.
+- A `sprite_replace` frame folder with a gap in its numbers (milk_1, _2, _4) put the frames after the gap one place too early. Files now go to the frame their number names; a missing number, and any frame past the last file, keeps the game's own art, so a folder can replace only some frames.
+- `human_spr` `phase_birth_ej` in a cell that cannot play it (human_spr mode other than `fixed` or `class_map`, or no GIANT birth scripts) was ignored without a word; it is a mod error now.
+- Memory: every load (a trip, a load from the menu, APPLY in the mod menu) baked the ring glows of props again and kept the old ones until the game closed, and every trip left the game's lists of the map it left behind. Both are freed or reused now.
 - A custom monster type in a GIANT cell no longer stops the game when the cell is drawn past the start of its scene: it is drawn as the type it is `like`. (Mav)
 - In a breed-and-birth cell with several monster places, the birth starts only when the last monster has left. (Mav)
 - Mod item pictures without their own origin sit in the middle of their slot, like the game's items, in the inventory, the shop and the raid rewards. (Mav)

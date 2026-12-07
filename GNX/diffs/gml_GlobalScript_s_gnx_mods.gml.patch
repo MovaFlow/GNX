@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3307 @@
+@@ -0,0 +1,3310 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1068,14 +1068,7 @@
 +    with (obj_window)
 +        instance_destroy();
 +
-+    var _lists = [global.unit_list, global.front_row, global.back_row, global.new_button_list, global.noti_list, global.inv_list, global.raid_inv_list, global.quest_list, global.new_guide_list, global.front_row_save, global.back_row_save];
-+    
-+    for (var _i = 0; _i < array_length(_lists); _i++)
-+    {
-+        if (ds_exists(_lists[_i], ds_type_list))
-+            ds_list_destroy(_lists[_i]);
-+    }
-+    
++    gnx_game_teardown();  // GNX-FIX: the floor lists too
 +    scr_create_initials();
 +    room_goto(rm_menu);
 +}
@@ -1768,6 +1761,10 @@
 +        global.gnx_inactive_maps = {};
 +    }
 +
++    // GNX-FIX: the map this load of the mods is for: what map-bound content was kept or left out (map-tagged stages,
++    // vanilla_stages, map_info, the map art, mods deferred to other maps). scr_load_slot compares it to the save's map
++    global.gnx_loader_map = global.gnx_active_map;
++
 +    if (!variable_global_exists("gnx_travel_data") || global.gnx_travel_data == -1)
 +        global.gnx_travel_data = -1;
 +    
@@ -1849,10 +1846,16 @@
 +        global.gnx_mod_frames = {};
 +    }
 +
-+    // GNX-PROP: baked ring glows are runtime sprites too: forget them (and their memory count) with the list
-+    global.gnx_glow_bake_cache = {};
-+    global.gnx_glow_bake_bytes = 0;
-+    global.gnx_glow_bake_n = 0;
++    // GNX-PROP: baked ring glows are runtime sprites too: like the sprite cache, their cache and memory count stay
++    // across loads (travel, menu, APPLY), so a load reuses them; scr_gnx_cleanup_sprites forgets them with the sprites.
++    // GNX-FIX: emptied here before, every load baked every glow again and the old bakes stayed alive until quit
++    if (!variable_global_exists("gnx_glow_bake_cache") || !is_struct(global.gnx_glow_bake_cache))
++    {
++        global.gnx_glow_bake_cache = {};
++        global.gnx_glow_bake_bytes = 0;
++    }
++
++    global.gnx_glow_bake_n = 0;  // this load's report
 +    global.gnx_glow_bake_ms = 0;
 +    global.gnx_glow_bake_skipped = 0;
 +    global.gnx_mod_errors = [];
@@ -3216,23 +3219,23 @@
 +}
 +
 +
-+// GNX-RELOAD: what quitting to the menu frees: the game's lists (scr_create_initials makes new ones)
++// GNX-RELOAD: what quitting to the menu frees: the game's lists (scr_create_initials makes new ones). Also run before
++// a travel and the mod menu's APPLY re-initialise (GNX-FIX: those left every list behind). Lists already gone are skipped
 +function gnx_game_teardown()
 +{
-+    for (var i = 0; i <= global.val.floor; i++)
-+        ds_list_destroy(global.slot_list[i]);
++    for (var i = 0; i <= global.val.floor && i < array_length(global.slot_list); i++)
++    {
++        if (is_real(global.slot_list[i]) && ds_exists(global.slot_list[i], ds_type_list))
++            ds_list_destroy(global.slot_list[i]);
++    }
 +
-+    ds_list_destroy(global.unit_list);
-+    ds_list_destroy(global.front_row);
-+    ds_list_destroy(global.back_row);
-+    ds_list_destroy(global.new_button_list);
-+    ds_list_destroy(global.noti_list);
-+    ds_list_destroy(global.inv_list);
-+    ds_list_destroy(global.raid_inv_list);
-+    ds_list_destroy(global.quest_list);
-+    ds_list_destroy(global.new_guide_list);
-+    ds_list_destroy(global.front_row_save);
-+    ds_list_destroy(global.back_row_save);
++    var _lists = [global.unit_list, global.front_row, global.back_row, global.new_button_list, global.noti_list, global.inv_list, global.raid_inv_list, global.quest_list, global.new_guide_list, global.front_row_save, global.back_row_save];
++
++    for (var _i = 0; _i < array_length(_lists); _i++)
++    {
++        if (ds_exists(_lists[_i], ds_type_list))
++            ds_list_destroy(_lists[_i]);
++    }
 +}
 +
 +

@@ -6356,7 +6356,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,4234 @@
+@@ -0,0 +1,4311 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -6568,6 +6568,83 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        return "Mod '" + global.gnx_current_loading_mod + "': ";
 +    
 +    return "";
++}
++
++
++// GNX-FIX: frames arg0 (file paths, "" = keep frame i of game sprite arg3) as one sprite of arg3's size, origin arg1, arg2.
++// For sprite_replace folders with gaps; the game's frames past the last file stay too. Each frame is drawn at 0,0 like
++// gnx_load_sprite_frames does. -1 when a file is not the game sprite's size (the caller reports the entry as left out)
++function gnx_load_frames_gap_fill(arg0, arg1, arg2, arg3)
++{
++    var _n = max(array_length(arg0), sprite_exists(arg3) ? sprite_get_number(arg3) : 0);
++
++    if (_n == 0 || !sprite_exists(arg3))
++        return -1;
++
++    var _w = sprite_get_width(arg3);
++    var _h = sprite_get_height(arg3);
++    var _surf = surface_create(_w, _h);
++
++    if (!surface_exists(_surf))
++        return -1;
++
++    var _spr = -1;
++    var _bad = false;
++    gpu_push_state();
++    gpu_set_fog(false, c_white, 0, 0);
++    gpu_set_blendmode_ext(bm_one, bm_zero);  // copy pixels with their alpha, no blending
++
++    for (var _i = 0; _i < _n; _i++)
++    {
++        var _tmp = -1;
++        surface_set_target(_surf);
++        draw_clear_alpha(c_black, 0);
++
++        if (_i >= array_length(arg0) || arg0[_i] == "")
++        {
++            if (_i < sprite_get_number(arg3))
++                draw_sprite(arg3, _i, sprite_get_xoffset(arg3), sprite_get_yoffset(arg3));
++        }
++        else
++        {
++            _tmp = sprite_add(arg0[_i], 1, false, false, 0, 0);
++
++            if (_tmp != -1)
++            {
++                if (sprite_get_width(_tmp) != _w || sprite_get_height(_tmp) != _h)
++                {
++                    gnx_report_mod_error(gnx_err_mod_prefix() + filename_name(arg0[_i]) + " is " + string(sprite_get_width(_tmp)) + " x " + string(sprite_get_height(_tmp)) + ", the game sprite " + string(_w) + " x " + string(_h) + "; the folder is left out");
++                    _bad = true;
++                }
++
++                draw_sprite_ext(_tmp, 0, 0, 0, 1, 1, 0, c_white, 1);
++            }
++        }
++
++        surface_reset_target();  // flushes the draw: the file's sprite can go only after it
++
++        if (_tmp != -1)
++            sprite_delete(_tmp);
++
++        if (_spr == -1)
++            _spr = sprite_create_from_surface(_surf, 0, 0, _w, _h, false, false, arg1, arg2);
++        else
++            sprite_add_from_surface(_spr, _surf, 0, 0, _w, _h, false, false);
++    }
++
++    gpu_pop_state();
++    surface_free(_surf);
++
++    if (_spr != -1 && _bad)
++    {
++        sprite_delete(_spr);
++        _spr = -1;
++    }
++
++    if (_spr != -1)
++        array_push(global.gnx_runtime_sprites, _spr);
++
++    return _spr;
 +}
 +
 +
@@ -10594,7 +10671,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,6277 @@
+@@ -0,0 +1,6329 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -10742,7 +10819,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        return arg3;
 +    }
 +    
-+    var _loaded = gnx_load_sprite_frames(_fps, _xo, _yo);
++    var _loaded = (is_struct(_s) && variable_struct_exists(_s, "gap_from")) ? gnx_load_frames_gap_fill(_fps, _xo, _yo, _s.gap_from) : gnx_load_sprite_frames(_fps, _xo, _yo);
 +    
 +    if (_loaded != -1)
 +        ds_map_set(global.gnx_sprite_cache, _cache_key, _loaded);
@@ -10943,6 +11020,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    file_find_close();
 +    array_sort(_flist, method(undefined, gnx_cmp_frame_num));
 +
++    // GNX-FIX: a sprite_replace folder (gap_from = the game sprite) places each file by its number, so one with gaps
++    // (milk_1, _2, _4, _5) replaces only those frames; "" = a missing number, the game's own frame stays there
++    if (variable_struct_exists(_s, "gap_from") && _fnum_c > 0)
++        return gnx_folder_frames_by_number(arg1, _fdir, _flist);
++
 +    for (var _fi = 0; _fi < array_length(_flist); _fi++)
 +    {
 +        // pliki bez numeru pomijamy, chyba ze w folderze nie ma zadnego z numerem (sprite 1-klatkowy)
@@ -10956,6 +11038,44 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        gnx_log_write(_log, "[GNX-WARN] " + arg1 + ": folder '" + _fdir + "' has no .png frames, returning fallback\n");
 +        gnx_log_close(_log);
 +        return _fps;
++    }
++
++    return _fps;
++}
++
++// gnx_resolve_folder_frames for sprite_replace: numbered files in folder arg1 (sorted list arg2 of {file, num}) by number:
++// frame 0 is file 0 when there is one, else file 1 (folders numbered from 1). "" for each number with no file
++function gnx_folder_frames_by_number(arg0, arg1, arg2)
++{
++    var _fps = [];
++    var _base = -1;
++    var _gaps = "";
++
++    for (var _fi = 0; _fi < array_length(arg2); _fi++)
++    {
++        var _num = arg2[_fi].num;
++
++        if (_num < 0)
++            continue;
++
++        if (_base < 0)
++            _base = (_num == 0) ? 0 : 1;
++
++        while (array_length(_fps) < (_num - _base))
++        {
++            _gaps += ((_gaps == "") ? "" : ", ") + string(array_length(_fps) + _base);
++            array_push(_fps, "");
++        }
++
++        if (array_length(_fps) == (_num - _base))
++            array_push(_fps, arg1 + arg2[_fi].file);
++    }
++
++    if (_gaps != "")
++    {
++        var _log = gnx_log_open();
++        gnx_log_write(_log, "[GNX] " + arg0 + ": folder '" + arg1 + "' has no file for frame number(s) " + _gaps + ": the game's own frame stays there\n");
++        gnx_log_close(_log);
 +    }
 +
 +    return _fps;
@@ -12836,7 +12956,16 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        _cp.gnx_birth_rounds = floor(gnx_json_num_in(_phys.birth_rounds, 3, 1, 99, _cn, "birth_rounds"));
 +    
 +    _cp.gnx_bej = variable_struct_exists(arg0, "human_spr") && (_hspr_mode == "fixed" || _hspr_mode == "class_map") && gnx_json_has_key(arg0.human_spr, "phase_birth_ej");
-+    
++
++    // GNX-FIX: phase_birth_ej in a cell that can never play it was ignored without a word (Discord: "it's still skipped")
++    if (variable_struct_exists(arg0, "human_spr") && gnx_json_has_key(arg0.human_spr, "phase_birth_ej"))
++    {
++        if (!_cp.gnx_bej)
++            gnx_report_mod_error("Cell '" + string(_cn) + "': human_spr phase_birth_ej needs human_spr mode \"fixed\" or \"class_map\" (this cell is \"" + string(_hspr_mode) + "\"); it is not played");
++        else if (variable_struct_exists(_phys, "scr_h") && is_array(_phys.scr_h) && !array_contains(_phys.scr_h, "scr_slot_h_giant_birth_ej"))
++            gnx_report_mod_error("Cell '" + string(_cn) + "': human_spr phase_birth_ej plays only in a cell whose scr_h ends with scr_slot_h_giant_birth and scr_slot_h_giant_birth_ej; it is not played");
++    }
++
 +    if (!variable_struct_exists(_phys, "scr_h") || !is_array(_phys.scr_h))
 +        exit;
 +    
@@ -16875,7 +17004,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw.gml
 --- gml_138/gml_GlobalScript_s_gnx_draw.gml
 +++ gml/gml_GlobalScript_s_gnx_draw.gml
-@@ -0,0 +1,2022 @@
+@@ -0,0 +1,2033 @@
 +// GNX: draw wrappers (atlas-aware SprRefs), sprite helpers
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -18492,6 +18621,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    else
 +        _spec = { folder: string(arg2) };
 +
++    gnx_replace_gap_mark(_spec, _orig, arg4);  // GNX-FIX: frame folders with gaps
++
 +    // the resolver reads these without looking: a wrong type would be a runtime error at boot, so it is a mod error here
 +    var _src = ["strip", "path", "folder"];
 +
@@ -18883,6 +19014,15 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +
 +    return true;
 +}
++
++/// GNX-FIX: a frame folder with gaps (sprite_replace entry arg0 of game sprite arg1, options arg2) replaces only the
++/// frames it has (gnx_folder_frames_by_number); world art (allow_size) keeps the old reading
++function gnx_replace_gap_mark(arg0, arg1, arg2)
++{
++    if (variable_struct_exists(arg0, "folder") && !arg2.allow_size)
++        arg0.gap_from = arg1;
++}
++
 +
 +enum UnknownEnum
 +{
@@ -20316,7 +20456,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,11122 @@
+@@ -0,0 +1,11201 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -22556,6 +22696,34 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +
 +// for {"assert": "fn"}: 1 when game sprite arg0 shows its own art again: the middle pixel of every frame matches the
 +// copy GNX kept before replacing it (1 too when it was never replaced)
++// for {"assert": "fn"}: 1 when frame arg1 of game sprite arg0 has the middle pixel of the same frame of the copy GNX kept
++// (a sprite_replace folder with a gap keeps the game's frame there), 0 when it differs or the sprite was never replaced
++function gnx_scn_frame_is_original(arg0, arg1)
++{
++    var _spr = asset_get_index(arg0);
++
++    if (!ds_map_exists(global.gnx_sprite_backup, _spr))
++        return 0;
++
++    var _bak = ds_map_find_value(global.gnx_sprite_backup, _spr);
++    var _s = surface_create(sprite_get_width(_spr), sprite_get_height(_spr));
++    var _x = sprite_get_width(_spr) div 2;
++    var _y = sprite_get_height(_spr) div 2;
++    surface_set_target(_s);
++    draw_clear_alpha(c_black, 0);
++    draw_sprite(_spr, arg1, sprite_get_xoffset(_spr), sprite_get_yoffset(_spr));
++    surface_reset_target();
++    var _a = surface_getpixel_ext(_s, _x, _y);
++    surface_set_target(_s);
++    draw_clear_alpha(c_black, 0);
++    draw_sprite(_bak, arg1, sprite_get_xoffset(_bak), sprite_get_yoffset(_bak));
++    surface_reset_target();
++    var _b = surface_getpixel_ext(_s, _x, _y);
++    surface_free(_s);
++    return (_a == _b) ? 1 : 0;
++}
++
++
 +function gnx_scn_sprite_is_original(arg0)
 +{
 +    var _spr = asset_get_index(arg0);
@@ -22832,6 +23000,23 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +function gnx_scn_stage_here(arg0)
 +{
 +    return (gnx_stage_index(arg0) != -1) ? 1 : 0;
++}
++
++
++// for {"assert": "fn"}: how many Return-to-the-village locations the map the player is on has (1 on a mod map)
++function gnx_scn_travel_returns()
++{
++    var _n = 0;
++
++    for (var _i = 0; _i < array_length(global.gnx_travel_locations); _i++)
++    {
++        var _tl = global.gnx_travel_locations[_i];
++
++        if (_tl.target == "vanilla" && variable_struct_exists(_tl, "show_on") && _tl.show_on == global.gnx_active_map)
++            _n++;
++    }
++
++    return _n;
 +}
 +
 +
@@ -30595,6 +30780,28 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +}
 +
 +
++// for {"call"} and {"assert": "fn"}: gnx_scn_list_mark remembers the next free ds_list id, gnx_scn_list_growth says how far
++// it moved since (the runtime hands freed ids out again, so a rise = lists left alive)
++function gnx_scn_list_next()
++{
++    var _l = ds_list_create();
++    ds_list_destroy(_l);
++    return real(_l);
++}
++
++
++function gnx_scn_list_mark()
++{
++    global.gnx_scn_list_mark = gnx_scn_list_next();
++}
++
++
++function gnx_scn_list_growth()
++{
++    return gnx_scn_list_next() - global.gnx_scn_list_mark;
++}
++
++
 +// for {"call"}: captures the boss of mod stage arg0, level arg1, as a raid would (gnx_mark_boss_captured on the unit the
 +// level rolled as its boss); 1 when the encounter had a boss, else 0
 +function gnx_scn_capture_stage_boss(arg0, arg1)
@@ -31236,6 +31443,18 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    return "kind=" + string(_g.kind) + " at=" + string(_g.at_x) + "," + string(_g.at_y) + " r=" + string(_g.r0) + "-" + string(_g.r1) + " s=" + string(_g.s0) + "-" + string(_g.s1) + " a=" + string_format(_g.a0, 1, 2) + "-" + string_format(_g.a1, 1, 2) + " colors=" + string(array_length(_g.colors)) + " loop=" + (_g.loop ? "1" : "0") + " behind=" + (_g.behind ? "1" : "0") + " period=" + string(_g.period) + " flicker=" + ((_g.flicker == 0) ? "0" : string_format(_g.flicker, 1, 2));
 +}
 +
++// for {"assert": "fn"}: 1 when glow 0 of prop arg0 has its rings baked into a live sprite, else 0
++function gnx_scn_glow_baked(arg0)
++{
++    var _e = gnx_scn_prop_find(arg0);
++
++    if (_e == undefined || !is_struct(_e.fx) || array_length(_e.fx.glows) == 0)
++        return 0;
++
++    var _g = _e.fx.glows[0];
++    return (variable_struct_exists(_g, "baked") && _g.baked != -1 && sprite_exists(_g.baked)) ? 1 : 0;
++}
++
 +// for {"assert": "fn"}: how many continuous effects named arg0 are on (any mod)
 +function gnx_scn_continuous_count(arg0)
 +{
@@ -31773,7 +31992,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3307 @@
+@@ -0,0 +1,3310 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -32841,14 +33060,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    with (obj_window)
 +        instance_destroy();
 +
-+    var _lists = [global.unit_list, global.front_row, global.back_row, global.new_button_list, global.noti_list, global.inv_list, global.raid_inv_list, global.quest_list, global.new_guide_list, global.front_row_save, global.back_row_save];
-+    
-+    for (var _i = 0; _i < array_length(_lists); _i++)
-+    {
-+        if (ds_exists(_lists[_i], ds_type_list))
-+            ds_list_destroy(_lists[_i]);
-+    }
-+    
++    gnx_game_teardown();  // GNX-FIX: the floor lists too
 +    scr_create_initials();
 +    room_goto(rm_menu);
 +}
@@ -33541,6 +33753,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +        global.gnx_inactive_maps = {};
 +    }
 +
++    // GNX-FIX: the map this load of the mods is for: what map-bound content was kept or left out (map-tagged stages,
++    // vanilla_stages, map_info, the map art, mods deferred to other maps). scr_load_slot compares it to the save's map
++    global.gnx_loader_map = global.gnx_active_map;
++
 +    if (!variable_global_exists("gnx_travel_data") || global.gnx_travel_data == -1)
 +        global.gnx_travel_data = -1;
 +    
@@ -33622,10 +33838,16 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +        global.gnx_mod_frames = {};
 +    }
 +
-+    // GNX-PROP: baked ring glows are runtime sprites too: forget them (and their memory count) with the list
-+    global.gnx_glow_bake_cache = {};
-+    global.gnx_glow_bake_bytes = 0;
-+    global.gnx_glow_bake_n = 0;
++    // GNX-PROP: baked ring glows are runtime sprites too: like the sprite cache, their cache and memory count stay
++    // across loads (travel, menu, APPLY), so a load reuses them; scr_gnx_cleanup_sprites forgets them with the sprites.
++    // GNX-FIX: emptied here before, every load baked every glow again and the old bakes stayed alive until quit
++    if (!variable_global_exists("gnx_glow_bake_cache") || !is_struct(global.gnx_glow_bake_cache))
++    {
++        global.gnx_glow_bake_cache = {};
++        global.gnx_glow_bake_bytes = 0;
++    }
++
++    global.gnx_glow_bake_n = 0;  // this load's report
 +    global.gnx_glow_bake_ms = 0;
 +    global.gnx_glow_bake_skipped = 0;
 +    global.gnx_mod_errors = [];
@@ -34989,23 +35211,23 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +}
 +
 +
-+// GNX-RELOAD: what quitting to the menu frees: the game's lists (scr_create_initials makes new ones)
++// GNX-RELOAD: what quitting to the menu frees: the game's lists (scr_create_initials makes new ones). Also run before
++// a travel and the mod menu's APPLY re-initialise (GNX-FIX: those left every list behind). Lists already gone are skipped
 +function gnx_game_teardown()
 +{
-+    for (var i = 0; i <= global.val.floor; i++)
-+        ds_list_destroy(global.slot_list[i]);
++    for (var i = 0; i <= global.val.floor && i < array_length(global.slot_list); i++)
++    {
++        if (is_real(global.slot_list[i]) && ds_exists(global.slot_list[i], ds_type_list))
++            ds_list_destroy(global.slot_list[i]);
++    }
 +
-+    ds_list_destroy(global.unit_list);
-+    ds_list_destroy(global.front_row);
-+    ds_list_destroy(global.back_row);
-+    ds_list_destroy(global.new_button_list);
-+    ds_list_destroy(global.noti_list);
-+    ds_list_destroy(global.inv_list);
-+    ds_list_destroy(global.raid_inv_list);
-+    ds_list_destroy(global.quest_list);
-+    ds_list_destroy(global.new_guide_list);
-+    ds_list_destroy(global.front_row_save);
-+    ds_list_destroy(global.back_row_save);
++    var _lists = [global.unit_list, global.front_row, global.back_row, global.new_button_list, global.noti_list, global.inv_list, global.raid_inv_list, global.quest_list, global.new_guide_list, global.front_row_save, global.back_row_save];
++
++    for (var _i = 0; _i < array_length(_lists); _i++)
++    {
++        if (ds_exists(_lists[_i], ds_type_list))
++            ds_list_destroy(_lists[_i]);
++    }
 +}
 +
 +
@@ -35084,7 +35306,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 diff -uN gml_138/gml_GlobalScript_s_gnx_nest.gml gml/gml_GlobalScript_s_gnx_nest.gml
 --- gml_138/gml_GlobalScript_s_gnx_nest.gml
 +++ gml/gml_GlobalScript_s_gnx_nest.gml
-@@ -0,0 +1,1513 @@
+@@ -0,0 +1,1522 @@
 +// GNX: nest features: floor edit and copy, save slots, prison sort, mod birth list
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -36274,7 +36496,16 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_nest.gml gml/gml_GlobalScript_s_gnx_nest
 +    if (!gnx_unlocked_custom_types(true))
 +        return undefined;
 +
-+    var _cust = gnx_unlocked_custom_types(false);
++    // GNX-FIX: tentacle-like types never walk into the nest, so no counter (the vanilla bar skips tentacles too)
++    var _all = gnx_unlocked_custom_types(false);
++    var _cust = [];
++
++    for (var _i = 0; _i < array_length(_all); _i++)
++    {
++        if (gnx_mon_like(_all[_i]) != 2)
++            array_push(_cust, _all[_i]);
++    }
++
 +    var _idx = [0];
 +
 +    for (var _i = 1; _i < 5; _i++)
@@ -41300,7 +41531,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 diff -uN gml_138/gml_GlobalScript_s_gnx_raid.gml gml/gml_GlobalScript_s_gnx_raid.gml
 --- gml_138/gml_GlobalScript_s_gnx_raid.gml
 +++ gml/gml_GlobalScript_s_gnx_raid.gml
-@@ -0,0 +1,2165 @@
+@@ -0,0 +1,2166 @@
 +// GNX: raid encounter pools, post-raid escape, no-capture encounters
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -42556,16 +42787,17 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_raid.gml gml/gml_GlobalScript_s_gnx_raid
 +}
 +
 +
-+// stage arg0 ({x, y, path}) fits on the raid map panel: its button with the level art under it, and its path points
-+function gnx_stage_check_bounds(arg0, arg1)
++// stage arg0 ({x, y, path}) fits on the raid map panel: its button with the level art under it, and its path points.
++// arg2 = true for the shop and the trader (map_info): no level art under them, so 13 px below as above
++function gnx_stage_check_bounds(arg0, arg1, arg2 = false)
 +{
 +    var _x0 = GNX_MAP_X0 + 13;
 +    var _x1 = GNX_MAP_X1 - 13;
 +    var _y0 = GNX_MAP_Y0 + 13;
-+    var _y1 = GNX_MAP_Y1 - 21;
++    var _y1 = GNX_MAP_Y1 - (arg2 ? 13 : 21);
 +
 +    if (arg0.x < _x0 || arg0.x > _x1 || arg0.y < _y0 || arg0.y > _y1)
-+        gnx_report_mod_error(arg1 + ": its button at " + string([arg0.x, arg0.y]) + " does not fit on the raid map with its level bar: keep pos within x " + string(_x0) + "-" + string(_x1) + ", y " + string(_y0) + "-" + string(_y1));
++        gnx_report_mod_error(arg1 + ": its button at " + string([arg0.x, arg0.y]) + " does not fit on the raid map" + (arg2 ? "" : " with its level bar") + ": keep pos within x " + string(_x0) + "-" + string(_x1) + ", y " + string(_y0) + "-" + string(_y1));
 +
 +    for (var _i = 0; _i < array_length(arg0.path); _i++)
 +    {
@@ -43261,7 +43493,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_raid.gml gml/gml_GlobalScript_s_gnx_raid
 +    };
 +
 +    if (_ov.moved)
-+        gnx_stage_check_bounds(_ov, _who);
++        gnx_stage_check_bounds(_ov, _who, true);  // GNX-FIX: no level bar under the shop or the trader
 +
 +    var _icon = gnx_stage_field(_e, "icon", undefined);
 +
@@ -64589,7 +64821,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
  }
  
  function scr_save_lang()
-@@ -246,44 +336,158 @@
+@@ -246,44 +336,179 @@
  
  function scr_load_slot()
  {
@@ -64760,7 +64992,28 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                }
 +            }
 +
-+            scr_gnx_load_deferred_map_mods();
++            // GNX-FIX: the mods were loaded for another map (the menu loads them for the village): load them again for
++            // the save's map, as a travel does, so its stages, map art, shop and trader and its mods' content are there
++            // (Discord: a save on a mod map came back with the village's map art and no raids). Else only the mods
++            // deferred to this map are missing, if any
++            if (global.gnx_multimap_enabled && global.gnx_active_map != global.gnx_loader_map)
++            {
++                var _gnx_rl = gnx_log_open();
++                gnx_log_write(_gnx_rl, "[GNX-MAP] save is on map '" + global.gnx_active_map + "', the mods were loaded for '" + global.gnx_loader_map + "': loading them again for the save's map\n");
++                gnx_log_close(_gnx_rl);
++                var _gnx_rec = global.gnx_loaded_mod_record;
++                var _gnx_lf = global.load_file;
++                global.gnx_in_travel = true;  // keeps the active and inactive maps through the re-initialise
++                gnx_game_teardown();
++                scr_create_initials();
++                global.gnx_in_travel = false;
++                global.gnx_loaded_mod_record = _gnx_rec;
++                global.load_file = _gnx_lf;
++            }
++            else
++            {
++                scr_gnx_load_deferred_map_mods();
++            }
 +        }
 +
 +        _gnx_pt0 = get_timer();
@@ -64774,7 +65027,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          var _slot_list = _load_data.slot_list;
          var _start_x = -1;
          
-@@ -302,9 +506,12 @@
+@@ -302,9 +527,12 @@
              
              with (_slot_id)
              {
@@ -64787,7 +65040,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                      
                      if (_data.unit_data != -1)
                      {
-@@ -365,6 +572,29 @@
+@@ -365,6 +593,29 @@
                      spr_base = _spr;
                  }
                  
@@ -64817,7 +65070,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                  if (_data.slot_data.slot_type == UnknownEnum.Value_2 && _data.slot_data.base_type == UnknownEnum.Value_5)
                      spr_base = spr_tent_back_full;
                  
-@@ -408,30 +638,139 @@
+@@ -408,30 +659,139 @@
                      global.slot_x[slot_data.slot_floor] += _diff;
                  }
                  
@@ -64875,9 +65128,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                    // load order (audit P10)
 +                    var _gnx_pt = gnx_prop_saved_type(_pd);
 +                    var _prop = (_gnx_pt == -1) ? -1 : scr_create_prop(id, _gnx_pt, _infant, _pd.prop_step);
-                     
--                    var _prop = scr_create_prop(id, _data.slot_data.prop[ii].prop_type, _infant, _data.slot_data.prop[ii].prop_step);
--                    _prop.prop_data = _data.slot_data.prop[ii];
++                    
 +                    // GNX-FIX: no prop made (its mod is missing): kept aside, not read (that stopped the load)
 +                    if (is_undefined(_prop) || _prop == -1 || !instance_exists(_prop))
 +                    {
@@ -64893,7 +65144,9 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                    
 +                    if (variable_struct_exists(_pd, "prop_pos"))
 +                        array_push(_gnx_rows, _pd.prop_pos);
-+                    
+                     
+-                    var _prop = scr_create_prop(id, _data.slot_data.prop[ii].prop_type, _infant, _data.slot_data.prop[ii].prop_step);
+-                    _prop.prop_data = _data.slot_data.prop[ii];
 +                    _prop.prop_data = _pd;
                      _prop.prop_data.prop_id = _prop;
 -                    _prop.x = _data.slot_data.prop[ii].x_pos;
@@ -64968,7 +65221,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
              }
          }
          
-@@ -467,6 +806,16 @@
+@@ -467,6 +827,16 @@
                  var _old_slot_id = mon_data.slot_id;
                  mon_data = _data.mon_data;
                  mon_data.slot_id = _old_slot_id;
@@ -64985,7 +65238,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                  var _place = mon_data.placement_num;
                  
                  if (_old_slot_id != -1 && _old_slot_id.slot_data.slot_type != UnknownEnum.Value_3)
-@@ -482,22 +831,16 @@
+@@ -482,22 +852,16 @@
                  
                  var _spr_data = _data.mon_data.spr_data;
                  
@@ -65012,7 +65265,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                              break;
                          
                          case UnknownEnum.Value_8:
-@@ -554,6 +897,10 @@
+@@ -554,6 +918,10 @@
                      case UnknownEnum.Value_10:
                          sprite_index = spr_patrol;
                          spr_unit = scr_set_patrol_spr_data(_old_slot_id.unit_data);
@@ -65023,7 +65276,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                          scr_mon_draw = scr_draw_orgre_patrol;
                          scr_mon_begin_step = scr_ogre_spd_b;
                          break;
-@@ -567,7 +914,72 @@
+@@ -567,7 +935,72 @@
          obj_np.obj_raid.raid_data = _load_data.raid_data;
          var _global = _load_data.global_list;
          global.val = _global.val;
@@ -65096,7 +65349,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.unit_list);
          _num = array_length(_global.unit_list);
          
-@@ -585,7 +997,22 @@
+@@ -585,7 +1018,22 @@
          
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row, _global.back_row[i]);
@@ -65120,7 +65373,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.new_button_list);
          _num = array_length(_global.new_button_list);
          
-@@ -606,11 +1033,21 @@
+@@ -606,11 +1054,21 @@
          
          ds_list_clear(global.quest_list);
          _num = array_length(_global.quest_list);
@@ -65143,7 +65396,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          }
          
          for (var i = 0; i < ds_list_size(global.quest_list); i++)
-@@ -634,7 +1071,12 @@
+@@ -634,7 +1092,12 @@
          _num = array_length(_global.noti_list);
          
          for (var i = 0; i < _num; i++)
@@ -65156,7 +65409,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1096,438 @@
+@@ -654,8 +1117,438 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -65595,7 +65848,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      }
      
      return _load;
-@@ -663,6 +1535,7 @@
+@@ -663,6 +1556,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -65603,7 +65856,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1555,25 @@
+@@ -682,33 +1576,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -65648,7 +65901,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
  }
  
  enum UnknownEnum
-@@ -733,3 +1598,119 @@
+@@ -733,3 +1619,119 @@
      Value_40 = 40,
      Value_52 = 52
  }
@@ -84822,7 +85075,7 @@ diff -uN gml_138/gml_Object_obj_bg_Draw_0.gml gml/gml_Object_obj_bg_Draw_0.gml
 diff -uN gml_138/gml_Object_obj_control_Step_0.gml gml/gml_Object_obj_control_Step_0.gml
 --- gml_138/gml_Object_obj_control_Step_0.gml
 +++ gml/gml_Object_obj_control_Step_0.gml
-@@ -1 +1,141 @@
+@@ -1 +1,142 @@
 +if (global.gnx_multimap_enabled && variable_global_exists("gnx_trigger_load") && global.gnx_trigger_load)
 +{
 +    global.gnx_trigger_load = false;
@@ -84860,6 +85113,7 @@ diff -uN gml_138/gml_Object_obj_control_Step_0.gml gml/gml_Object_obj_control_St
 +    
 +    global.gnx_in_travel = true;
 +    var _gnx_it0 = get_timer();
++    gnx_game_teardown();  // GNX-FIX: the departing map's lists (the re-initialise makes new ones; they were left behind)
 +    scr_create_initials();
 +    gnx_time_log("travel: re-initialise (loader + boot tests)", _gnx_it0);
 +    global.gnx_in_travel = false;
