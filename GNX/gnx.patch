@@ -10671,7 +10671,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,6348 @@
+@@ -0,0 +1,6398 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -15179,15 +15179,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    // a new non-special class gets the vanilla peasant's sprite wherever one of its files did not load
 +    var _fb_base = (_is_merge && is_struct(_base)) ? _base : ((!_rclass.is_special && ds_map_exists(global.class_registry, 0)) ? ds_map_find_value(global.class_registry, 0) : undefined);
 +    gnx_class_sprite_fallback(arg0, arg1, _class_id, _fb_base, _is_merge, _log, _rclass);
++    gnx_class_hand_check(arg0, _rclass, arg1);  // GNX-FIX (Outlands review G5)
 +    
-+    if (ds_map_exists(global.class_registry, _class_id))
-+        ds_map_replace(global.class_registry, _class_id, _rclass);
-+    else
-+        ds_map_add(global.class_registry, _class_id, _rclass);
-+    
-+    _log = gnx_log_open();
-+    gnx_log_write(_log, "[GNX] class " + string(_class_id) + " registered: " + string(gnx_opt(arg0, "name", "?")) + "\n");
-+    gnx_log_close(_log);
++    gnx_class_register(_class_id, _rclass, _is_merge, arg1, gnx_opt(arg0, "name", "?"));
 +}
 +
 +
@@ -15792,6 +15786,62 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +                variable_struct_set(_rclass, _bk, variable_struct_get(_base, _bk));
 +        }
 +    }
++}
++
++
++/// GNX-FIX (Outlands review G5): a log warning when a class's "hand_color" (raw class arg0, mod arg2; arg1 unused)
++/// names nothing: a "gnx:" key missing from its sprites, or a game sprite that does not exist. The class then has no
++/// hand colour, as before. A key whose file did not load is left to the missing-sprites warning
++function gnx_class_hand_check(arg0, arg1, arg2)
++{
++    // && = and, ! = not: no hand_color written as text, nothing to check
++    if (!variable_struct_exists(arg0, "hand_color") || !is_string(arg0.hand_color))
++        exit;
++
++    var _h = arg0.hand_color;
++    var _spr = gnx_opt(arg0, "sprites", undefined);
++    var _ok = (string_copy(_h, 1, 4) == "gnx:") ? (is_struct(_spr) && variable_struct_exists(_spr, string_delete(_h, 1, 4))) : (asset_get_index(_h) >= 0);
++
++    if (_ok)
++        exit;
++
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-WARN] Mod '" + string(arg2) + "': class '" + string(gnx_opt(arg0, "name", "?")) + "': hand_color '" + _h + "' names no sprite (a gnx: key needs an entry in the class's sprites); no hand colour\n");
++    gnx_log_close(_log);
++}
++
++
++/// gnx_resolve_class: puts class arg1 into the registry as number arg0 (arg2 = an override, arg3 = its mod, arg4 = its
++/// name). GNX-FIX (Outlands review G4): a new special class without any clothing map gets a log warning
++/// (gnx_class_special_dressed)
++function gnx_class_register(arg0, arg1, arg2, arg3, arg4)
++{
++    gnx_class_special_dressed(arg1, arg2, arg3, arg4);
++
++    if (ds_map_exists(global.class_registry, arg0))
++        ds_map_replace(global.class_registry, arg0, arg1);
++    else
++        ds_map_add(global.class_registry, arg0, arg1);
++
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX] class " + string(arg0) + " registered: " + string(arg4) + "\n");
++    gnx_log_close(_log);
++}
++
++
++/// GNX-FIX (Outlands review G4): a log warning for a new special class arg0 (not an override: arg1) with none of
++/// clothing_standard, clothing_big and clothing_tent: she has no clothes for vanilla cells (the peasant's do not fit a
++/// special class) and stops the game in scr_set_class_spr_data if she enters one. She is kept: mods whose special
++/// classes only use their own cells (ophelia) play fine. arg2 = her mod, arg3 = her name
++function gnx_class_special_dressed(arg0, arg1, arg2, arg3)
++{
++    // || = or: an override, a class that is not special, or one with a clothing map
++    if (arg1 || !arg0.is_special || variable_struct_exists(arg0, "clothing_standard") || variable_struct_exists(arg0, "clothing_big") || variable_struct_exists(arg0, "clothing_tent"))
++        exit;
++
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-WARN] Mod '" + string(arg2) + "': special class '" + string(arg3) + "' has no clothing_standard, clothing_big or clothing_tent: keep her out of vanilla cells (the peasant's clothes do not fit a special class; the game stops there)\n");
++    gnx_log_close(_log);
 +}
 +
 +
@@ -20475,7 +20525,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,11293 @@
+@@ -0,0 +1,11333 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -31769,6 +31819,46 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +
 +    return _s;
 +}
++
++
++// G3 for {"assert": "fn"}: on the first occupied cell with a squirt spot, spawn_part emptied (as a mod cell on the
++// tentacle scripts has it after a load into floop), then both squirt effects on their spawn frame; "ok" when that does not
++// stop the game. The cell's spawn_part and frame are put back
++function gnx_scn_sq_effect_empty()
++{
++    var _r = "no cell";
++
++    with (obj_slot)
++    {
++        if (_r == "no cell" && slot_data.anim_struct != -1 && unit_data != -1 && variable_struct_exists(slot_data, "sq_x") && slot_data.sq_x != -1)
++        {
++            var _keep = spawn_part;
++            var _ix = slot_data.anim_struct.index;
++            spawn_part = [];
++            slot_data.anim_struct.index = 0;
++            scr_create_sq_effect(0, 0.5, 60, 0, 0);
++            scr_create_sq_effect_pos(0, 0, 0, 0.5, 60, 0, 0, 0);
++            spawn_part = _keep;
++            slot_data.anim_struct.index = _ix;
++            _r = "ok";
++        }
++    }
++
++    return _r;
++}
++
++
++// G5 for {"assert": "fn"}: the label of mod stage arg0 ("folder.ID"), "" when no such stage is registered
++function gnx_scn_stage_label(arg0)
++{
++    for (var _i = 0; _i < array_length(global.gnx_stage_registry); _i++)
++    {
++        if (global.gnx_stage_registry[_i].key == arg0)
++            return global.gnx_stage_registry[_i].label;
++    }
++
++    return "";
++}
 diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_items.gml
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
 +++ gml/gml_GlobalScript_s_gnx_items.gml
@@ -32689,7 +32779,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3310 @@
+@@ -0,0 +1,3311 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -34381,6 +34471,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    scr_gnx_deferred_resolve_class_map();
 +    gnx_cell_bonus_resolve();  // F50: class cell_bonus may name cells of any mod
 +    gnx_loot_resolve();  // mod raid loot may name items and cells of any mod
++    gnx_stage_events_check();  // GNX-FIX (Outlands review G5): on_discover names an event
 +    var _cp = gnx_log_open();
 +    gnx_log_write(_cp, "[GNX-TIME] cp1 after resolve = " + string((get_timer() - _gnx_boot_t0) / 1000) + " ms\n");
 +    gnx_log_close(_cp);
@@ -42297,7 +42388,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 diff -uN gml_138/gml_GlobalScript_s_gnx_raid.gml gml/gml_GlobalScript_s_gnx_raid.gml
 --- gml_138/gml_GlobalScript_s_gnx_raid.gml
 +++ gml/gml_GlobalScript_s_gnx_raid.gml
-@@ -0,0 +1,2166 @@
+@@ -0,0 +1,2198 @@
 +// GNX: raid encounter pools, post-raid escape, no-capture encounters
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -43152,7 +43243,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_raid.gml gml/gml_GlobalScript_s_gnx_raid
 +            key: _key,
 +            id: _s.id,
 +            mod_name: arg0,
-+            label: (variable_struct_exists(_s, "label") && is_string(_s.label)) ? _s.label : _s.id,
++            label: gnx_stage_label(_s, arg0),  // GNX-FIX (Outlands review G5): an empty label is a mod error, the id is shown
 +            x: _pos[0],
 +            y: _pos[1],
 +            icon: gnx_stage_load_icon(arg0, gnx_stage_field(_s, "icon", "")),
@@ -43310,6 +43401,38 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_raid.gml gml/gml_GlobalScript_s_gnx_raid
 +
 +
 +// discovers mod stage number arg0 (its first level opens and its encounter is rolled), says so, and fires its
++/// GNX-FIX (Outlands review G5): the label of raids.json stage arg0 (mod arg1): its "label", else its id. An empty label
++/// showed "New raid location: " with nothing after it and no name on the map: a mod error, the id is used
++function gnx_stage_label(arg0, arg1)
++{
++    // ! = not, || = or: no label, or no text
++    if (!variable_struct_exists(arg0, "label") || !is_string(arg0.label))
++        return arg0.id;
++
++    // a label of spaces only shows nothing either
++    if (string_replace_all(arg0.label, " ", "") != "")
++        return arg0.label;
++
++    gnx_report_mod_error("Mod '" + string(arg1) + "': raids.json stage '" + string(arg0.id) + "' has an empty label; its id is shown");
++    return arg0.id;
++}
++
++
++/// GNX-FIX (Outlands review G5): after every mod has loaded (so every quest event is known), a stage whose on_discover
++/// names no event is a mod error; before, discovering it fired nothing and said nothing
++function gnx_stage_events_check()
++{
++    for (var _i = 0; _i < array_length(global.gnx_stage_registry); _i++)
++    {
++        var _d = global.gnx_stage_registry[_i];
++
++        // != "" && !: an event is named, and no mod has it
++        if (_d.on_discover != "" && !ds_map_exists(global.gnx_quest_events, _d.on_discover))
++            gnx_report_mod_error_once("on_discover|" + _d.key, "Mod '" + string(_d.mod_name) + "': raids.json stage '" + string(_d.id) + "': on_discover '" + _d.on_discover + "' names no event; nothing fires when it is discovered");
++    }
++}
++
++
 +// on_discover quest event
 +function gnx_stage_discover(arg0)
 +{
@@ -49587,7 +49710,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_travel.gml
 --- gml_138/gml_GlobalScript_s_gnx_travel.gml
 +++ gml/gml_GlobalScript_s_gnx_travel.gml
-@@ -0,0 +1,2576 @@
+@@ -0,0 +1,2581 @@
 +// GNX: multi-map travel: maps, selector, carry, troops
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -51798,6 +51921,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +        scr_gnx_apply_prop_unlocks();
 +        scr_gnx_register_goblin_sprites();
 +        gnx_loot_resolve();  // the map mods' raid loot (items.json, raids.json) is resolved like the boot mods'
++        gnx_stage_events_check();  // GNX-FIX (Outlands review G5): on_discover names an event
 +        gnx_reresolve_quest_refs();  // GNX-FIX: other mods' quests may name these mods' cells, which exist only now
 +    }
 +    
@@ -52096,8 +52220,12 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +
 +            var _pc = gnx_tool_resolve_class(_pd.class, _owner);
 +
++            // GNX-FIX (Outlands review G5): a class that names no class was only a log line; class refs are case-sensitive
 +            if (_pc < 0 || !ds_map_exists(global.class_registry, _pc))
++            {
++                gnx_report_mod_error_once("map_start prisoner|" + string(_owner) + "|" + string(_pd.class), "Mod '" + string(_owner) + "': map_start.prisoners[" + string(_p) + "].class '" + string(_pd.class) + "' names no class (class names are case-sensitive); skipped");
 +                continue;
++            }
 +            
 +            var _pn = variable_struct_exists(_pd, "num") ? floor(gnx_json_num(_pd.num, 1)) : 1;
 +            var _plv = variable_struct_exists(_pd, "level") ? floor(gnx_json_num(_pd.level, 0)) : 0;
@@ -62240,6 +62368,27 @@ diff -uN gml_138/gml_GlobalScript_s_particle_function.gml gml/gml_GlobalScript_s
          timer = irandom_range(360, 600);
          scr_empty_step = scr_part_drip_step;
          curve_spd = 0.02;
+@@ -195,7 +203,9 @@
+     switch (floor(slot_data.anim_struct.index))
+     {
+         case arg0:
+-            if (spawn_part[arg4] && slot_data.sq_x != -1)
++            // GNX-FIX: < array_length: a mod cell on the tentacle scripts fills spawn_part only in its sloop, so after a
++            // load into floop the read stopped the game ("Variable Index [0] out of range"); && stops at the first false
++            if (arg4 < array_length(spawn_part) && spawn_part[arg4] && slot_data.sq_x != -1)
+             {
+                 spawn_part[arg4] = false;
+                 var _max_spd = slot_data.anim_struct.spr_spd / 60;
+@@ -231,7 +241,8 @@
+     switch (floor(slot_data.anim_struct.index))
+     {
+         case arg2:
+-            if (spawn_part[arg7])
++            // GNX-FIX: as in scr_create_sq_effect, an index the array does not have yet is read as false
++            if (arg7 < array_length(spawn_part) && spawn_part[arg7])
+             {
+                 spawn_part[arg7] = false;
+                 var _max_spd = slot_data.anim_struct.spr_spd / 60;
 diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_patch_updates.gml
 --- gml_138/gml_GlobalScript_s_patch_updates.gml
 +++ gml/gml_GlobalScript_s_patch_updates.gml

@@ -11,6 +11,10 @@
 
 ### Bug Fixes
 
+- A mod cell on the tentacle scripts no longer stops the game after a save is loaded in the middle of its fast loop ("Variable Index [0] out of range" in scr_create_sq_effect); `extra_spawn_part` is no longer needed for that.
+- A new special class with no `clothing_standard`, `clothing_big` or `clothing_tent` stops the game as soon as she enters a vanilla cell (only the self-test showed it). The log warns at load now: keep her out of vanilla cells or give her her own clothes.
+- Misses that were silent are mod errors now: a raids.json stage with an empty `label` (its id is shown), an `on_discover` that names no event, and a `map_start` prisoner whose class names no class (class names are case-sensitive). A class `hand_color` that names no sprite gets a log warning.
+- The schemas accept `"middle"` for `xorig` and `"center"` for `yorig`, as GNX always did.
 - A save made on a mod's map, loaded from the menu, came back with the village's map art, without that map's raids, and with the shop, trader and stages of the village; travelling away and back fixed it. Loading such a save now loads the mods for its map, as a trip there does. The same mismatch kept a village-only mod (the Christmas mod) on a mod map after a load, though a trip there leaves it out.
 - Moving the shop or the trader low on a mod's map (`map_info.shop` / `trader`) gave a mod error about a level bar they do not have.
 - A `"like": "tentacle"` monster type got a counter in the nest's top bar; like the game's tentacles, it never walks in, so it has none now.

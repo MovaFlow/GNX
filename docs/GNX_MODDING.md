@@ -1334,7 +1334,7 @@ The ogre's own walking sprite is the `patrol` key of `mon_spr_overrides` ([§16]
 
 > **When** the classes file is not a JSON list `[ ... ]` (even for one class), loading stops with `Mod '<folder>': <file> is not a JSON array`.
 
-> **When** a modded class has neither `clothing_standard` nor `clothing_giant`, the self-test reports `[GNX-TEST] FAIL  T16 mod class entries invalid: <ids>`. T16 does not check the phases, so treat `clothing_standard` with `phase_1` and `phase_2` as required for normal classes.
+> **When** a modded class has neither `clothing_standard` nor `clothing_giant`, the self-test reports `[GNX-TEST] FAIL  T16 mod class entries invalid: <ids>`. T16 does not check the phases, so treat `clothing_standard` with `phase_1` and `phase_2` as required for normal classes. A new class that is not special and has no clothing map at all wears the vanilla Peasant's. A new **special** class (`is_special`) with none of `clothing_standard`, `clothing_big` and `clothing_tent` gets a log warning (since 1.5.7): the Peasant's clothes do not fit a special class, and she stops the game in any vanilla cell. Keep such a class in your own cells.
 
 ---
 
@@ -2222,7 +2222,7 @@ Starting values some vanilla cells need. Only the matching vanilla scripts read 
 | `scr_slot_base` | Extra script run every step next to `scr_idle`/`scr_h`, not replacing them. | text | L.SHRINE (`scr_slot_h_lilith_idle`) |
 | `candle_index` | Starting candle frame, used only by L.SHRINE scripts. | number | L.SHRINE (`0`) |
 | `clone_wait` | Starting clone timer. | number | CLONE (`0`) |
-| `extra_spawn_part` | `true` = one extra particle switch. | true/false | T.WALL 1–3, BIND 1–2 |
+| `extra_spawn_part` | `true` = one extra particle switch. A mod cell on the tentacle scripts no longer needs it to survive a load in its fast loop (since 1.5.7). | true/false | T.WALL 1–3, BIND 1–2 |
 | `dirt_fix_inc` | `true` = while the cell exists, dirt no longer lowers mood. | true/false | L.SHRINE |
 | `death_fix_inc` | `true` = turns on the death-protection counter once when built. | true/false | S.SHRINE |
 | `del_item_type` | When built, removes the first inventory item of this type. | number | DAIRY (`2`) |

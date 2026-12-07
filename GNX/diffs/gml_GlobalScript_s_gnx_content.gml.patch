@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,6348 @@
+@@ -0,0 +1,6398 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4508,15 +4508,9 @@
 +    // a new non-special class gets the vanilla peasant's sprite wherever one of its files did not load
 +    var _fb_base = (_is_merge && is_struct(_base)) ? _base : ((!_rclass.is_special && ds_map_exists(global.class_registry, 0)) ? ds_map_find_value(global.class_registry, 0) : undefined);
 +    gnx_class_sprite_fallback(arg0, arg1, _class_id, _fb_base, _is_merge, _log, _rclass);
++    gnx_class_hand_check(arg0, _rclass, arg1);  // GNX-FIX (Outlands review G5)
 +    
-+    if (ds_map_exists(global.class_registry, _class_id))
-+        ds_map_replace(global.class_registry, _class_id, _rclass);
-+    else
-+        ds_map_add(global.class_registry, _class_id, _rclass);
-+    
-+    _log = gnx_log_open();
-+    gnx_log_write(_log, "[GNX] class " + string(_class_id) + " registered: " + string(gnx_opt(arg0, "name", "?")) + "\n");
-+    gnx_log_close(_log);
++    gnx_class_register(_class_id, _rclass, _is_merge, arg1, gnx_opt(arg0, "name", "?"));
 +}
 +
 +
@@ -5121,6 +5115,62 @@
 +                variable_struct_set(_rclass, _bk, variable_struct_get(_base, _bk));
 +        }
 +    }
++}
++
++
++/// GNX-FIX (Outlands review G5): a log warning when a class's "hand_color" (raw class arg0, mod arg2; arg1 unused)
++/// names nothing: a "gnx:" key missing from its sprites, or a game sprite that does not exist. The class then has no
++/// hand colour, as before. A key whose file did not load is left to the missing-sprites warning
++function gnx_class_hand_check(arg0, arg1, arg2)
++{
++    // && = and, ! = not: no hand_color written as text, nothing to check
++    if (!variable_struct_exists(arg0, "hand_color") || !is_string(arg0.hand_color))
++        exit;
++
++    var _h = arg0.hand_color;
++    var _spr = gnx_opt(arg0, "sprites", undefined);
++    var _ok = (string_copy(_h, 1, 4) == "gnx:") ? (is_struct(_spr) && variable_struct_exists(_spr, string_delete(_h, 1, 4))) : (asset_get_index(_h) >= 0);
++
++    if (_ok)
++        exit;
++
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-WARN] Mod '" + string(arg2) + "': class '" + string(gnx_opt(arg0, "name", "?")) + "': hand_color '" + _h + "' names no sprite (a gnx: key needs an entry in the class's sprites); no hand colour\n");
++    gnx_log_close(_log);
++}
++
++
++/// gnx_resolve_class: puts class arg1 into the registry as number arg0 (arg2 = an override, arg3 = its mod, arg4 = its
++/// name). GNX-FIX (Outlands review G4): a new special class without any clothing map gets a log warning
++/// (gnx_class_special_dressed)
++function gnx_class_register(arg0, arg1, arg2, arg3, arg4)
++{
++    gnx_class_special_dressed(arg1, arg2, arg3, arg4);
++
++    if (ds_map_exists(global.class_registry, arg0))
++        ds_map_replace(global.class_registry, arg0, arg1);
++    else
++        ds_map_add(global.class_registry, arg0, arg1);
++
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX] class " + string(arg0) + " registered: " + string(arg4) + "\n");
++    gnx_log_close(_log);
++}
++
++
++/// GNX-FIX (Outlands review G4): a log warning for a new special class arg0 (not an override: arg1) with none of
++/// clothing_standard, clothing_big and clothing_tent: she has no clothes for vanilla cells (the peasant's do not fit a
++/// special class) and stops the game in scr_set_class_spr_data if she enters one. She is kept: mods whose special
++/// classes only use their own cells (ophelia) play fine. arg2 = her mod, arg3 = her name
++function gnx_class_special_dressed(arg0, arg1, arg2, arg3)
++{
++    // || = or: an override, a class that is not special, or one with a clothing map
++    if (arg1 || !arg0.is_special || variable_struct_exists(arg0, "clothing_standard") || variable_struct_exists(arg0, "clothing_big") || variable_struct_exists(arg0, "clothing_tent"))
++        exit;
++
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-WARN] Mod '" + string(arg2) + "': special class '" + string(arg3) + "' has no clothing_standard, clothing_big or clothing_tent: keep her out of vanilla cells (the peasant's clothes do not fit a special class; the game stops there)\n");
++    gnx_log_close(_log);
 +}
 +
 +

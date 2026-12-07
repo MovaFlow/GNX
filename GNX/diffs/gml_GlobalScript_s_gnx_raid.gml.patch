@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_raid.gml
 +++ gml/gml_GlobalScript_s_gnx_raid.gml
-@@ -0,0 +1,2166 @@
+@@ -0,0 +1,2198 @@
 +// GNX: raid encounter pools, post-raid escape, no-capture encounters
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -855,7 +855,7 @@
 +            key: _key,
 +            id: _s.id,
 +            mod_name: arg0,
-+            label: (variable_struct_exists(_s, "label") && is_string(_s.label)) ? _s.label : _s.id,
++            label: gnx_stage_label(_s, arg0),  // GNX-FIX (Outlands review G5): an empty label is a mod error, the id is shown
 +            x: _pos[0],
 +            y: _pos[1],
 +            icon: gnx_stage_load_icon(arg0, gnx_stage_field(_s, "icon", "")),
@@ -1013,6 +1013,38 @@
 +
 +
 +// discovers mod stage number arg0 (its first level opens and its encounter is rolled), says so, and fires its
++/// GNX-FIX (Outlands review G5): the label of raids.json stage arg0 (mod arg1): its "label", else its id. An empty label
++/// showed "New raid location: " with nothing after it and no name on the map: a mod error, the id is used
++function gnx_stage_label(arg0, arg1)
++{
++    // ! = not, || = or: no label, or no text
++    if (!variable_struct_exists(arg0, "label") || !is_string(arg0.label))
++        return arg0.id;
++
++    // a label of spaces only shows nothing either
++    if (string_replace_all(arg0.label, " ", "") != "")
++        return arg0.label;
++
++    gnx_report_mod_error("Mod '" + string(arg1) + "': raids.json stage '" + string(arg0.id) + "' has an empty label; its id is shown");
++    return arg0.id;
++}
++
++
++/// GNX-FIX (Outlands review G5): after every mod has loaded (so every quest event is known), a stage whose on_discover
++/// names no event is a mod error; before, discovering it fired nothing and said nothing
++function gnx_stage_events_check()
++{
++    for (var _i = 0; _i < array_length(global.gnx_stage_registry); _i++)
++    {
++        var _d = global.gnx_stage_registry[_i];
++
++        // != "" && !: an event is named, and no mod has it
++        if (_d.on_discover != "" && !ds_map_exists(global.gnx_quest_events, _d.on_discover))
++            gnx_report_mod_error_once("on_discover|" + _d.key, "Mod '" + string(_d.mod_name) + "': raids.json stage '" + string(_d.id) + "': on_discover '" + _d.on_discover + "' names no event; nothing fires when it is discovered");
++    }
++}
++
++
 +// on_discover quest event
 +function gnx_stage_discover(arg0)
 +{
