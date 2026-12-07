@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,6398 @@
+@@ -0,0 +1,6973 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -630,6 +630,21 @@
 +}
 +
 +
++/// GNX-FIX (seats, part of gnx_types_save_remap): with remap table arg0, the captives of saved cell entry arg1's other
++/// seats and the one held from a seat while the game was saved
++function gnx_types_remap_seats(arg0, arg1)
++{
++    if (variable_struct_exists(arg1.slot_data, "gnx_seat_u") && is_array(arg1.slot_data.gnx_seat_u))
++    {
++        for (var _j = 0; _j < array_length(arg1.slot_data.gnx_seat_u); _j++)
++            gnx_types_remap_unit(arg0, arg1.slot_data.gnx_seat_u[_j]);
++    }
++    
++    if (variable_struct_exists(arg1, "gnx_seat_held") && is_array(arg1.gnx_seat_held) && array_length(arg1.gnx_seat_held) >= 2)
++        gnx_types_remap_unit(arg0, arg1.gnx_seat_held[1]);
++}
++
++
 +// GNX-TYPES: the load pre-pass, first in scr_patch_update_pre (saves and travel snapshots). The parsed save arg0
 +// numbered its custom monster types in the boot it was made in (val.gnx_types[k] = number k + 4); they get this
 +// boot's numbers, found by name. A type no installed mod declares, or a number the table does not list (Mav's old
@@ -685,6 +700,11 @@
 +    {
 +        var _s = arg0.slot_list[_i];
 +        gnx_types_remap_unit(_st, _s.unit_data);
++        
++        // GNX-FIX (seats): the captives of a cell's other seats, and one held from a seat while the game was
++        // saved (each is in one place only, so each is remapped once)
++        gnx_types_remap_seats(_st, _s);
++        
 +        if (variable_struct_exists(_s.slot_data, "prop"))
 +            gnx_types_remap_props(_st, _s.slot_data.prop);
 +
@@ -1584,7 +1604,11 @@
 +    // GNX-UG: an underground cell gets GNX's own values for everything it leaves out
 +    if (variable_struct_exists(arg0, "category") && string(arg0.category) == "ug_breed")
 +        gnx_ug_fill_defaults(arg0, arg1);
-+    
++
++    // GNX-SEATS (1.5.3.5): a cell with several captives draws them itself; without human_spr it gets empty tables
++    if (gnx_seats_json(arg0))
++        gnx_seats_fill_defaults(arg0);
++
 +    // A new cell (not a vanilla patch) needs a complete physical block; reject it instead of crashing
 +    var _cn = variable_struct_exists(arg0, "name") ? arg0.name : ("h_type " + string(_h));
 +
@@ -1709,8 +1733,26 @@
 +    // GNX-BYCLASS: gnx_milk_tables builds the tables (strip, own clock, frames) of one milk_spr block: the
 +    // cell's own here, a class's own below
 +    var _mfr = undefined;
++    // GNX-SEATS (1.5.3.5): physical.prisoners, read before monster_art (gnx_art_solo_check looks for the seats).
++    // GNX-FIX: a cell whose prisoners cannot be used is not registered (it kept one captive with empty tables)
++    if (!gnx_seats_parse(arg0, _cn, _cp, _phys, _sprites_dict, _base_dir))
++    {
++        gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "': its physical.prisoners cannot be used (see the errors before) - cell skipped");
++        // ? : the name it was given in the name map, when it has one
++        gnx_name_map_drop(global.gnx_cell_name_to_id, arg1, variable_struct_exists(arg0, "name") ? arg0.name : "", _h);
++        exit;
++    }
 +    gnx_cell_parse_milk(arg0, _base_dir, _cell, _cn, _cp, _gnx_ug_scene, _mfr, _sprites_dict, _char_row);
 +    gnx_cell_parse_underground_and_props(arg0, arg1, _base_dir, _cell, _cn, _cp, _h, _phys, _sprites_dict);
++    
++    // F1 (port decision): monsters joining a tentacle scene (F58) and seats do not work together yet: a mod error,
++    // the cell keeps its seats
++    if (variable_struct_exists(_cp, "gnx_seats") && variable_struct_exists(_cp, "gnx_join") && _cp.gnx_join)
++    {
++        gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "': monsters_join does not work with physical.prisoners (several captives) yet; monsters_join ignored");
++        _cp.gnx_join = false;
++    }
++    
 +    ds_map_add(global.cell_registry, _h, _cell);
 +    var _log2 = gnx_log_open();
 +    gnx_log_write(_log2, "[GNX] cell sprites h=" + string(_h) + ":");
@@ -2268,8 +2310,11 @@
 +    if (variable_struct_exists(_cp, "gnx_places") && _cp.gnx_places && variable_struct_exists(_cp, "gnx_inter_end") && is_struct(_cp.gnx_inter_end))
 +        gnx_frames_check_ej_end(arg0, _cn, _sprites_dict, _cp.gnx_inter_end, _cell);
 +
-+    // F37: other loop poses, picked at random at each loop start (after human_spr and monster_art, which they copy)
-+    if (variable_struct_exists(arg0, "loop_variants"))
++    // F37: other loop poses, picked at random at each loop start (after human_spr and monster_art, which they copy).
++    // F1 (port decision): not with seats (physical.prisoners) yet: a mod error, the cell keeps its seats
++    if (variable_struct_exists(arg0, "loop_variants") && variable_struct_exists(_cp, "gnx_seats"))
++        gnx_report_mod_error("Cell '" + string(_cn) + "': loop_variants does not work with physical.prisoners (several captives) yet; loop_variants ignored");
++    else if (variable_struct_exists(arg0, "loop_variants"))
 +        gnx_cell_parse_loop_variants(arg0, _cell, _sprites_dict, _base_dir, "Cell '" + string(_cn) + "'", _h);
 +
 +    _cell.mod_name = arg1;
@@ -6383,6 +6428,536 @@
 +
 +    var _b = variable_struct_get(_rc.gnx_cell_bonus, _key);
 +    return [max(0, 1 + _b[0]), max(0, 1 + _b[1])];
++}
++
++// Mav (1.5.4.5): several captives in one cell (physical.prisoners, F1), ported
++/// GNX-SEATS (1.5.3.5): true when raw cell entry arg0 declares several captives (physical.prisoners)
++function gnx_seats_json(arg0)
++{
++    // && = and: a physical block that is an object and holds the key
++    return is_struct(arg0) && variable_struct_exists(arg0, "physical") && is_struct(arg0.physical) && variable_struct_exists(arg0.physical, "prisoners");
++}
++
++
++/// GNX-SEATS: an empty table of the captive's body layers (fixed mode: -1 = nothing drawn)
++function gnx_seats_blank_table()
++{
++    return
++    {
++        spr_array: [-1, -1, -1, -1, -1, -1, -1],
++        spr_c_array: [-1, -1, -1, -1, -1, -1, -1]
++    };
++}
++
++
++/// GNX-SEATS: raw cell entry arg0 with prisoners and no human_spr gets empty fixed tables: the captives are
++/// drawn from physical.prisoners (gnx_seats_draw), so the game's body layers draw nothing, and the checks for
++/// a cell's captive tables (phase_1, phase_2, one per intermission it plays) find what they look for
++function gnx_seats_fill_defaults(arg0)
++{
++    if (variable_struct_exists(arg0, "human_spr"))
++        exit;
++    
++    var _h =
++    {
++        mode: "fixed",
++        base_body: "standard",
++        phase_1: gnx_seats_blank_table(),
++        phase_2: gnx_seats_blank_table()
++    };
++    
++    if (variable_struct_exists(arg0.physical, "intermissions") && is_struct(arg0.physical.intermissions))
++    {
++        var _ik = variable_struct_get_names(arg0.physical.intermissions);
++        
++        for (var i = 0; i < array_length(_ik); i++)
++        {
++            // ! = not: a comment key is no intermission
++            if (!gnx_art_is_comment(_ik[i]))
++                variable_struct_set(_h, "phase_" + _ik[i], gnx_seats_blank_table());
++        }
++    }
++    
++    arg0.human_spr = _h;
++}
++
++
++/// GNX-SEATS: whether strip arg0 of a seat has the frames the cell plays for it (arg1); a single frame (a
++/// still) always fits. arg2 = where it is, for the mod error. True when it fits.
++function gnx_seats_frames_ok(arg0, arg1, arg2)
++{
++    // -1: no strip given
++    if (arg0 == -1)
++        return true;
++    
++    var _n = gnx_sprite_get_number(arg0);
++    
++    // == : the cell's count; == 1: a still
++    if (_n == arg1 || _n == 1)
++        return true;
++    
++    gnx_report_mod_error(arg2 + ": has " + string(_n) + " frames, the cell plays " + string(arg1) + " there");
++    return false;
++}
++
++
++/// part of gnx_seats_parse: the phase pictures of seat object arg0 (arg1 = where it is, for the mod errors; arg2 =
++/// [phase keys, frames each needs (-2 = an intermission), the cell's intermission blocks]; arg3 / arg4 = the cell's
++/// sprites and folder): a struct key -> sprite, the missing phases filled in; undefined (a mod error) without idle or
++/// loop
++function gnx_seat_phase_sprites(arg0, arg1, arg2, arg3, arg4)
++{
++    var _e = arg0;
++    var _ws = arg1;
++    var _keys = arg2[0];
++    var _need = arg2[1];
++    var _iblk = arg2[2];
++    var _sprites_dict = arg3;
++    var _base_dir = arg4;
++    var _spr = {};
++    
++    for (var k = 0; k < array_length(_keys); k++)
++    {
++        var _key = _keys[k];
++        var _v = -1;
++        
++        if (variable_struct_exists(_e, _key))
++        {
++            _v = gnx_resolve_layer_sprite(variable_struct_get(_e, _key), _sprites_dict, _base_dir);
++            
++            // -1: a name that is no sprite of the cell (nor of the game)
++            if (_v == -1)
++                gnx_report_mod_error(_ws + "." + _key + ": sprite '" + string(variable_struct_get(_e, _key)) + "' not found");
++            
++            // -2: an intermission; ! = not: the cell does not play it (physical.intermissions)
++            if (_v != -1 && _need[k] == -2 && !is_struct(_iblk[k]))
++            {
++                gnx_report_mod_error(_ws + "." + _key + ": not played on this cell (needs physical.intermissions." + _key + ((_key == "ej_end") ? ", and independent places" : "") + "); ignored");
++                _v = -1;
++            }
++            
++            if (_v != -1)
++                gnx_seats_frames_ok(_v, (_need[k] == -2) ? _iblk[k].frames : _need[k], _ws + "." + _key);
++        }
++        
++        variable_struct_set(_spr, _key, _v);
++    }
++    
++    // || = or: a seat needs her idle and her loop
++    if (_spr.idle == -1 || _spr.loop == -1)
++    {
++        gnx_report_mod_error(_ws + " needs \"idle\" and \"loop\"; the prisoners are ignored");
++        return undefined;
++    }
++    
++    // what a missing phase shows instead: start the idle; loop_solo, ej the loop; the intermissions the
++    // phase they lead from or into (idle_start the start, start_loop the loop, loop_ej and ej_end the ej)
++    if (_spr.start == -1)
++        _spr.start = _spr.idle;
++    
++    if (_spr.loop_solo == -1)
++        _spr.loop_solo = _spr.loop;
++    
++    if (_spr.ej == -1)
++        _spr.ej = _spr.loop;
++    
++    if (_spr.idle_start == -1)
++        _spr.idle_start = _spr.start;
++    
++    if (_spr.start_loop == -1)
++        _spr.start_loop = _spr.loop;
++    
++    if (_spr.loop_ej == -1)
++        _spr.loop_ej = _spr.ej;
++    
++    if (_spr.ej_end == -1)
++        _spr.ej_end = _spr.ej;
++    
++    return _spr;
++}
++
++
++/// GNX-SEATS: reads physical.prisoners of the cell being registered into _cp.gnx_seats: one entry per seat,
++/// { spr, hs, sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y }. A seat draws her captive either with phase keys
++/// (spr: { phase: sprite }, every phase filled: a missing one takes the art it falls back to) or with captive
++/// tables of her own (hs: her human_spr, read as a cell's, gnx_seat_hs_parse); the other one is undefined.
++/// Squirt and splash come from the seat's own keys (gnx_seat_fx_parse). arg0 = the raw cell, _cn = its name,
++/// _cp = its physical, _phys = the raw physical, _sprites_dict / _base_dir = its sprites. The seats need
++/// independent places (each captive plays with the monster of her place) and one place per seat. Returns false
++/// after a mod error that leaves the prisoners unusable (the cell is then not registered), else true.
++function gnx_seats_parse(arg0, _cn, _cp, _phys, _sprites_dict, _base_dir)
++{
++    // no prisoners: an ordinary cell, nothing wrong
++    if (!variable_struct_exists(_phys, "prisoners"))
++        return true;
++    
++    var _who = "Cell '" + string(_cn) + "': physical.prisoners";
++    var _pr = _phys.prisoners;
++    
++    // a list of 2 or 3 seats (monster_art has placement blocks 0-2); || = or
++    if (!is_array(_pr) || array_length(_pr) < 2 || array_length(_pr) > 3)
++    {
++        gnx_report_mod_error(_who + " must be a list of 2 or 3 captives (one object per seat); ignored");
++        return false;
++    }
++    
++    var _n = array_length(_pr);
++    
++    // ! = not: each captive plays with the monster of her own place
++    if (!_cp.gnx_places)
++    {
++        gnx_report_mod_error(_who + " needs \"scr_h\": [\"scr_slot_h_gnx_places\"] (independent places: each captive plays with the monster of her place); ignored");
++        return false;
++    }
++    
++    // != : one monster place per seat
++    if (gnx_json_num(_phys.max_mon_num, 0) != _n)
++    {
++        gnx_report_mod_error(_who + " has " + string(_n) + " captives, so max_mon_num must be " + string(_n) + " (one monster place per captive); ignored");
++        return false;
++    }
++    
++    // the frames the cell plays: start, idle and loop (its physical.frames, else 2, 2 and 5 as vanilla)
++    var _pf = variable_struct_exists(_cp, "gnx_phase_frames") ? _cp.gnx_phase_frames : [-1, -1, -1];
++    var _f_start = (_pf[0] >= 1) ? _pf[0] : 2;
++    var _f_idle = (_pf[1] >= 1) ? _pf[1] : 2;
++    var _f_loop = (_pf[2] >= 1) ? _pf[2] : 5;
++    // the intermissions it plays: idle_start, start_loop, loop_ej (gnx_inter 0-2) and ej_end (-1 = not played)
++    var _inter = (variable_struct_exists(_cp, "gnx_inter") && is_array(_cp.gnx_inter)) ? _cp.gnx_inter : [-1, -1, -1, -1];
++    var _iend = variable_struct_exists(_cp, "gnx_inter_end") ? _cp.gnx_inter_end : -1;
++    var _keys = ["idle", "start", "loop", "loop_solo", "ej", "idle_start", "start_loop", "loop_ej", "ej_end"];
++    // the frames each key's strip needs; -2 = an intermission, read below
++    var _need = [_f_idle, _f_start, _f_loop, _f_loop, _f_loop, -2, -2, -2, -2];
++    var _iblk = [-1, -1, -1, -1, -1, _inter[0], _inter[1], _inter[2], _iend];
++    // the other keys of a seat: her own captive tables, her squirt and her splash
++    var _more = ["human_spr", "sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y"];
++    var _out = [];
++    
++    for (var s = 0; s < _n; s++)
++    {
++        var _e = _pr[s];
++        var _ws = _who + "[" + string(s) + "]";
++        
++        if (!is_struct(_e))
++        {
++            gnx_report_mod_error(_ws + " must be an object like { \"idle\": \"gnx:p1_idle\", \"loop\": \"gnx:p1_loop\" }; the prisoners are ignored");
++            return false;
++        }
++        
++        var _names = variable_struct_get_names(_e);
++        
++        for (var k = 0; k < array_length(_names); k++)
++        {
++            // ! = not: neither a comment nor a key a seat has
++            if (!gnx_art_is_comment(_names[k]) && !array_contains(_keys, _names[k]) && !array_contains(_more, _names[k]))
++                gnx_report_mod_error(_ws + ": unknown key '" + _names[k] + "' (phases: idle, start, loop, loop_solo, ej, idle_start, start_loop, loop_ej, ej_end; or human_spr; and sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y); ignored");
++        }
++        
++        var _spr = undefined;
++        var _hs = undefined;
++        // her squirt and splash, the same for both ways of drawing her
++        var _fx = gnx_seat_fx_parse(_e, _ws, _phys);
++        
++        if (variable_struct_exists(_e, "human_spr"))
++        {
++            // her own captive tables; frames: start, idle, loop, ej (the loop's count), birth
++            _hs = gnx_seat_hs_parse(_e.human_spr, _ws + ".human_spr", _sprites_dict, _base_dir, [_f_start, _f_idle, _f_loop, _f_loop, 2], _cn + "' seat '" + string(s + 1));
++            
++            if (_hs == undefined)
++            {
++                gnx_report_mod_error(_ws + ": the prisoners are ignored");
++                return false;
++            }
++            
++            // phase keys next to it draw nothing: her art is in human_spr
++            for (var k = 0; k < array_length(_keys); k++)
++            {
++                if (variable_struct_exists(_e, _keys[k]))
++                    gnx_report_mod_error(_ws + ": has human_spr, so '" + _keys[k] + "' is ignored (put that art into human_spr)");
++            }
++            
++            array_push(_out, { spr: _spr, hs: _hs, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
++            continue;
++        }
++        
++        // her phase pictures (undefined: no idle or loop, a mod error was reported)
++        _spr = gnx_seat_phase_sprites(_e, _ws, [_keys, _need, _iblk], _sprites_dict, _base_dir);
++        
++        if (_spr == undefined)
++            return false;
++        
++        array_push(_out, { spr: _spr, hs: _hs, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
++    }
++    
++    _cp.gnx_seats = _out;
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX] cell '" + string(_cn) + "': " + string(_n) + " prisoners (seats)\n");
++    gnx_log_close(_l);
++    return true;
++}
++
++
++/// GNX-SEATS: a seat's own captive tables: human_spr object arg0 (raw JSON; arg1 = where it is, for the mod
++/// errors), read as a cell's human_spr (gnx_cell_resolve_human_spr): mode fixed or class_map, with by_class,
++/// by_mon_type, leg entries, phase_0 ... phase_3 and the intermission tables, plus the seat phases a cell does
++/// not have: phase_loop_solo and phase_ej_end (gnx_seat_hs_extras). arg2 / arg3 = the cell's sprites and folder,
++/// arg4 = frames [start, idle, loop, ej, birth] for the strip check, arg5 = the label of the cell and seat in
++/// that check's messages. Returns the tables, or undefined after a mod error.
++function gnx_seat_hs_parse(arg0, arg1, arg2, arg3, arg4, arg5)
++{
++    // ! = not: no object
++    if (!is_struct(arg0))
++    {
++        gnx_report_mod_error(arg1 + " must be an object like { \"mode\": \"fixed\", \"phase_1\": {...}, \"phase_2\": {...} }");
++        return undefined;
++    }
++    
++    // ? : its mode as text, else none
++    var _mode = variable_struct_exists(arg0, "mode") ? string(arg0.mode) : "";
++    
++    // != && != : only the modes whose tables the mod draws (base+class draws the game's body, for one cell)
++    if (_mode != "fixed" && _mode != "class_map")
++    {
++        gnx_report_mod_error(arg1 + ": mode must be \"fixed\" or \"class_map\" (it is \"" + _mode + "\")");
++        return undefined;
++    }
++    
++    var _out = { mode: _mode, base_body: variable_struct_exists(arg0, "base_body") ? string(arg0.base_body) : "standard" };
++    gnx_cell_resolve_human_spr(arg3, _out, arg0, arg2);
++    
++    if (_mode == "fixed")
++    {
++        gnx_seat_hs_extras(arg0, _out, arg2, arg3);
++    }
++    else
++    {
++        // variable_struct_get(.., "default"): default is a GML keyword, so it cannot be written as .default
++        if (variable_struct_exists(arg0, "default") && is_struct(variable_struct_get(arg0, "default")) && variable_struct_exists(_out, "default"))
++            gnx_seat_hs_extras(variable_struct_get(arg0, "default"), variable_struct_get(_out, "default"), arg2, arg3);
++        
++        if (variable_struct_exists(arg0, "classes") && is_struct(arg0.classes) && variable_struct_exists(_out, "classes"))
++        {
++            var _ck = variable_struct_get_names(arg0.classes);
++            
++            for (var k = 0; k < array_length(_ck); k++)
++            {
++                var _raw = variable_struct_get(arg0.classes, _ck[k]);
++                
++                if (!is_struct(_raw))
++                    continue;
++                
++                // the key the entry was kept under: a class ref is its class number once that class is known
++                var _rid = ds_map_find_value(global.gnx_class_name_to_id, _ck[k]);
++                var _rk = (_rid != undefined) ? string(_rid) : _ck[k];
++                
++                if (variable_struct_exists(_out.classes, _rk))
++                    gnx_seat_hs_extras(_raw, variable_struct_get(_out.classes, _rk), arg2, arg3);
++            }
++        }
++    }
++    
++    // || = or: fixed needs its idle and loop tables, as a cell's
++    if (_mode == "fixed" && (!variable_struct_exists(_out, "phase_1") || !variable_struct_exists(_out, "phase_2")))
++    {
++        gnx_report_mod_error(arg1 + ": mode fixed needs phase_1 (idle) and phase_2 (loop)");
++        return undefined;
++    }
++    
++    // class_map needs a default entry or at least one class entry
++    if (_mode == "class_map" && !variable_struct_exists(_out, "default") && (!variable_struct_exists(_out, "classes") || array_length(variable_struct_get_names(_out.classes)) == 0))
++    {
++        gnx_report_mod_error(arg1 + ": mode class_map needs \"default\" or \"classes\"");
++        return undefined;
++    }
++    
++    // the strips against the frames the cell plays (base_body "big": her start table, phase_0, is drawn too)
++    gnx_frames_check_strips({ human_spr: arg0, physical: { max_mon_num: 0 } }, arg5, arg2, arg4, false, "big");
++    return _out;
++}
++
++
++/// GNX-SEATS: the seat phase tables of JSON table block arg0 (a fixed human_spr, or one class_map entry) into its
++/// read block arg1: phase_loop_solo and phase_ej_end, read as phase_0 ... phase_3 are. A leg entry of arg1 gets its
++/// own, else the entry's, as it gets the other tables (gnx_cmap_resolve_legs). arg2 / arg3 = sprites and folder.
++function gnx_seat_hs_extras(arg0, arg1, arg2, arg3)
++{
++    var _ek = ["phase_loop_solo", "phase_ej_end"];
++    
++    for (var k = 0; k < array_length(_ek); k++)
++    {
++        // && = and: the key is there and holds an object
++        if (variable_struct_exists(arg0, _ek[k]) && is_struct(variable_struct_get(arg0, _ek[k])))
++            variable_struct_set(arg1, _ek[k], gnx_resolve_special_phase(variable_struct_get(arg0, _ek[k]), arg2, arg3));
++    }
++    
++    var _legs = gnx_cmap_legs(arg0);
++    
++    for (var g = 0; g < array_length(_legs); g++)
++    {
++        // the leg entry as gnx_cmap_resolve_legs read it
++        var _lo = variable_struct_exists(arg1, _legs[g][0]) ? variable_struct_get(arg1, _legs[g][0]) : undefined;
++        
++        if (!is_struct(_lo))
++            continue;
++        
++        for (var k2 = 0; k2 < array_length(_ek); k2++)
++        {
++            if (variable_struct_exists(_legs[g][1], _ek[k2]) && is_struct(variable_struct_get(_legs[g][1], _ek[k2])))
++                variable_struct_set(_lo, _ek[k2], gnx_resolve_special_phase(variable_struct_get(_legs[g][1], _ek[k2]), arg2, arg3));
++            else if (variable_struct_exists(arg1, _ek[k2]) && !variable_struct_exists(_lo, _ek[k2]))
++                variable_struct_set(_lo, _ek[k2], variable_struct_get(arg1, _ek[k2]));
++        }
++    }
++}
++
++
++/// GNX-SEATS: the squirt and splash of a seat: its raw JSON arg0 (arg1 = where it is, for the mod errors; arg2 =
++/// the raw physical, for sp_spr) as { sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y }, the keys of a cell (guide
++/// 9.8) for this seat: sq_x / sp_x -1 = none, which a seat without them also gets. A y may be one number or a list
++/// [normal, anal]; it is kept as a list of two.
++function gnx_seat_fx_parse(arg0, arg1, arg2)
++{
++    var _o = { sq_x: -1, sq_y: [0, 0], sp_x: -1, sp_y: [0, 0], sp_anim_x: 0, sp_anim_y: 0 };
++    var _nk = ["sq_x", "sp_x", "sp_anim_x", "sp_anim_y"];
++    
++    for (var k = 0; k < array_length(_nk); k++)
++    {
++        if (!variable_struct_exists(arg0, _nk[k]))
++            continue;
++        
++        // -1234567 is a marker: gnx_json_num gives it back only when the value holds no number
++        var _num = gnx_json_num(variable_struct_get(arg0, _nk[k]), -1234567);
++        
++        if (_num == -1234567)
++            gnx_report_mod_error(arg1 + "." + _nk[k] + " must be a number; ignored");
++        else
++            variable_struct_set(_o, _nk[k], _num);
++    }
++    
++    var _xk = ["sq_x", "sp_x"];
++    var _yk = ["sq_y", "sp_y"];
++    
++    for (var k2 = 0; k2 < 2; k2++)
++    {
++        var _xv = variable_struct_get(_o, _xk[k2]);
++        
++        // ! = not: no y; an x in use needs one
++        if (!variable_struct_exists(arg0, _yk[k2]))
++        {
++            if (_xv != -1)
++            {
++                gnx_report_mod_error(arg1 + " has " + _xk[k2] + " but no " + _yk[k2] + "; that effect is off");
++                variable_struct_set(_o, _xk[k2], -1);
++            }
++            
++            continue;
++        }
++        
++        var _yv = variable_struct_get(arg0, _yk[k2]);
++        // ? : a list as it is, one number as a list of one
++        var _list = is_array(_yv) ? _yv : [_yv];
++        var _ok = array_length(_list) >= 1;
++        
++        for (var i = 0; i < array_length(_list); i++)
++        {
++            if (gnx_json_num(_list[i], -1234567) == -1234567)
++                _ok = false;
++        }
++        
++        if (!_ok)
++        {
++            gnx_report_mod_error(arg1 + "." + _yk[k2] + " must be a number or a list of numbers [normal, anal]; that effect is off");
++            variable_struct_set(_o, _xk[k2], -1);
++            continue;
++        }
++        
++        // >= 2: its own anal y, else the one y for both
++        var _y0 = gnx_json_num(_list[0], 0);
++        var _y1 = (array_length(_list) >= 2) ? gnx_json_num(_list[1], 0) : _y0;
++        variable_struct_set(_o, _yk[k2], [_y0, _y1]);
++    }
++    
++    // a splash needs the cell's splash sprite (physical.sp_spr; gnx_opt gives -1 when there is none)
++    if (_o.sp_x != -1 && gnx_opt(arg2, "sp_spr", -1) == -1)
++    {
++        gnx_report_mod_error(arg1 + " has sp_x, but the cell has no physical.sp_spr (the splash sprite, e.g. \"spr_sp_v_start\"); no splash");
++        _o.sp_x = -1;
++    }
++    
++    return _o;
++}
++
++
++/// GNX-SEATS: the class refs in the class_map tables of the seats of cell arg0 (registry entry; arg1 = its h_type)
++/// that were not known when it loaded (a class of a mod loaded after it) become class numbers, as
++/// scr_gnx_deferred_resolve_class_map does for the cell's own human_spr
++function gnx_seats_deferred_classes(arg0, arg1)
++{
++    // ! = not: no seats in this cell
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "physical") || !variable_struct_exists(arg0.physical, "gnx_seats") || !is_array(arg0.physical.gnx_seats))
++        exit;
++    
++    var _seats = arg0.physical.gnx_seats;
++    
++    for (var s = 0; s < array_length(_seats); s++)
++    {
++        var _hs = _seats[s].hs;
++        
++        // && = and: a class_map table set with class entries
++        if (!is_struct(_hs) || _hs.mode != "class_map" || !variable_struct_exists(_hs, "classes") || !is_struct(_hs.classes))
++            continue;
++        
++        var _keys = variable_struct_get_names(_hs.classes);
++        
++        for (var k = 0; k < array_length(_keys); k++)
++        {
++            // string_pos: a ref ("folder.Class") holds a dot, a class number does not
++            if (string_pos(".", _keys[k]) <= 0)
++                continue;
++            
++            var _rid = ds_map_find_value(global.gnx_class_name_to_id, _keys[k]);
++            
++            if (_rid != undefined)
++            {
++                var _val = variable_struct_get(_hs.classes, _keys[k]);
++                variable_struct_remove(_hs.classes, _keys[k]);
++                variable_struct_set(_hs.classes, string(_rid), _val);
++            }
++            else
++            {
++                var _log = gnx_log_open();
++                gnx_log_write(_log, "[GNX-WARN] class_map h=" + string(arg1) + " seat " + string(s + 1) + " unresolved ref: " + _keys[k] + "\n");
++                gnx_log_close(_log);
++            }
++        }
++    }
++}
++
++
++/// GNX-SEATS: drops the names a cell was given in name map arg0 (gnx_name_map_add: arg1 = mod folder, arg2 = its
++/// name) when they name cell arg3, for a cell that is not registered after all
++function gnx_name_map_drop(arg0, arg1, arg2, arg3)
++{
++    // ! = not: a cell without a name has none
++    if (!is_string(arg2) || arg2 == "")
++        exit;
++    
++    var _keys = [arg1 + "." + arg2];
++    var _m = global.gnx_loading_manifest;
++    
++    // the names under the manifest's mod_id and name, as gnx_name_map_add adds them
++    if (is_struct(_m) && variable_struct_exists(_m, "mod_id") && is_string(_m.mod_id))
++        array_push(_keys, _m.mod_id + "." + arg2);
++    
++    if (is_struct(_m) && variable_struct_exists(_m, "name") && is_string(_m.name))
++        array_push(_keys, _m.name + "." + arg2);
++    
++    for (var k = 0; k < array_length(_keys); k++)
++    {
++        // && = and: the name is there and names this cell
++        if (ds_map_exists(arg0, _keys[k]) && ds_map_find_value(arg0, _keys[k]) == arg3)
++            ds_map_delete(arg0, _keys[k]);
++    }
 +}
 +
 +enum UnknownEnum

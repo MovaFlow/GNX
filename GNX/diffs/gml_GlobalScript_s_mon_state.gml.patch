@@ -15,7 +15,7 @@
      if (mon_data.ff)
      {
          mon_data.ff = false;
-@@ -191,23 +199,27 @@
+@@ -191,23 +199,29 @@
      
      if (mon_data.placement_num == 0)
      {
@@ -24,7 +24,8 @@
 +        var _gnx_cs_ok = gnx_is_live_inst(mon_data.carry_start_id);
 +        var _gnx_ce_ok = gnx_is_live_inst(mon_data.carry_end_id);
 +
-+        if (_gnx_cs_ok && _gnx_ce_ok && mon_data.slot_id.slot_data.anim_struct != -1 && mon_data.carry_start_id.slot_data.anim_struct != -1 && mon_data.carry_start_id.unit_data != -1 && mon_data.carry_end_id.slot_data.anim_struct != -1 && mon_data.carry_end_id.unit_data == -1)
++        // GNX-FIX: in a cell with seats, the seat it comes for must still hold its captive (gnx_seat_carry_ok)
++        if (_gnx_cs_ok && _gnx_ce_ok && mon_data.slot_id.slot_data.anim_struct != -1 && mon_data.carry_start_id.slot_data.anim_struct != -1 && mon_data.carry_start_id.unit_data != -1 && gnx_seat_carry_ok(mon_data.carry_start_id) && mon_data.carry_end_id.slot_data.anim_struct != -1 && mon_data.carry_end_id.unit_data == -1)
          {
          }
          else
@@ -34,6 +35,7 @@
              {
                  mon_data.carry_start_id.slot_data.load = false;
                  mon_data.carry_start_id.slot_data.carry = false;
++                gnx_seat_carry_drop(mon_data.carry_start_id);  // GNX-FIX: the job's seat and call-off go
              }
              
 -            if (mon_data.carry_end_id != -1)
@@ -47,7 +49,7 @@
              with (mon_data.slot_id)
                  scr_unit_removal(false, true, true, false, -1);
          }
-@@ -216,6 +228,14 @@
+@@ -216,6 +230,14 @@
  
  function scr_mon_state_carry()
  {
@@ -62,10 +64,14 @@
      if (mon_data.ff)
      {
          mon_data.ff = false;
-@@ -252,12 +272,30 @@
+@@ -251,13 +273,33 @@
+     
      if (mon_data.carry_start_id != -1)
      {
-         if (mon_data.slot_id.slot_data.anim_struct != -1 && mon_data.carry_start_id != -1 && mon_data.carry_end_id != -1 && mon_data.carry_start_id.slot_data.anim_struct != -1 && mon_data.carry_start_id.unit_data != -1 && mon_data.carry_end_id.slot_data.anim_struct != -1 && mon_data.carry_end_id.unit_data == -1)
+-        if (mon_data.slot_id.slot_data.anim_struct != -1 && mon_data.carry_start_id != -1 && mon_data.carry_end_id != -1 && mon_data.carry_start_id.slot_data.anim_struct != -1 && mon_data.carry_start_id.unit_data != -1 && mon_data.carry_end_id.slot_data.anim_struct != -1 && mon_data.carry_end_id.unit_data == -1)
++        // GNX-FIX: in a cell with seats, the seat it came for must still hold its captive (gnx_seat_carry_ok); else it
++        // is called off below (_slot_id -1) and never takes the captive of another seat
++        if (mon_data.slot_id.slot_data.anim_struct != -1 && mon_data.carry_start_id != -1 && mon_data.carry_end_id != -1 && mon_data.carry_start_id.slot_data.anim_struct != -1 && mon_data.carry_start_id.unit_data != -1 && gnx_seat_carry_ok(mon_data.carry_start_id) && mon_data.carry_end_id.slot_data.anim_struct != -1 && mon_data.carry_end_id.unit_data == -1)
 +        {
              _slot_id = mon_data.carry_start_id;
 +        }
@@ -94,7 +100,28 @@
      }
      else if (mon_data.slot_id.slot_data.anim_struct != -1 && mon_data.slot_id.unit_data == -1)
      {
-@@ -407,6 +445,14 @@
+@@ -300,6 +342,12 @@
+                 switch (_slot_id)
+                 {
+                     case mon_data.carry_start_id:
++                        // GNX-SEATS (1.5.3.5): in a cell with prisoners, the captive it came for (gnx_seat_carry_mark).
++                        // GNX-FIX: false = her seat is empty: nobody is taken (break leaves the switch), and the check
++                        // above calls the carrier off in its next step (! = not)
++                        if (!gnx_seat_carry_focus(mon_data.carry_start_id))
++                            break;
++                        
+                         var _unit_data = mon_data.carry_start_id.unit_data;
+                         _slot_id = mon_data.carry_start_id;
+                         
+@@ -389,6 +437,7 @@
+         {
+             mon_data.carry_start_id.slot_data.load = false;
+             mon_data.carry_start_id.slot_data.carry = false;
++            gnx_seat_carry_drop(mon_data.carry_start_id);  // GNX-FIX: the job's seat and call-off go
+         }
+         
+         if (mon_data.carry_end_id != -1)
+@@ -407,6 +456,14 @@
  
  function scr_mon_state_carry_idle()
  {
@@ -109,7 +136,7 @@
      if (mon_data.ff)
      {
          mon_data.ff = false;
-@@ -417,13 +463,25 @@
+@@ -417,13 +474,25 @@
      if (array_length(mon_data.slot_id.h_unit_list) > 1)
      {
          var _follow_id = mon_data.slot_id.slot_data.mon_placement[0];
@@ -137,7 +164,7 @@
      if (mon_data.ff)
      {
          mon_data.ff = false;
-@@ -433,7 +491,7 @@
+@@ -433,7 +502,7 @@
          depth = -800;
          var _floor = mon_data.slot_id.slot_data.slot_floor;
          var _pos = ds_list_find_index(global.slot_list[_floor], mon_data.slot_id);
@@ -146,7 +173,7 @@
          var _start_id = ds_list_find_value(global.slot_list[_floor], max(0, _pos - (_range * 2)));
          var _end_id = ds_list_find_value(global.slot_list[_floor], min(ds_list_size(global.slot_list[_floor]) - 1, _pos + (_range * 2)));
          var _x = choose(_start_id.x, _end_id.x + _end_id.image_xscale);
-@@ -454,7 +512,7 @@
+@@ -454,7 +523,7 @@
          x = mon_data.xto;
          var _floor = mon_data.slot_id.slot_data.slot_floor;
          var _pos = ds_list_find_index(global.slot_list[_floor], mon_data.slot_id);

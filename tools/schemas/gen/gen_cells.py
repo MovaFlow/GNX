@@ -77,7 +77,7 @@ mon_phase = obj({"head": HEAD, "body": VARIANTS, "hand": VARIANTS, "pen": SPR, "
                 "Monster sprites of a loop / ej / intermission phase (guide C.2).")
 mon_spr = {"type": "object", "description": "Monster sprites per phase (guide C.1).",
            "properties": dict({"start": {"$ref": "#/definitions/mon_start"}},
-                              **{k: {"$ref": "#/definitions/mon_phase"} for k in ("loop", "ej", "idle_start", "start_loop", "loop_ej", "ej_birth", "ej_end")}),
+                              **{k: {"$ref": "#/definitions/mon_phase"} for k in ("loop", "ej", "idle_start", "start_loop", "loop_ej", "ej_birth", "ej_end", "loop_solo")}),
            **OPEN}
 
 monster_art = {"type": "object", "description": "This cell's monster sprites, per monster and phase (guide 10.8 and 10.9)."}
@@ -124,6 +124,13 @@ physical = obj({
     "remove_spent": B,
     "scene_repeat": {"description": "Rounds of loop and ejaculation a monster stays for, each paid (guide 9.9): a number or [min, max], 1-20.", "type": ["integer", "array"]},
     "remove_bosses": B,
+    "prisoners": {"type": "array", "minItems": 2, "maxItems": 3,
+                  "description": "Several captives in this cell (guide 11.6, new in 1.6): one object per seat; seat n plays with the monster of place n. Needs scr_h [\"scr_slot_h_gnx_places\"] and max_mon_num = the number of seats.",
+                  "items": {"type": "object", "properties": dict(
+                      {k: SPR for k in ("idle", "start", "loop", "loop_solo", "ej", "idle_start", "start_loop", "loop_ej", "ej_end")},
+                      human_spr={"type": "object", "description": "Her own captive tables, as a cell's human_spr (fixed or class_map), plus phase_loop_solo and phase_ej_end."},
+                      sq_x=N, sq_y={"type": "array", "items": N}, sp_x=N, sp_y={"type": "array", "items": N}, sp_anim_x=N, sp_anim_y=N),
+                      "patternProperties": {"^_": {}}, "additionalProperties": False}},
 }, "How the cell behaves (guide 9).")
 
 # GNX-EVENT: the cell's triggers: "on_<action>" (core:<action>, from defaults to self), a hook or an event id

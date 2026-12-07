@@ -2163,7 +2163,7 @@ Positions are pixels from the cell's bottom-left corner: x to the right, negativ
 | `sp_anim_x`, `sp_anim_y` | Pixels the splash moves per body animation frame, to follow the body. | number | required |
 | `fx_floor` | Pixels below the floor line where the squirt drops and drips land; negative = above it. New in 1.5. | number | 0 (underground cells: pit depth − 4) |
 
-`sq_y` and `sp_y` must be lists even with one value (`[-30]`), which is then used for both cases. With a splash (`sp_x` not -1), set `sp_spr` too.
+`sq_y` and `sp_y` must be lists even with one value (`[-30]`), which is then used for both cases. With a splash (`sp_x` not -1), set `sp_spr` too. In a cell with several captives these positions go into each seat ([11.6](#116-several-captives-physicalprisoners)).
 
 ### 9.9 Optional keys
 
@@ -2563,6 +2563,7 @@ No family (`standard`, `giant` and so on) is written in a cell: the cell is its 
 | `loop_ej` | intermission between loop and ejaculation | `ej` merged with `loop` |
 | `ej_birth` | intermission after the ejaculation, into the birth | `ej` merged with `loop` |
 | `ej_end` | after the ejaculation, in cells with independent places ([11.5](#115-independent-places)) | `ej` merged with `loop` |
+| `loop_solo` | the loop of a pair alone in its loop, in a cell with several captives ([11.6](#116-several-captives-physicalprisoners), new in 1.6); a mod error in any other cell | `loop` |
 
 An intermission block is accepted only on a cell that plays that intermission: a mod cell that declares it in `physical.intermissions` ([§23](#23-intermissions)) (`ej_birth` also needs a cell with a birth scene, a tentacle or underground one), and for `ej_end` a cell with independent places and an `ej_end` entry. Vanilla cells have no intermissions, and a patch cannot add them, so such a block on a vanilla cell is a mod error (`Cell 3 monster_art.goblin.idle_start: not played on this cell`). The same goes for a cell that does not declare it. The error drops the whole monster block.
 
@@ -2878,6 +2879,217 @@ Each placement varies its speed by up to 10 % every cycle, so monsters that arri
 - Intermissions ([§23](#23-intermissions)) play per monster, with `ej_end` after the ejaculation; `physical.join_skip` and `physical.speed` work here too. New in 1.5.1, see [Independent places](#independent-places-intermissions-ej_end-join_skip-and-speed); in GNX 1.5.0 intermissions here are a mod error.
 
 > **When** `scr_h` holds other entries next to `scr_slot_h_gnx_places`, they are left out with a mod error, and the cell runs independent places with the places script alone. With `max_mon_num` below 1 it is a mod error, and the cell gets no monsters.
+
+### 11.6 Several captives (physical.prisoners)
+
+New in 1.6 (from Mav's GNX 1.5.4.5). A cell with `physical.prisoners` holds two or three captives. Each has a **seat**, and seat *n* plays with the monster of place *n* ([11.5](#115-independent-places)): every pair has its own start, loop and ejaculation, its own pay and its own pregnancy roll. A seat draws her captive in one of two ways:
+
+- **with her own `human_spr`**: body layers as in a single cell (head, breast, legs, leg part, cape, hair, clothing overlays and clothing variants), with `fixed` or `class_map`, `by_class`, `by_mon_type`, leg entries and every phase table;
+- **with phase keys** (`idle`, `loop`, …): one picture per phase.
+
+Either way she gets the `touch` and `enter` overlays of her own monster, and with `sq_*` / `sp_*` her own squirt and splash. Each captive has a MOD window of her own for her clothing.
+
+This example is an XL cell for two Liliths, each with her own ogre. Each seat has her own `human_spr`; for now the placeholder picture of each phase sits in the leg place of `spr_array`.
+
+```json
+{
+  "name": "L.DUO",
+  "category": "xl_breed",
+  "mon_types": [3],
+  "price": 800,
+  "spawn_info": { "coin": 3, "mood": 2, "coin_mul": true, "mood_mul": false },
+  "physical": {
+    "required_class": [8],
+    "allow_preg": true,
+    "max_mon_num": 2,
+    "mon_placements": [
+      [3],
+      [3]
+    ],
+    "anal": -1,
+    "slot_dirt_init": -1,
+    "layers": [
+      [8, -1, false, -1, false],
+      [9, -1, false, -1, false],
+      [6, -1, false, -1, false],
+      [10, -1, false, -1, false]
+    ],
+    "scr_idle": "scr_slot_h_state_idle",
+    "scr_h": ["scr_slot_h_gnx_places"],
+    "scr_draw": "scr_draw_slot_gnx",
+    "hand_x": [],
+    "hand_y": [],
+    "hand_xscale": [],
+    "hand_angle": [],
+    "sq_x": -1,
+    "sq_y": [0],
+    "sp_x": -1,
+    "sp_y": [0],
+    "sp_anim_x": 0,
+    "sp_anim_y": 0,
+    "sp_spr": "spr_sp_v_start",
+    "frames": { "idle": 2, "start": 2, "loop": 5 },
+    "intermissions": {
+      "idle_start": { "frames": 5, "speed": 6, "loops": 1 }
+    },
+    "prisoners": [
+      {
+        "human_spr": {
+          "mode": "fixed",
+          "base_body": "standard",
+          "phase_0": { "spr_array": [-1, -1, -1, -1, "gnx:Prisoner_1_start", -1, -1], "spr_c_array": [-1, -1, -1, -1, -1, -1, -1] },
+          "phase_1": { "spr_array": [-1, -1, -1, -1, "gnx:prisoner_1_idle", -1, -1], "spr_c_array": [-1, -1, -1, -1, -1, -1, -1] },
+          "phase_2": { "spr_array": [-1, -1, -1, -1, "gnx:prisoner_1_loop", -1, -1], "spr_c_array": [-1, -1, -1, -1, -1, -1, -1] },
+          "phase_loop_solo": { "spr_array": [-1, -1, -1, -1, "gnx:prisoner_1_loop_solo", -1, -1], "spr_c_array": [-1, -1, -1, -1, -1, -1, -1] },
+          "phase_idle_start": { "spr_array": [-1, -1, -1, -1, "gnx:Prisoner_1_intermission_idle_start", -1, -1], "spr_c_array": [-1, -1, -1, -1, -1, -1, -1] }
+        },
+        "sq_x": 37,
+        "sq_y": [-25],
+        "sp_x": 30,
+        "sp_y": [-20],
+        "sp_anim_x": 0,
+        "sp_anim_y": 0
+      },
+      {
+        "human_spr": {
+          "mode": "fixed",
+          "base_body": "standard",
+          "phase_0": { "spr_array": [-1, -1, -1, -1, "gnx:Prisoner_2_start", -1, -1], "spr_c_array": [-1, -1, -1, -1, -1, -1, -1] },
+          "phase_1": { "spr_array": [-1, -1, -1, -1, "gnx:prisoner_2_idle", -1, -1], "spr_c_array": [-1, -1, -1, -1, -1, -1, -1] },
+          "phase_2": { "spr_array": [-1, -1, -1, -1, "gnx:prisoner_2_loop", -1, -1], "spr_c_array": [-1, -1, -1, -1, -1, -1, -1] },
+          "phase_loop_solo": { "spr_array": [-1, -1, -1, -1, "gnx:prisoner_2_loop_solo", -1, -1], "spr_c_array": [-1, -1, -1, -1, -1, -1, -1] },
+          "phase_idle_start": { "spr_array": [-1, -1, -1, -1, "gnx:Prisoner_2_intermission_idle_start", -1, -1], "spr_c_array": [-1, -1, -1, -1, -1, -1, -1] }
+        },
+        "sq_x": 112,
+        "sq_y": [-25],
+        "sp_x": 105,
+        "sp_y": [-20],
+        "sp_anim_x": 0,
+        "sp_anim_y": 0
+      }
+    ]
+  },
+  "monster_art": {
+    "ogre": {
+      "placement": {
+        "0": {
+          "start": { "body": "gnx:Ogre_1_start" },
+          "loop": { "body": "gnx:Ogre_1_loop" },
+          "loop_solo": { "body": "gnx:Ogre_1_loop_solo" },
+          "ej": { "body": "gnx:Ogre_1_ej" },
+          "idle_start": { "body": "gnx:Ogre_1_intermission_idle_start" }
+        },
+        "1": {
+          "start": { "body": "gnx:Ogre_2_start" },
+          "loop": { "body": "gnx:Ogre_2_loop" },
+          "loop_solo": { "body": "gnx:Ogre_2_loop_solo" },
+          "ej": { "body": "gnx:Ogre_2_ej" },
+          "idle_start": { "body": "gnx:Ogre_2_intermission_idle_start" }
+        }
+      }
+    }
+  }
+}
+```
+
+(Every `gnx:` key also needs an entry in the cell's `sprites`. The example mod `MultiPrisoner` has the whole cell.)
+
+**What this example does**
+
+- `"category": "xl_breed"` makes a 150 px cell; `"required_class": [8]` lets only Lilith in.
+- `"max_mon_num": 2` with two ogre places and `"scr_h": ["scr_slot_h_gnx_places"]`: two independent places ([11.5](#115-independent-places)).
+- `prisoners` has two seats. Seat 1 (the first entry) plays with the ogre of place 0, seat 2 with the ogre of place 1, whose art is in the `placement` blocks of `monster_art`.
+- Each seat's `human_spr` is written as a cell's ([§10](#10-cell-sprites-human_spr-and-monster_art)). Its strips are the size of the whole cell, with her at her own spot in it; the ogres' strips are the same size, so a captive and her ogre are drawn over each other as one picture. Here only the leg place (`spr_array[4]`) holds a picture; head and breast strips go into places 1 and 2.
+- The `layers` list the body layers in the order each captive is drawn: legs, leg part, breast, head ([9.4](#94-layers-what-gets-drawn)).
+- Each seat squirts at its own `sq_x` / `sq_y` during its loop and leaves a splash at its own `sp_x` / `sp_y` after a scene, with the cell's `sp_spr`. The cell's own `sq_x` and `sp_x` stay `-1`.
+
+**The keys of a seat**
+
+| Key | What it is | Type | Default |
+|---|---|---|---|
+| `human_spr` | Her captive tables, as a cell's `human_spr`: mode `fixed` or `class_map` (below). | object | none: then the phase keys draw her |
+| `idle` … `ej_end` | One picture per phase (below), when the seat has no `human_spr`. | sprite | `idle` and `loop` required |
+| `sq_x`, `sq_y` | Her squirt during her loop and when her monster's ejaculation begins, as a cell's ([9.8](#98-fluid-effects-sp_spr-sq_-sp_)); `-1` = none. `sq_y` is one number or `[normal, anal]`. | number, number or list | `-1` |
+| `sp_x`, `sp_y` | Her splash after a scene that paid, and its drips; `-1` = none. Needs the cell's `physical.sp_spr`. | number, number or list | `-1` |
+| `sp_anim_x`, `sp_anim_y` | Pixels her splash moves per frame of hers. | number | `0` |
+
+**A seat's human_spr**
+
+Everything a cell's `fixed` or `class_map` table has works here: `by_class` and `by_mon_type` ([10.4](#104-by_class-and-by_mon_type-fixed-mode-only)), `class_map` entries and `default` ([10.5](#105-class_map)), leg entries, clothing overlays, clothing variants ([7.7a](#77a-clothing-variants)) and hair in `spr_c_array`, skin blocks (`class_map`, as in a cell), strips marked `"loop"` ([22.6](#226-looping-captive-strips)). `by_mon_type` looks at the monster of her own place, not the first monster in the cell. `mode` `base+class` is not available: it draws the game's body for a single cell.
+
+| Table | Shown while | Frames per row | When missing |
+|---|---|---|---|
+| `phase_1` | no monster in her place | `frames.idle` | required (fixed) |
+| `phase_0` | her monster's start | `frames.start` | `phase_1` |
+| `phase_2` | her monster's loop, while another pair is in its loop too | `frames.loop` | required (fixed) |
+| `phase_loop_solo` | her monster's loop, while no other pair is in its loop | `frames.loop` | `phase_2` |
+| `phase_3` | her monster's ejaculation | `frames.loop` | `phase_2` |
+| `phase_idle_start`, `phase_start_loop`, `phase_loop_ej` | her monster's intermission of that name ([§23](#23-intermissions)) | its `frames` | the phase it comes from or leads into: `phase_0` (then `phase_1`), `phase_2`, `phase_3` (then `phase_2`) |
+| `phase_ej_end` | her monster's `ej_end` | its `frames` | `phase_3`, then `phase_2` |
+
+In `class_map`, each entry (and each leg entry) has these tables; a leg entry without `phase_loop_solo` or `phase_ej_end` takes its entry's.
+
+- **Layers.** The captives are drawn where the cell's first body layer (types 6–11) is in `layers`, one after the other, each with all her body layers in the order of the list: head and hair (10), breast (6), legs (8), leg part (9, only with a chosen leg pose or `-2`, as in a cell), cape (11). The hands (7) are not drawn in a cell with prisoners.
+- **Clothing.** Each captive has her own clothing switches and clothing variants ([7.7a](#77a-clothing-variants)): her MOD window sets them (below), and her seat keeps them, also for the next captive in that seat, as a cell keeps its own. The variants work as in a cell: the lists in `spr_c_array`, the breast button for the head and the cape, the leg button for the leg part.
+- **Her monster's overlays.** The `touch` and `enter` parts of her monster's `monster_art` are drawn on her legs (layer 8), in her frame, as in a single cell: `touch` only with the alpha pictures on.
+
+**Phase keys (one picture per phase)**
+
+| Key | Shown while | Frames | When missing |
+|---|---|---|---|
+| `idle` | no monster in her place | `frames.idle` (2) | required |
+| `start` | her monster's start | `frames.start` (2) | `idle` |
+| `loop` | her monster's loop, while another pair is in its loop too | `frames.loop` (5) | required |
+| `loop_solo` | her monster's loop, while no other pair is in its loop | `frames.loop` | `loop` |
+| `ej` | her monster's ejaculation | `frames.loop` | `loop` |
+| `idle_start`, `start_loop`, `loop_ej`, `ej_end` | her monster's intermission of that name ([§23](#23-intermissions)); only when the cell declares it | its `frames` | the phase it comes from or goes into: `start`, `loop`, `ej`, `ej` |
+
+Each value is a `gnx:` key or a game sprite. A strip of one frame is a still image and fits every phase. The `touch` and `enter` overlays of her monster are drawn over her picture, in her frame.
+
+```json
+{
+  "idle": "gnx:prisoner_1_idle",
+  "start": "gnx:Prisoner_1_start",
+  "loop": "gnx:prisoner_1_loop",
+  "loop_solo": "gnx:prisoner_1_loop_solo",
+  "idle_start": "gnx:Prisoner_1_intermission_idle_start"
+}
+```
+
+**How it plays**
+
+- **Frame by frame with her monster.** Each captive shows the phase of the monster of her place and its frame, so a pair's strips need the same frame counts. With no monster in her place she idles on her own clock.
+- **loop and loop_solo.** A pair in its loop while no other pair is in its loop plays `loop_solo`, captive (`phase_loop_solo` or `loop_solo`) and monster (`monster_art`, phase `loop_solo`) alike. As soon as another pair is in its loop too, both play `loop`. The switch keeps the frame. A pair whose `loop_solo` is missing plays `loop` throughout.
+- **Squirt and splash.** A seat with `sq_x` squirts on frame 2 of 5 of her loop (moved to the loop's frame count), more in the fast loop, and once when her monster's ejaculation begins. A seat with `sp_x` gets a splash when her monster leaves after a scene that paid; it grows and drips while her place is empty, and goes with a drip when her next loop begins, as a cell's.
+- **One pair ends, the other goes on.** When a monster has done its ejaculation it leaves: the cell pays `spawn_info` and rolls the pregnancy for **that pair's captive**, with that monster as the father.
+- **A monster comes only to a seat with a captive.** An empty seat's place is never called.
+
+**The player**
+
+- **Dropping.** A captive dropped on the cell goes to the seat under the cursor (the cell is split into equal parts, one per seat), or to the seat of a head she is dropped on. An occupied seat swaps, as in any cell. A captive dropped back on her own cell goes to the seat under the cursor when it is free, so she can change sides.
+- **MOD window.** A click on the built cell opens the MOD window ([9.4](#94-layers-what-gets-drawn)) of the captive in the seat under the cursor (over an empty seat: of the captive the game sees). Its clothing rows (breast, legs) are hers; the other rows (background, sign, poses, the cell on/off) are the cell's, the same for every captive. While her window is open she is the captive the game sees.
+- **Heads.** Each captive has a head over her seat. Taking it takes out only her: her monster leaves (no pay, no pregnancy) and the other pair goes on.
+- **Counts.** The captives of every seat count as the game counts captives: the captive limit, the bosses that may still be met in raids (a boss kept in a second seat is not met again), the check for a stuck game, and `GNX DEBUG > NEW VOICES`.
+- **Pregnant captives.** While the cell is idle, a pregnant captive is the one the game sees first, so a carrier takes her to a birth cell as from any cell. The carrier takes the captive it was sent for, whatever happens in the cell meanwhile; when she was taken out of her seat before it got there, it is called off and takes nobody (before, it could take the captive of the other seat). While a captive's MOD window is open, she is the one the game sees, so a carrier waits for the window to close.
+- **Each captive lives on.** Milk and pregnancy go on for every captive, and each one rests while her place has no monster, not only the one the game sees.
+- **A full cell.** A captive put into a cell whose seats are all taken, when nobody was taken out first, goes to the prison.
+- **Saves** keep every seat, what each one shows (with her splash; the monsters set their overlays again), her clothing, and a captive held from a seat while the game was saved. When the cell has fewer seats than the save (its mod changed), or none, or its mod is gone, the captives of the missing seats go to the prison when the game loads. The others keep their clothing, also a captive moved to another seat (she starts that seat's look fresh), and a carrier sent for a captive who went to the prison is called off. So is a carrier on its way when the cell has no seats any more, unless the one it came for is the one left in the cell, and a carrier for a cell whose mod is gone (the cell is rebuilt as a vanilla cell with a new peasant, who is not the one it was sent for). Each seat keeps its clothing by layer position: a mod that changes the order of its body layers but not their number gives the captives the switches of the other layers (with another number of layers it starts over). The monster of a seat that is gone leaves the cell ([11.1](#111-mon_placements)), as `max_mon_num` changes with the seats.
+
+> **When** `prisoners` is not a list of 2 or 3 objects, `scr_h` is not `["scr_slot_h_gnx_places"]`, or `max_mon_num` is not the number of seats, it is a mod error and the cell is not registered (it is not in the build menu; a saved one becomes a plain cell, and its other captives go to the prison). So is a seat's `human_spr` that is no object, has a mode other than `fixed` or `class_map`, or lacks `phase_1` / `phase_2` (fixed) or any entry (class_map); a seat without `human_spr` and without `idle` or `loop`; and a seat key that is unknown. Phase keys next to a `human_spr` are a mod error and left out. These errors leave the prisoners unusable, so the cell is not registered either. A strip whose frame count does not fit is a mod error too, and it is still drawn (its frames wrap around). An intermission key the cell does not play is a mod error and is left out. `sq_x` or `sp_x` without its y, or `sp_x` in a cell without `sp_spr`, is a mod error, and that effect is off.
+
+- The class and leg variants of `monster_art` ([10.9](#109-monster_art-reference)) follow the captive of the monster's own seat.
+- The cell's own `sq_*` and `sp_*` are not used for the captives: give them `-1` and put the positions into the seats. Each pair has its own slap sound.
+- Set `"min_gnx_version": "1.6"`. Older GNX ignore `prisoners`: the cell takes one captive and draws her with its (empty) tables.
+
+**Limits** (as of 1.6)
+
+- **One monster per captive.** Each seat plays with the monster of its own place and takes its phase and frame from it, so a cell has exactly as many monster places as captives: 2 or 3. A captive with two monsters at once (three captives with four ogres, say) cannot be made; `max_mon_num` 4 with three seats is the mod error above, and the cell is not registered.
+- **What does work:** different monsters per place. Each place of `mon_placements` can list several types, and each call picks one of them: `"mon_placements": [[3], [0, 1], [0, 1]]` (with `"mon_types": [0, 1, 3]`) gives the first captive an ogre and the other two a goblin or a hobgoblin. `monster_art` then needs a `placement` block for each type at each place it can come to, with the frame counts of that place's captive.
+- `check_mod.py` does not check that `max_mon_num` equals the number of seats; the game does when it loads the mod (`[GNX] ERROR: Cell '<name>': physical.prisoners has 3 captives, so max_mon_num must be 3 (one monster place per captive); ignored`).
+
+---
+- **Not yet with seats:** `loop_variants` ([10.11](#1011-loop_variants-other-loop-poses)) and `monsters_join` ([9.11](#911-self-running-cells-the-tentacle-scripts)) in a cell with `prisoners` are a mod error at load (`Cell '<name>': loop_variants does not work with physical.prisoners (several captives) yet; loop_variants ignored`); the cell keeps its seats and drops the other key. The HOME row ([9.4](#94-layers-what-gets-drawn)) is not offered in a cell with seats.
+
 
 ---
 

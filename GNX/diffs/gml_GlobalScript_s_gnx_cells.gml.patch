@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,4660 @@
+@@ -0,0 +1,6969 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1331,8 +1331,9 @@
 +function gnx_frames_check_art_strips(arg0, arg1, arg2, arg3)
 +{
 +    var _bad = 0;
-+    var _ph = ["start", "loop", "ej"];
-+    var _phn = [0, 2, 3];
++    // GNX-SEATS: loop_solo (cells with prisoners) plays the loop's frames
++    var _ph = ["start", "loop", "ej", "loop_solo"];
++    var _phn = [0, 2, 3, 2];
 +    var _art_t = [0, 1, 3];
 +    
 +    for (var s = 0; s < 3; s++)
@@ -1341,7 +1342,7 @@
 +        
 +        for (var a = 0; a < array_length(_ablk); a++)
 +        {
-+            for (var p = 0; p < 3; p++)
++            for (var p = 0; p < 4; p++)
 +            {
 +                if (variable_struct_exists(_ablk[a].set, _ph[p]))
 +                    _bad += gnx_frames_check_refs(variable_struct_get(_ablk[a].set, _ph[p]), arg3[_phn[p]], arg1, "monster_art." + _ablk[a].label + "." + _ph[p], arg2, false);
@@ -4645,6 +4646,2314 @@
 +        _n = min(_n, arg0.slot_data.max_mon_num);
 +    
 +    return gnx_place_index_ok(arg1, _n);
++}
++
++// Mav (1.5.4.5): several captives in one cell (physical.prisoners, F1), ported
++/// GNX-SEATS: the seats of cell type arg0 (its physical.prisoners as gnx_seats_parse read them), or undefined
++function gnx_cell_seats(arg0)
++{
++    // < 100: only mod cells have seats
++    if (!is_numeric(arg0) || arg0 < 100)
++        return undefined;
++    
++    var _c = ds_map_find_value(global.cell_registry, arg0);
++    
++    // == undefined: no such cell; ! = not: a cell without seats
++    if (_c == undefined || !variable_struct_exists(_c.physical, "gnx_seats"))
++        return undefined;
++    
++    return _c.physical.gnx_seats;
++}
++
++
++/// GNX-SEATS: runs in a cell: how many seats it has (0 = an ordinary cell, one captive)
++function gnx_seat_count()
++{
++    var _s = gnx_cell_seats(gnx_slot_h_type(id));
++    
++    // ? : the number of seats, else 0
++    return is_array(_s) ? array_length(_s) : 0;
++}
++
++
++/// GNX-SEATS: a seat's fresh look: idle, first frame; no monster overlays (te: [touch, enter]), no splash (sp_st
++/// -1; sp_i = its frame, sp_t = its timer), the squirt ready (sq_on)
++function gnx_seat_v_blank()
++{
++    return { ph: "idle", f: 0, i: 0, te: [-1, -1], sp_st: -1, sp_i: 0, sp_t: 0, sq_on: true };
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: makes its seat lists fit the cell (a new cell, an older save, or a
++/// mod that changed the number of seats). A captive that no longer has a seat goes to the prison.
++function gnx_seat_init()
++{
++    var _n = gnx_seat_count();
++    
++    // <= 0: an ordinary cell
++    if (_n <= 0)
++        exit;
++    
++    if (!variable_struct_exists(slot_data, "gnx_seat_at") || !is_numeric(slot_data.gnx_seat_at))
++        slot_data.gnx_seat_at = 0;
++    
++    // != _n: no list yet, or one of another length (|| = or)
++    if (!variable_struct_exists(slot_data, "gnx_seat_u") || !is_array(slot_data.gnx_seat_u) || array_length(slot_data.gnx_seat_u) != _n)
++    {
++        var _old = (variable_struct_exists(slot_data, "gnx_seat_u") && is_array(slot_data.gnx_seat_u)) ? slot_data.gnx_seat_u : [];
++        slot_data.gnx_seat_u = array_create(_n, -1);
++        
++        for (var s = 0; s < array_length(_old); s++)
++        {
++            if (!is_struct(_old[s]))
++                continue;
++            
++            // < _n: her seat is still there
++            if (s < _n)
++                slot_data.gnx_seat_u[s] = _old[s];
++            else
++                gnx_seat_to_prison(_old[s]);
++        }
++    }
++    
++    gnx_seat_init_at(_n);
++    
++    // the seat in unit_data has no second copy in the list
++    slot_data.gnx_seat_u[slot_data.gnx_seat_at] = -1;
++    
++    gnx_seat_init_looks(_n);
++}
++
++
++/// part of gnx_seat_init (runs in a cell with arg0 seats): the seat held in unit_data is past the new end: she
++/// takes a free seat, else she goes to the prison and seat 0's captive comes into unit_data
++function gnx_seat_init_at(arg0)
++{
++    var _n = arg0;
++    
++    // the seat held in unit_data is past the new end: she takes a free seat (>= = at or past)
++    if (slot_data.gnx_seat_at >= _n || slot_data.gnx_seat_at < 0)
++    {
++        var _to = -1;
++        
++        for (var s = 0; s < _n; s++)
++        {
++            if (_to == -1 && !is_struct(slot_data.gnx_seat_u[s]))
++                _to = s;
++        }
++        
++        if (_to == -1)
++        {
++            // no free seat: she goes to the prison, and seat 0's captive comes into unit_data
++            if (is_struct(unit_data))
++                gnx_seat_to_prison(unit_data);
++            
++            _to = 0;
++            unit_data = slot_data.gnx_seat_u[0];
++        }
++        
++        slot_data.gnx_seat_u[_to] = -1;
++        slot_data.gnx_seat_at = _to;
++    }
++}
++
++
++/// part of gnx_seat_init (runs in a cell with arg0 seats): each seat's look and the clothing it keeps fit the seats
++function gnx_seat_init_looks(arg0)
++{
++    var _n = arg0;
++    
++    if (!variable_struct_exists(slot_data, "gnx_seat_v") || !is_array(slot_data.gnx_seat_v) || array_length(slot_data.gnx_seat_v) != _n)
++    {
++        // GNX-FIX: another number of seats keeps the looks of the seats that are still there
++        var _ov = (variable_struct_exists(slot_data, "gnx_seat_v") && is_array(slot_data.gnx_seat_v)) ? slot_data.gnx_seat_v : [];
++        slot_data.gnx_seat_v = array_create(_n, 0);
++        
++        for (var s = 0; s < _n; s++)
++            slot_data.gnx_seat_v[s] = (s < array_length(_ov) && is_struct(_ov[s])) ? _ov[s] : gnx_seat_v_blank();
++    }
++    
++    // the clothing switches each seat keeps while another seat is in unit_data (-1 = none yet: the clothing on);
++    // another number of seats keeps those of the seats still there
++    if (!variable_struct_exists(slot_data, "gnx_seat_cl") || !is_array(slot_data.gnx_seat_cl) || array_length(slot_data.gnx_seat_cl) != _n)
++    {
++        var _oc = (variable_struct_exists(slot_data, "gnx_seat_cl") && is_array(slot_data.gnx_seat_cl)) ? slot_data.gnx_seat_cl : [];
++        slot_data.gnx_seat_cl = array_create(_n, -1);
++        
++        for (var s = 0; s < min(_n, array_length(_oc)); s++)
++            slot_data.gnx_seat_cl[s] = _oc[s];
++    }
++    
++    // a look saved before the seats had overlays and splashes gets them (! = not)
++    for (var s = 0; s < _n; s++)
++    {
++        var _v = slot_data.gnx_seat_v[s];
++        
++        if (!is_struct(_v))
++        {
++            slot_data.gnx_seat_v[s] = gnx_seat_v_blank();
++        }
++        else if (!variable_struct_exists(_v, "sp_st"))
++        {
++            _v.te = [-1, -1];
++            _v.sp_st = -1;
++            _v.sp_i = 0;
++            _v.sp_t = 0;
++            _v.sq_on = true;
++        }
++    }
++}
++
++
++/// GNX-SEATS: captive arg0 into the first free place of the prison (the unit list), else at its end
++function gnx_seat_to_prison(arg0)
++{
++    if (!is_struct(arg0))
++        exit;
++    
++    for (var i = 0; i < ds_list_size(global.unit_list); i++)
++    {
++        // == -1: a free place
++        if (ds_list_find_value(global.unit_list, i) == -1)
++        {
++            ds_list_set(global.unit_list, i, arg0);
++            exit;
++        }
++    }
++    
++    ds_list_add(global.unit_list, arg0);
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: the captive in seat arg0, or -1 when it is empty
++function gnx_seat_unit(arg0)
++{
++    // == : the seat whose captive is in unit_data
++    if (arg0 == slot_data.gnx_seat_at)
++        return unit_data;
++    
++    // >= 0 && < length: a seat of this cell
++    if (arg0 >= 0 && arg0 < array_length(slot_data.gnx_seat_u))
++        return slot_data.gnx_seat_u[arg0];
++    
++    return -1;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: brings seat arg0's captive (or -1 when it is empty) into unit_data;
++/// the one there goes back to her own seat in gnx_seat_u. Only swaps, so nobody is lost or doubled. The cell's
++/// clothing switches go with them (gnx_seat_cl_out, gnx_seat_cl_in): each captive keeps her own.
++function gnx_seat_focus(arg0)
++{
++    var _a = slot_data.gnx_seat_at;
++    
++    // == : already there; < 0 or >= length: no such seat
++    if (arg0 == _a || arg0 < 0 || arg0 >= array_length(slot_data.gnx_seat_u))
++        exit;
++    
++    gnx_seat_cl_out(_a);
++    slot_data.gnx_seat_u[_a] = unit_data;
++    unit_data = slot_data.gnx_seat_u[arg0];
++    slot_data.gnx_seat_u[arg0] = -1;
++    slot_data.gnx_seat_at = arg0;
++    gnx_seat_cl_in(arg0);
++}
++
++
++/// GNX-SEATS: runs in any cell: the captives of its other seats (not the one in unit_data), as a list; empty
++/// for an ordinary cell. The game's counts (captives, bosses) add these to unit_data.
++function gnx_seat_others()
++{
++    var _out = [];
++    
++    // ! = not: an ordinary cell, or a cell whose seats were never set up; GNX-FIX: or a cell that has no seats now
++    // (its lists from a save are left over, gnx_seats_save_migrate empties them)
++    if (!variable_instance_exists(id, "slot_data") || !is_struct(slot_data) || !variable_struct_exists(slot_data, "gnx_seat_u") || !is_array(slot_data.gnx_seat_u) || gnx_seat_count() <= 0)
++        return _out;
++    
++    for (var s = 0; s < array_length(slot_data.gnx_seat_u); s++)
++    {
++        if (is_struct(slot_data.gnx_seat_u[s]))
++            array_push(_out, slot_data.gnx_seat_u[s]);
++    }
++    
++    return _out;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: true when any seat holds a captive
++function gnx_seat_any()
++{
++    return is_struct(unit_data) || array_length(gnx_seat_others()) > 0;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats, at the start of each of its steps and after a captive came or went:
++/// when unit_data is empty and another seat holds a captive, she is brought there, so the game sees the
++/// cell as occupied. While the cell is idle (no monster inside or on its way, no carrier), a pregnant captive
++/// is brought there before one who is not, so a carrier can take her to a birth cell as from any cell.
++function gnx_seat_settle()
++{
++    if (gnx_seat_count() <= 0)
++        exit;
++    
++    gnx_seat_init();
++    
++    // GNX-FIX: the captive a carrier is coming for (gnx_seat_carry_mark) stays in unit_data until it takes her
++    // (slot_data.carry); before, an open MOD window or a monster of another seat could swap her for another one
++    if (slot_data.carry && variable_struct_exists(slot_data, "gnx_carry_seat"))
++    {
++        var _cs = slot_data.gnx_carry_seat;
++        
++        // >= 0 && < : a seat of this cell, and she is still in it
++        if (is_numeric(_cs) && _cs >= 0 && _cs < gnx_seat_count() && is_struct(gnx_seat_unit(_cs)))
++        {
++            gnx_seat_focus(_cs);
++            exit;
++        }
++    }
++    
++    // a MOD window open on one captive (gnx_seat_win_open) keeps her in unit_data, so its rows stay hers
++    if (variable_instance_exists(id, "mod_window") && instance_exists(mod_window) && variable_instance_exists(mod_window, "gnx_seat"))
++    {
++        var _ws = mod_window.gnx_seat;
++        
++        // >= 0 && < : a seat of this cell, and she is still in it
++        if (_ws >= 0 && _ws < gnx_seat_count() && is_struct(gnx_seat_unit(_ws)))
++        {
++            gnx_seat_focus(_ws);
++            exit;
++        }
++    }
++    
++    // ! = not: no captive in unit_data; the first seat that has one
++    if (!is_struct(unit_data))
++    {
++        for (var s = 0; s < array_length(slot_data.gnx_seat_u); s++)
++        {
++            if (is_struct(slot_data.gnx_seat_u[s]))
++            {
++                gnx_seat_focus(s);
++                break;
++            }
++        }
++        
++        exit;
++    }
++    
++    // && = and: idle, nobody coming, and the captive there is not pregnant (preg -1)
++    if (slot_data.anim_struct != -1 && slot_data.anim_struct.char_state == 0 && !slot_data.carry && !slot_data.load && is_array(h_unit_list) && array_length(h_unit_list) == 0 && unit_data.preg == -1)
++    {
++        for (var s = 0; s < array_length(slot_data.gnx_seat_u); s++)
++        {
++            var _u = slot_data.gnx_seat_u[s];
++            
++            // != -1: pregnant
++            if (is_struct(_u) && _u.preg != -1)
++            {
++                gnx_seat_focus(s);
++                break;
++            }
++        }
++    }
++}
++
++
++/// GNX-SEATS: where a captive dropped on this cell goes (runs in the cell): the seat a drop names
++/// (global.gnx_seat_hint, the seat under the cursor or the one she came from) when it is free, else the seat
++/// in unit_data when it is free, else the first free seat; -1 when every seat is taken
++function gnx_seat_pick_put()
++{
++    if (variable_global_exists("gnx_seat_hint") && is_array(global.gnx_seat_hint))
++    {
++        for (var k = 0; k < array_length(global.gnx_seat_hint); k++)
++        {
++            var _hk = global.gnx_seat_hint[k];
++            
++            // == id: a hint for this cell; == -1: that seat is free
++            if (_hk[0] == id && gnx_seat_unit(_hk[1]) == -1 && _hk[1] >= 0 && _hk[1] < gnx_seat_count())
++                return _hk[1];
++        }
++    }
++    
++    if (!is_struct(unit_data))
++        return slot_data.gnx_seat_at;
++    
++    for (var s = 0; s < gnx_seat_count(); s++)
++    {
++        if (gnx_seat_unit(s) == -1)
++            return s;
++    }
++    
++    return -1;
++}
++
++
++/// GNX-SEATS: scr_occupy_slot for a cell with seats (arg0 = the cell, arg1 = the captive or -1 to take the one
++/// in unit_data out, arg2 / arg3 as scr_occupy_slot). Returns undefined when scr_occupy_slot does the work as
++/// for any cell (an ordinary cell, the first captive into an empty cell, the last one out), else { r: what
++/// scr_occupy_slot returns }. A captive coming in or going out while another seat is occupied leaves the
++/// other seats and their scenes alone: only her seat and the monster of her place change.
++function gnx_seat_occupy(arg0, arg1, arg2, arg3)
++{
++    var _out = undefined;
++    
++    with (arg0)
++    {
++        if (gnx_seat_count() > 0)
++        {
++            gnx_seat_init();
++            
++            // GNX-FIX: the captive is in unit_data already (a load puts her there first): the game's own occupy,
++            // which starts the cell (scr_slot_step). Taken as a second captive, the cell stayed without its scene
++            // after every load (== : the same captive; && = and)
++            if (arg1 != -1 && is_struct(unit_data) && unit_data == arg1)
++                return undefined;
++            
++            // != -1: a captive comes in
++            if (arg1 != -1)
++            {
++                var _s = gnx_seat_pick_put();
++                
++                if (!gnx_seat_any())
++                {
++                    // the first one: her seat is brought into unit_data, then the cell starts as any cell
++                    if (_s != -1)
++                    {
++                        gnx_seat_focus(_s);
++                        slot_data.gnx_seat_v[_s] = gnx_seat_v_blank();
++                    }
++                }
++                else if (_s != -1)
++                {
++                    // another seat is busy: only hers is filled; her seat idles until its monster comes
++                    gnx_seat_focus(_s);
++                    scr_gnx_check_voice(arg1);
++                    unit_data = arg1;
++                    slot_data.gnx_seat_v[_s] = gnx_seat_v_blank();
++                    scr_create_slot_head(false, id);
++                    _out = { r: undefined };
++                }
++                else
++                {
++                    // GNX-FIX: every seat is taken and nobody was taken out first: she goes to the prison, instead
++                    // of the game's occupy putting her over the captive in unit_data (who was then lost)
++                    gnx_seat_to_prison(arg1);
++                    var _fl = gnx_log_open();
++                    gnx_log_write(_fl, "[GNX] seats: cell h=" + string(slot_data.h_type) + " is full; the captive went to the prison\n");
++                    gnx_log_close(_fl);
++                    _out = { r: undefined };
++                }
++            }
++            else if (!is_struct(unit_data) && gnx_seat_any())
++            {
++                // the seat in unit_data is empty but another is not: nothing to take out there
++                _out = { r: -1 };
++            }
++            else if (is_struct(unit_data) && array_length(gnx_seat_others()) > 0)
++            {
++                // a captive goes out while another stays: her monster leaves (no pay, no pregnancy), her
++                // seat empties, and the captive of another seat comes into unit_data
++                var _s2 = slot_data.gnx_seat_at;
++                var _u = unit_data;
++                var _taken = gnx_places_taken(slot_data.max_mon_num);
++                
++                // a monster in her place or on its way to it (< length: a place of this cell)
++                if (_s2 < array_length(_taken) && _taken[_s2])
++                {
++                    slot_data.gnx_leave_place = _s2;
++                    scr_unit_removal(false, false, true, false, -1);
++                }
++                
++                if (variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && _s2 < array_length(slot_data.gnx_pl))
++                    slot_data.gnx_pl[_s2] = gnx_places_blank();
++                
++                unit_data = -1;
++                slot_data.gnx_seat_v[_s2] = gnx_seat_v_blank();
++                gnx_seat_settle();
++                gnx_seat_keep_scene();
++                scr_create_slot_head(false, id);
++                _out = { r: _u };
++            }
++        }
++    }
++    
++    return _out;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats after one monster left: the others go on with their own scenes
++/// (scr_unit_removal sends the cell to idle when unit_data was empty at that moment)
++function gnx_seat_keep_scene()
++{
++    if (slot_data.anim_struct == -1 || !is_struct(unit_data))
++        exit;
++    
++    var _left = false;
++    
++    for (var p = 0; p < array_length(slot_data.mon_placement); p++)
++    {
++        // != -1: a monster still has a place
++        if (slot_data.mon_placement[p] != -1)
++            _left = true;
++    }
++    
++    if (_left)
++    {
++        slot_data.anim_struct.char_state = 1;
++        slot_data.anim_struct.ff = false;
++    }
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: list arg0 of taken places (gnx_places_taken) with the places of the
++/// empty seats marked taken as well, so no monster is called to a seat without a captive. Returns the list.
++function gnx_seat_mask(arg0)
++{
++    var _n = gnx_seat_count();
++    
++    // <= 0: an ordinary cell, nothing to mark
++    if (_n <= 0 || !is_array(arg0))
++        return arg0;
++    
++    gnx_seat_init();
++    var _out = array_create(array_length(arg0), false);
++    
++    for (var p = 0; p < array_length(arg0); p++)
++    {
++        // || = or: taken, or (place p < number of seats) its seat is empty
++        _out[p] = arg0[p] || (p < _n && gnx_seat_unit(p) == -1);
++    }
++    
++    return _out;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: one head over each occupied seat, so each captive is taken out and
++/// shown on her own. arg0 = the hover state to keep (undefined = none). Each head carries its seat (gnx_seat).
++function gnx_seat_heads(arg0)
++{
++    var _n = gnx_seat_count();
++    gnx_seat_init();
++    
++    for (var s = 0; s < _n; s++)
++    {
++        var _u = gnx_seat_unit(s);
++        
++        if (!is_struct(_u))
++            continue;
++        
++        // above the middle of the seat's part of the cell: the cell is split into _n equal parts
++        var _x = floor((image_xscale * (s + 0.5)) / _n);
++        // 20 = a captive's head (interact_type), as the game makes it for any cell
++        var _head = scr_create_button(_x, -96, -1001, spr_unit_icon_head, 20, id, scr_create_unit_head, -1, scr_draw_unit_head, 0, 0);
++        
++        with (_head)
++        {
++            unit_data = _u;
++            gnx_seat = s;
++            
++            // != undefined: the head that was pointed at stays so
++            if (arg0 != undefined && s == other.slot_data.gnx_seat_at)
++                hover = arg0;
++        }
++    }
++}
++
++
++/// GNX-SEATS: a head arg0 of a cell with seats is picked up: its seat is brought into unit_data first, so the
++/// game takes out that captive
++function gnx_seat_head_focus(arg0)
++{
++    if (!instance_exists(arg0) || !variable_instance_exists(arg0, "gnx_seat"))
++        exit;
++    
++    var _s = arg0.gnx_seat;
++    
++    if (instance_exists(arg0.source_id) && arg0.source_id.object_index == obj_slot)
++    {
++        with (arg0.source_id)
++        {
++            if (gnx_seat_count() > 0)
++            {
++                gnx_seat_init();
++                gnx_seat_focus(_s);
++            }
++        }
++    }
++}
++
++
++/// GNX-SEATS: before a captive (dragged head arg0) is dropped on arg1 at room x arg2 (mouse_x, not the GUI x
++/// scr_mouse_drop gets: the cells are in the room) (scr_mouse_drop): the
++/// seats the drop is about. The seat under the cursor of a cell with seats (or the seat of a head dropped
++/// on) is brought into unit_data, so the game sees the captive there, and named first; the seat she came
++/// from is named second. Each captive the drop puts into a cell with seats takes the first of them that
++/// is free there (gnx_seat_pick_put).
++function gnx_seat_drop_prep(arg0, arg1, arg2)
++{
++    global.gnx_seat_hint = [];
++    
++    // 20 = a captive being dragged
++    if (!instance_exists(arg0) || arg0.interact_type != 20)
++        exit;
++    
++    var _src = -1;
++    var _src_s = -1;
++    
++    // drag_type 2: taken from a cell; gnx_seat: from one of its seats
++    if (arg0.drag_type == 2 && variable_instance_exists(arg0, "gnx_seat") && instance_exists(arg0.source_id))
++    {
++        _src = arg0.source_id;
++        _src_s = arg0.gnx_seat;
++    }
++    
++    var _dst = -1;
++    var _dst_s = -1;
++    
++    if (arg1 != -1 && instance_exists(arg1))
++    {
++        if (arg1.object_index == obj_slot)
++        {
++            with (arg1)
++            {
++                var _n = gnx_seat_count();
++                
++                if (_n > 0)
++                {
++                    // the seat under the cursor: the cell split into _n equal parts (clamp keeps it in 0 .. _n - 1)
++                    _dst = id;
++                    _dst_s = clamp(floor((arg2 - x) / max(1, image_xscale / _n)), 0, _n - 1);
++                }
++            }
++        }
++        else if (arg1.object_index == obj_button && arg1.interact_type == 20 && variable_instance_exists(arg1, "gnx_seat") && instance_exists(arg1.source_id))
++        {
++            // dropped on a seat's head
++            _dst = arg1.source_id;
++            _dst_s = arg1.gnx_seat;
++        }
++    }
++    
++    if (_dst != -1)
++    {
++        with (_dst)
++        {
++            gnx_seat_init();
++            gnx_seat_focus(_dst_s);
++        }
++        
++        array_push(global.gnx_seat_hint, [_dst, _dst_s]);
++    }
++    
++    if (_src != -1)
++        array_push(global.gnx_seat_hint, [_src, _src_s]);
++}
++
++
++/// GNX-SEATS: after a drop: the seats it named are forgotten, and each cell it was about settles again
++/// (gnx_seat_settle: a seat brought into unit_data that stayed empty gives way to an occupied one)
++function gnx_seat_hint_clear()
++{
++    if (!variable_global_exists("gnx_seat_hint") || !is_array(global.gnx_seat_hint))
++        exit;
++    
++    var _h = global.gnx_seat_hint;
++    global.gnx_seat_hint = [];
++    
++    for (var k = 0; k < array_length(_h); k++)
++    {
++        if (instance_exists(_h[k][0]))
++        {
++            with (_h[k][0])
++                gnx_seat_settle();
++        }
++    }
++}
++
++
++/// GNX-SEATS: a cell's saved entry arg0 while captive arg1 (her head) is held from it: kept for her seat when she
++/// came from a seat while another stays (gnx_seat_save_held), else the game's way: saved as the cell's captive
++function gnx_seat_hold_into(arg0, arg1)
++{
++    // ! = not
++    if (gnx_seat_save_held(arg0, arg1))
++        exit;
++    
++    arg0.unit_data = arg1.unit_data;
++    arg0.slot_data.anim_struct.spr_type = UnknownEnum.Value_1;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats while it saves (scr_save_game) and a captive taken from one of its
++/// seats (head arg1) is held: she is saved back into her seat. Returns false when the game's own way does it
++/// (no seats, or no other captive: she is saved in unit_data, and her seat is the one in unit_data).
++function gnx_seat_save_held(arg0, arg1)
++{
++    if (gnx_seat_count() <= 0 || !variable_instance_exists(arg1, "gnx_seat"))
++        return false;
++    
++    gnx_seat_init();
++    
++    if (!is_struct(unit_data))
++    {
++        // every seat is empty: her seat becomes the one in unit_data, where the game saves her
++        slot_data.gnx_seat_at = clamp(arg1.gnx_seat, 0, gnx_seat_count() - 1);
++        return false;
++    }
++    
++    arg0.unit_data = unit_data;
++    arg0.gnx_seat_held = [arg1.gnx_seat, arg1.unit_data];
++    return true;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats after it loaded: captive arg0[1], held from seat arg0[0] when the game
++/// was saved, goes back to that seat (or a free one, else the prison)
++function gnx_seat_load_held(arg0)
++{
++    if (!is_array(arg0) || array_length(arg0) < 2 || !is_struct(arg0[1]) || gnx_seat_count() <= 0)
++        exit;
++    
++    gnx_seat_init();
++    var _s = arg0[0];
++    
++    // ! = not: her seat is gone or taken; the first free one
++    if (!is_numeric(_s) || _s < 0 || _s >= gnx_seat_count() || gnx_seat_unit(_s) != -1)
++    {
++        _s = -1;
++        
++        for (var s = 0; s < gnx_seat_count(); s++)
++        {
++            if (_s == -1 && gnx_seat_unit(s) == -1)
++                _s = s;
++        }
++    }
++    
++    if (_s == -1)
++    {
++        gnx_seat_to_prison(arg0[1]);
++        exit;
++    }
++    
++    if (_s == slot_data.gnx_seat_at)
++        unit_data = arg0[1];
++    else
++        slot_data.gnx_seat_u[_s] = arg0[1];
++}
++
++
++/// GNX-SEATS: the art phase a seat shows while the monster of its place is in place state arg0 (0 empty ...
++/// 8 ej_end, as scr_slot_h_gnx_places); the loop becomes loop_solo in gnx_seats_scene
++function gnx_seat_phase_of(arg0)
++{
++    var _ph = ["idle", "start", "loop", "loop", "ej", "idle_start", "start_loop", "loop_ej", "ej_end"];
++    return _ph[clamp(arg0, 0, 8)];
++}
++
++
++/// GNX-SEATS: seat look arg0 plays its idle on its own clock: the cell's idle frames at its idle speed, arg1 =
++/// game speed (global.w_spd)
++function gnx_seat_idle_tick(arg0, arg1)
++{
++    var _fc = max(1, gnx_cell_frames(1, 2));
++    
++    // a seat coming back to idle starts its idle from the first frame
++    if (arg0.ph != "idle")
++        arg0.i = 0;
++    
++    arg0.ph = "idle";
++    arg0.i += (gnx_places_idle_spd() / 60) * arg1;
++    
++    // >= : past the last frame, round again (floor = whole rounds)
++    if (arg0.i >= _fc)
++        arg0.i -= _fc * floor(arg0.i / _fc);
++    
++    arg0.f = arg0.i;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats while no monster is inside (scr_slot_h_state_idle): every captive idles
++function gnx_seats_idle_step()
++{
++    gnx_seat_init();
++    
++    for (var s = 0; s < gnx_seat_count(); s++)
++    {
++        if (is_struct(gnx_seat_unit(s)))
++        {
++            var _v = slot_data.gnx_seat_v[s];
++            gnx_seat_idle_tick(_v, global.w_spd);
++            // no monster: no overlays; the splash its last one left goes on
++            _v.te = [-1, -1];
++            gnx_seat_sp_tick(s, global.w_spd);
++        }
++        else
++        {
++            slot_data.gnx_seat_v[s] = gnx_seat_v_blank();
++        }
++    }
++}
++
++
++/// part of gnx_seats_scene: seat arg0 (look arg1) while its pair is in the loop. arg2 = [state of her place, the pair
++/// is alone in the loop, she was in a loop already, her frame a step ago, the squirt frame], arg3 = loop frames
++function gnx_seat_loop_step(arg0, arg1, arg2, arg3)
++{
++    var s = arg0;
++    var _v = arg1;
++    var _st = arg2[0];
++    var _solo = arg2[1];
++    var _was_loop = arg2[2];
++    var _of = arg2[3];
++    var _sqk = arg2[4];
++    
++    var _m = (s < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[s] : -1;
++    
++    // its monster: phase 11 (loop_solo) alone, else 2 (loop); set again only when it changes
++    if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && is_struct(_m.mon_data.spr_data))
++    {
++        var _want = _solo ? 11 : 2;
++        
++        if (!variable_struct_exists(_m.mon_data.spr_data, "spr_type") || _m.mon_data.spr_data.spr_type != _want)
++            gnx_places_mon_spr(_m, _want, arg3);
++    }
++    
++    // into the loop: the squirt is ready, and the splash of the last scene goes with a drip, as the loop
++    // of a cell's captive starts them (! = not; != 7: a splash not on its frame 7)
++    if (!_was_loop)
++    {
++        _v.sq_on = true;
++        
++        if (_v.sp_st != -1 && floor(_v.sp_i) != 7)
++        {
++            _v.sp_i = 0;
++            _v.sp_t = 0;
++            _v.sp_st = -1;
++            gnx_seat_drip(s, true);
++        }
++    }
++    
++    // a slap on each new loop frame; a squirt on the squirt frame; a drip now and then when the strip
++    // starts over
++    if (floor(_of) != floor(_v.f))
++    {
++        scr_play_slap_sfx(2);
++        var _fr = floor(_v.f);
++        
++        // && = and: on the squirt frame and not squirted on it yet; ? : the fast loop (3) squirts more
++        if (_fr == _sqk && _v.sq_on)
++        {
++            _v.sq_on = false;
++            gnx_seat_squirt(s, (_st == 3) ? 0.5 : 0.3, (_st == 3) ? 60 : 35);
++        }
++        else if (_fr == (_sqk + 1))
++        {
++            _v.sq_on = true;
++        }
++        
++        // < : the strip started over; 15 in 100
++        if (_fr < floor(_of) && irandom_range(0, 100) < 15)
++            gnx_seat_drip(s, false);
++    }
++}
++
++
++/// GNX-SEATS: runs in a cell with seats, in scr_slot_h_gnx_places after the places moved on. arg0 = its
++/// number of places, arg1 = loop frames, arg2 = game speed. Each captive shows the phase of the monster of
++/// her place, frame by frame with it (their strips are drawn as one picture); with no monster there she
++/// idles. A pair in its loop while no other pair is in the loop plays loop_solo, captive and monster alike
++/// (monster phase 11); with another pair in the loop both play the loop. Each pair has its own slap, and
++/// with the seat's sq_x / sp_x its own squirt, drips and splash, as the captive of a cell has them.
++function gnx_seats_scene(arg0, arg1, arg2)
++{
++    gnx_seat_init();
++    var _n = gnx_seat_count();
++    var _loops = 0;
++    // the loop frame a squirt comes on: vanilla's frame 2 of 5, moved to the loop strip
++    var _sqk = gnx_places_key(2, arg1);
++    
++    for (var s = 0; s < _n; s++)
++    {
++        // || = or: slow loop (2) or fast loop (3)
++        if (s < arg0 && (slot_data.gnx_pl[s].st == 2 || slot_data.gnx_pl[s].st == 3))
++            _loops++;
++    }
++    
++    for (var s = 0; s < _n; s++)
++    {
++        var _v = slot_data.gnx_seat_v[s];
++        
++        if (!is_struct(gnx_seat_unit(s)))
++        {
++            slot_data.gnx_seat_v[s] = gnx_seat_v_blank();
++            continue;
++        }
++        
++        // ? : the state of her place, 0 (nobody) when the cell has fewer places
++        var _st = (s < arg0) ? slot_data.gnx_pl[s].st : 0;
++        
++        if (_st == 0)
++        {
++            gnx_seat_idle_tick(_v, arg2);
++            // no monster in her place: no overlays; the splash its last one left goes on
++            _v.te = [-1, -1];
++            gnx_seat_sp_tick(s, arg2);
++            continue;
++        }
++        
++        var _in_loop = _st == 2 || _st == 3;
++        // == 1: this pair is the only one in the loop
++        var _solo = _in_loop && _loops == 1;
++        var _of = _v.f;
++        // the phase she showed until now: her squirt and splash react to a new one
++        var _oph = _v.ph;
++        _v.ph = (_in_loop && _solo) ? "loop_solo" : gnx_seat_phase_of(_st);
++        _v.f = slot_data.gnx_pl[s].i;
++        _v.i = 0;
++        // || = or: either of the two loops
++        var _was_loop = _oph == "loop" || _oph == "loop_solo";
++        
++        if (_in_loop)
++            gnx_seat_loop_step(s, _v, [_st, _solo, _was_loop, _of, _sqk], arg1);
++        
++        // her monster began its ej (!= : it was not in it a step ago): a squirt now
++        if (_v.ph == "ej" && _oph != "ej")
++            gnx_seat_squirt(s, 0.7, 100);
++    }
++}
++
++
++/// GNX-SEATS: runs in a cell with seats when the monster of place arg0 is done (scr_slot_h_gnx_places): its
++/// captive's seat is brought into unit_data, so the pay and the pregnancy roll of scr_unit_removal are hers
++function gnx_seat_leave(arg0)
++{
++    slot_data.gnx_pl[arg0] = gnx_places_blank();
++    gnx_seat_init();
++    gnx_seat_focus(arg0);
++    slot_data.gnx_leave_place = arg0;
++    var _v = slot_data.gnx_seat_v[arg0];
++    var _seats = gnx_cell_seats(gnx_slot_h_type(id));
++    // her monster's overlays go with it
++    _v.te = [-1, -1];
++    
++    // ! = not: her seat emptied meanwhile; the monster only leaves (no pay, no pregnancy)
++    if (is_struct(unit_data))
++    {
++        // a scene that paid leaves her splash where her seat has one (sp_x; 0 = it appears), as in a cell
++        if (is_array(_seats) && _seats[arg0].sp_x != -1)
++            _v.sp_st = 0;
++        
++        scr_unit_removal(true, false, false, false, -1);
++    }
++    else
++    {
++        scr_unit_removal(false, false, false, false, -1);
++    }
++    
++    gnx_seat_settle();
++    gnx_seat_keep_scene();
++}
++
++
++/// GNX-SEATS: runs in a cell with seats, from scr_draw_slot_gnx where its first body layer would be: each captive
++/// in turn, in her seat's phase and frame. A seat with human_spr draws her body layers in the cell's order
++/// (gnx_seat_draw_body); a seat with phase keys draws one picture (each strip has her at her own spot). Either
++/// gets the touch and enter overlays of the monster of her place on top.
++function gnx_seats_draw()
++{
++    var _seats = gnx_cell_seats(gnx_slot_h_type(id));
++    
++    if (!is_array(_seats))
++        exit;
++    
++    gnx_seat_init();
++    // the body layers need the cell's anim_struct (the draw helpers read its frame count there)
++    var _anim = is_struct(slot_data.anim_struct);
++    
++    for (var s = 0; s < array_length(_seats); s++)
++    {
++        var _u = gnx_seat_unit(s);
++        
++        if (!is_struct(_u))
++            continue;
++        
++        var _v = slot_data.gnx_seat_v[s];
++        // ? : the overlays kept with the seat, else none (a look from an older save)
++        var _te = variable_struct_exists(_v, "te") ? _v.te : [-1, -1];
++        
++        if (is_struct(_seats[s].hs))
++        {
++            // ! = not: no anim_struct, so nothing to draw her with
++            if (!_anim)
++                continue;
++            
++            var _tb = gnx_seat_tb_get(s, _seats[s]);
++            
++            // == : the captive the game sees: the MOD window shows her clothing switches (gnx_seat_mirror)
++            if (s == slot_data.gnx_seat_at)
++                gnx_seat_mirror(_tb);
++            
++            gnx_seat_draw_body(_u, _v, _tb, _te, s);
++            continue;
++        }
++        
++        var _ss = _seats[s].spr;
++        // ? : the sprite of her phase, else her idle
++        var _spr = variable_struct_exists(_ss, _v.ph) ? variable_struct_get(_ss, _v.ph) : _ss.idle;
++        var _fr = floor(_v.f);
++        
++        // % = the remainder: a frame inside the strip (a still image is frame 0)
++        if (_spr != -1)
++            gnx_draw_sprite(_spr, _fr % max(1, gnx_sprite_get_number(_spr)), x, y);
++        
++        // her monster's overlays, in its frame; touch only with the alpha pictures on (alpha_type 0 or 1)
++        if (_te[0] != -1 && (global.val.alpha_type == 0 || global.val.alpha_type == 1))
++            gnx_draw_sprite(_te[0], _fr % max(1, gnx_sprite_get_number(_te[0])), x, y);
++        
++        if (_te[1] != -1)
++            gnx_draw_sprite(_te[1], _fr % max(1, gnx_sprite_get_number(_te[1])), x, y);
++    }
++}
++
++
++/// GNX-SEATS: monster arg0's pictures are about to be set (gnx_places_mon_spr): in a cell with seats the
++/// captive of its own place is brought into unit_data for that, as the pictures can depend on her (class,
++/// leg, skin). Returns the seat to bring back afterwards (gnx_seat_return), -1 when nothing moved.
++function gnx_seat_borrow(arg0)
++{
++    var _back = -1;
++    var _pn = arg0.mon_data.placement_num;
++    var _sl = arg0.mon_data.slot_id;
++    
++    if (_sl != -1 && instance_exists(_sl))
++    {
++        with (_sl)
++        {
++            // && = and: a cell with seats and a captive in that place's seat
++            if (gnx_seat_count() > 0 && _pn >= 0 && _pn < gnx_seat_count())
++            {
++                gnx_seat_init();
++                
++                if (_pn != slot_data.gnx_seat_at && is_struct(gnx_seat_unit(_pn)))
++                {
++                    _back = slot_data.gnx_seat_at;
++                    gnx_seat_focus(_pn);
++                }
++            }
++        }
++    }
++    
++    return _back;
++}
++
++
++/// GNX-SEATS: brings seat arg1 back into unit_data of the cell of monster arg0 after gnx_seat_borrow
++function gnx_seat_return(arg0, arg1)
++{
++    // -1: nothing was moved
++    if (arg1 == -1 || arg0.mon_data.slot_id == -1 || !instance_exists(arg0.mon_data.slot_id))
++        exit;
++    
++    with (arg0.mon_data.slot_id)
++        gnx_seat_focus(arg1);
++}
++
++
++/// GNX-SEATS: the tables seat phase arg0 is drawn with, in the order they are tried: its own table, then the art
++/// it falls back to (start the idle art, loop_solo and ej the loop art, an intermission the phase it comes from or
++/// leads into), as for a seat with phase keys
++function gnx_seat_phase_keys(arg0)
++{
++    switch (arg0)
++    {
++        case "start":
++            return ["phase_0", "phase_1"];
++        
++        case "loop":
++            return ["phase_2"];
++        
++        case "loop_solo":
++            return ["phase_loop_solo", "phase_2"];
++        
++        case "ej":
++            return ["phase_3", "phase_2"];
++        
++        case "idle_start":
++            return ["phase_idle_start", "phase_0", "phase_1"];
++        
++        case "start_loop":
++            return ["phase_start_loop", "phase_2"];
++        
++        case "loop_ej":
++            return ["phase_loop_ej", "phase_3", "phase_2"];
++        
++        case "ej_end":
++            return ["phase_ej_end", "phase_3", "phase_2"];
++    }
++    
++    return ["phase_1"];
++}
++
++
++/// GNX-SEATS: the table captive arg2 (her unit data) of a seat is drawn with in seat phase arg1, from the seat's
++/// human_spr arg0 (gnx_seat_hs_parse), with arg3 = the monster type of her place (-1 = none). As a cell's captive
++/// (scr_set_class_spr_data): fixed: the phase's table, else its by_class entry for her class, else that entry's
++/// by_mon_type entry for her monster; class_map: her class's entry (else default), its leg entry for her leg pose,
++/// the phase's table, its by_mon_type entry. Returns { tb: the table, key: its phase key } or undefined.
++function gnx_seat_table(arg0, arg1, arg2, arg3)
++{
++    var _blk = arg0;
++    
++    if (arg0.mode == "class_map")
++    {
++        // ? : her class's entry when there is one; variable_struct_get(.., "default"): default is a GML keyword
++        var _e = (variable_struct_exists(arg0, "classes") && is_struct(arg0.classes)) ? variable_struct_get(arg0.classes, string(arg2.class)) : undefined;
++        
++        if (!is_struct(_e) && variable_struct_exists(arg0, "default"))
++            _e = variable_struct_get(arg0, "default");
++        
++        if (!is_struct(_e))
++            return undefined;
++        
++        _blk = gnx_cmap_pick(_e, arg2);
++    }
++    
++    var _keys = gnx_seat_phase_keys(arg1);
++    
++    for (var k = 0; k < array_length(_keys); k++)
++    {
++        var _t = variable_struct_exists(_blk, _keys[k]) ? variable_struct_get(_blk, _keys[k]) : undefined;
++        
++        if (!is_struct(_t))
++            continue;
++        
++        // fixed: an entry for her class (by_class), and in it one for her monster (by_mon_type); != -1: a monster
++        if (arg0.mode == "fixed" && variable_struct_exists(_t, "by_class") && is_struct(_t.by_class))
++        {
++            var _bc = variable_struct_get(_t.by_class, string(arg2.class));
++            
++            if (is_struct(_bc))
++            {
++                if (arg3 != -1 && variable_struct_exists(_bc, "by_mon_type") && is_struct(_bc.by_mon_type))
++                {
++                    var _bm = gnx_bmt_entry(_bc.by_mon_type, arg3);
++                    
++                    if (_bm != undefined && gnx_pair_usable(_bm))
++                        return { tb: _bm, key: _keys[k] };
++                }
++                
++                if (gnx_pair_usable(_bc))
++                    return { tb: _bc, key: _keys[k] };
++            }
++        }
++        
++        // class_map: the phase's entry for her monster (by_mon_type)
++        if (arg0.mode == "class_map" && arg3 != -1 && variable_struct_exists(_t, "by_mon_type") && is_struct(_t.by_mon_type))
++        {
++            var _bm2 = gnx_bmt_entry(_t.by_mon_type, arg3);
++            
++            if (_bm2 != undefined && gnx_pair_usable(_bm2))
++                return { tb: _bm2, key: _keys[k] };
++        }
++        
++        // || = or: a class_map table as it is; a fixed one only when a sprite of it loaded, else the next key
++        if (arg0.mode == "class_map" || gnx_pair_usable(_t))
++            return { tb: _t, key: _keys[k] };
++    }
++    
++    return undefined;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: how many frames a row of the strips of seat table arg0 (a phase key,
++/// gnx_seat_phase_keys) has: the cell's count for that phase (physical.frames, physical.intermissions)
++function gnx_seat_key_frames(arg0)
++{
++    var _in = gnx_places_inters(ds_map_find_value(global.cell_registry, slot_data.h_type));
++    
++    switch (arg0)
++    {
++        case "phase_0":
++            return gnx_cell_frames(0, 2);
++        
++        case "phase_1":
++            return gnx_cell_frames(1, 2);
++        
++        // is_struct: the cell plays that intermission; ? : else the phase it comes from or leads into
++        case "phase_idle_start":
++            return is_struct(_in[0]) ? _in[0].frames : gnx_cell_frames(0, 2);
++        
++        case "phase_start_loop":
++            return is_struct(_in[1]) ? _in[1].frames : gnx_cell_frames(2, 5);
++        
++        case "phase_loop_ej":
++            return is_struct(_in[2]) ? _in[2].frames : gnx_cell_frames(2, 5);
++        
++        case "phase_ej_end":
++            return is_struct(_in[3]) ? _in[3].frames : gnx_cell_frames(2, 5);
++    }
++    
++    return gnx_cell_frames(2, 5);
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: the body tables seat arg0 (with human_spr; arg1 = its entry of
++/// gnx_cell_seats) draws now: { spr: 7 places (hair -, head, breast, hand, leg, leg part, cape), c: the clothing
++/// overlays and the hair, cv: their clothing variants per place (-1 = none), fc: frames per row, skin: her skin
++/// block (-1 = one block per row) }. Kept with the cell
++/// (gnx_seat_tb, not saved: the tables are found again after a load) until her phase, class, leg pose, skin or
++/// monster type changes. Places without a table draw nothing.
++function gnx_seat_tb_get(arg0, arg1)
++{
++    var _n = gnx_seat_count();
++    
++    // ! = not, || = or: no list yet, or one for another number of seats
++    if (!variable_instance_exists(id, "gnx_seat_tb") || !is_array(gnx_seat_tb) || array_length(gnx_seat_tb) != _n)
++        gnx_seat_tb = array_create(_n, undefined);
++    
++    var _u = gnx_seat_unit(arg0);
++    var _v = slot_data.gnx_seat_v[arg0];
++    var _m = (is_array(slot_data.mon_placement) && arg0 < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[arg0] : -1;
++    // ? : the type of the monster in or coming to her place, else -1
++    var _mt = (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data)) ? _m.mon_data.mon_type : -1;
++    var _leg = variable_struct_exists(_u, "leg") ? _u.leg : -1;
++    // GNX-FIX: the cell type too, so a slot built again as another cell finds nothing of the last one
++    var _k = string(slot_data.h_type) + "|" + _v.ph + "|" + string(_u.class) + "|" + string(_leg) + "|" + string(_mt) + "|" + string(_u.skin);
++    var _c = gnx_seat_tb[arg0];
++    
++    // == : the same as last time
++    if (is_struct(_c) && _c.k == _k)
++        return _c;
++    
++    var _r = gnx_seat_table(arg1.hs, _v.ph, _u, _mt);
++    var _rc = ds_map_find_value(global.class_registry, _u.class);
++    // fixed tables and special classes have one block per row (-1), the others one per skin tone
++    var _sk = (arg1.hs.mode == "fixed" || (_rc != undefined && _rc.is_special)) ? -1 : _u.skin;
++    _c = { k: _k, spr: array_create(7, -1), c: array_create(7, -1), cv: -1, fc: gnx_cell_frames(1, 2), skin: _sk };
++    
++    if (_r != undefined)
++    {
++        // gnx_spr_list7: at least 7 places, missing ones -1 (a list that is no list gives -1)
++        var _sa = gnx_spr_list7(_r.tb.spr_array);
++        var _ca = gnx_spr_list7(_r.tb.spr_c_array);
++        
++        if (is_array(_sa))
++            _c.spr = _sa;
++        
++        if (is_array(_ca))
++            _c.c = _ca;
++        
++        // GNX-OUTFIT: the table's clothing variants, a list per place of spr_c_array (gnx_resolve_spr_pair)
++        if (variable_struct_exists(_r.tb, "gnx_c_var"))
++            _c.cv = _r.tb.gnx_c_var;
++        
++        _c.fc = gnx_seat_key_frames(_r.key);
++    }
++    
++    gnx_seat_tb[arg0] = _c;
++    return _c;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: body tables arg0 (gnx_seat_tb_get) of the captive in unit_data into the
++/// cell's own body layers, as scr_set_slot_spr_part fills them, with her clothing variants (gnx_outfit_setup). The
++/// game does not draw those in such a cell; the MOD window and its clothing buttons read them, so they are hers.
++function gnx_seat_mirror(arg0)
++{
++    for (var i = 0; i < array_length(spr_slot); i++)
++    {
++        if (!is_array(spr_slot[i]))
++            continue;
++        
++        switch (spr_slot[i][0])
++        {
++            case 10:
++                spr_slot[i][1] = arg0.spr[1];
++                spr_slot[i][3] = arg0.c[1];
++                spr_slot[i][5] = arg0.c[0];
++                break;
++            
++            case 6:
++                spr_slot[i][1] = arg0.spr[2];
++                spr_slot[i][3] = arg0.c[2];
++                
++                // != -2: a layer that is not "always drawn, never listed"
++                if (spr_slot[i][2] != -2)
++                    spr_slot[i][2] = true;
++                
++                break;
++            
++            case 8:
++                spr_slot[i][1] = arg0.spr[4];
++                spr_slot[i][3] = arg0.c[4];
++                
++                if (spr_slot[i][2] != -2)
++                    spr_slot[i][2] = true;
++                
++                break;
++            
++            case 9:
++                spr_slot[i][1] = arg0.spr[5];
++                spr_slot[i][3] = arg0.c[5];
++                break;
++            
++            case 11:
++                spr_slot[i][1] = arg0.spr[6];
++                break;
++        }
++    }
++    
++    // GNX-OUTFIT: her variants into the cell (gnx_c_var), and her chosen one into its layers
++    gnx_outfit_setup(arg0.cv);
++}
++
++
++/// part of gnx_seat_draw_body: layer arg0 (its index in spr_slot; arg1 = its type) of a seat captive: [sprite, clothing
++/// overlay, clothing switch] with her body tables arg2, arg3 = she is the captive in unit_data, arg4 = the clothing her
++/// seat keeps, arg5 = her chosen variants, arg6 = the cell's switch of the layer
++function gnx_seat_layer_art(arg0, arg1, arg2, arg3, arg4, arg5, arg6)
++{
++    var i = arg0;
++    var _type = arg1;
++    var _foc = arg3;
++    var _cl = arg4;
++    var _ot = arg5;
++    var _index = arg6;
++    var _pos = gnx_outfit_place(_type);
++    var _spr = arg2.spr[_pos];
++    // ? : the cape (11) has no clothing overlay
++    var _c = (_type == 11) ? -1 : arg2.c[_pos];
++    
++    // her clothing switch of this layer: the cell's for her in unit_data, else her seat's (0 = clothing on)
++    if (!_foc)
++        _index = (is_struct(_cl) && i < array_length(_cl.mi)) ? _cl.mi[i] : 0;
++    
++    // GNX-OUTFIT: her chosen variant of this place, as gnx_outfit_apply puts it into a cell's layer: the
++    // clothing overlay, for the cape the cape itself (a variant the list lacks shows its first entry)
++    if (is_array(arg2.cv) && _pos < array_length(arg2.cv) && is_array(arg2.cv[_pos]))
++    {
++        var _lv = arg2.cv[_pos];
++        var _k = (is_array(_ot) && i < array_length(_ot)) ? _ot[i] : 0;
++        var _vs = (_k >= 0 && _k < array_length(_lv)) ? _lv[_k] : _lv[0];
++        
++        if (_type == 11)
++            _spr = _vs;
++        else
++            _c = _vs;
++    }
++    
++    return [_spr, _c, _index];
++}
++
++
++/// part of gnx_seat_draw_layer: the monster of her place on her legs (arg0 = [touch, enter], frame arg1): touch with
++/// the alpha pictures on, and enter
++function gnx_seat_draw_te(arg0, arg1)
++{
++    if (arg0[0] != -1 && (global.val.alpha_type == 0 || global.val.alpha_type == 1))
++        gnx_draw_sprite(arg0[0], gnx_mon_frame(arg0[0], arg1), x, y);
++    
++    if (arg0[1] != -1)
++        gnx_draw_sprite(arg0[1], gnx_mon_frame(arg0[1], arg1), x, y);
++}
++
++
++/// part of gnx_seat_draw_body: draws one body layer of a seat captive: type arg0, sprite arg1, clothing overlay arg2,
++/// clothing switch arg3, arg4 = the clothing hides the body part, arg5 = [frame, hair frame], arg6 = her body tables,
++/// arg7 = the monster's [touch, enter], arg8 = the leg part shows
++function gnx_seat_draw_layer(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8)
++{
++    var _spr = arg1;
++    var _c = arg2;
++    var _index = arg3;
++    var _replace = arg4;
++    var _fi = arg5[0];
++    var _hi = arg5[1];
++    
++    switch (arg0)
++    {
++        case 10:
++            if (_index != -1)
++            {
++                if (!_replace && _spr != -1)
++                    gnx_draw_sprite(_spr, gnx_loop_index(_spr, _fi), x, y);
++                
++                if (_c != -1)
++                    gnx_draw_sprite(_c, gnx_loop_index(_c, _fi), x, y);
++                
++                if (arg6.c[0] != -1)
++                    gnx_draw_sprite(arg6.c[0], gnx_loop_index(arg6.c[0], _hi), x, y);
++            }
++            
++            break;
++        
++        case 6:
++            if (_index != -1 && !_replace && _spr != -1)
++                gnx_draw_sprite(_spr, gnx_loop_index(_spr, _fi), x, y);
++            
++            if (_index == 0 && _c != -1)
++                gnx_draw_sprite(_c, gnx_loop_index(_c, _fi), x, y);
++            
++            break;
++        
++        case 8:
++            if (_index != -1 && !_replace && _spr != -1)
++            {
++                gnx_draw_sprite(_spr, gnx_loop_index(_spr, _fi), x, y);
++                gnx_seat_draw_te(arg7, _fi);
++            }
++            
++            if (_index == 0 && _c != -1)
++                gnx_draw_sprite(_c, gnx_loop_index(_c, _fi), x, y);
++            
++            break;
++        
++        case 9:
++            // a leg pose chosen, or a layer always drawn (-2): arg8
++            if (_index != -1 && arg8)
++            {
++                if (!_replace && _spr != -1)
++                    gnx_draw_sprite(_spr, gnx_loop_index(_spr, _fi), x, y);
++                
++                if (_index == 0 && _c != -1)
++                    gnx_draw_sprite(_c, gnx_loop_index(_c, _fi), x, y);
++            }
++            
++            break;
++        
++        case 11:
++            if (_spr != -1 && _index == 0)
++                gnx_draw_sprite(_spr, gnx_loop_index(_spr, _fi), x, y);
++            
++            break;
++    }
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: draws captive arg0 (look arg1, body tables arg2, overlays arg3 = [touch,
++/// enter], arg4 = her seat) with the cell's body layers in their order, as scr_draw_slot_gnx draws a cell's
++/// captive: head with hair (10), breast (6), legs (8) with the monster's touch and enter, leg part (9), cape (11),
++/// each with her own clothing switch and clothing variant (the cell's for the captive in unit_data, else the ones
++/// her seat keeps, gnx_seat_cl). The hands (7) are not drawn in a cell with seats.
++function gnx_seat_draw_body(arg0, arg1, arg2, arg3, arg4)
++{
++    // == : she is the captive in unit_data, whose switches are the cell's own
++    var _foc = arg4 == slot_data.gnx_seat_at;
++    var _cl = (!_foc && variable_struct_exists(slot_data, "gnx_seat_cl") && is_array(slot_data.gnx_seat_cl) && arg4 < array_length(slot_data.gnx_seat_cl)) ? slot_data.gnx_seat_cl[arg4] : -1;
++    // ? : the variants chosen for her, per layer of the cell (none: the clothing, 0)
++    var _ot = _foc ? gnx_outfit_state() : (is_struct(_cl) ? _cl.ot : -1);
++    
++    var _fc = max(1, arg2.fc);
++    // the draw helpers (gnx_loop_index, gnx_mon_frame) read the captive and the frame count from the cell: hers
++    // while she is drawn, put back at the end
++    var _keep_u = unit_data;
++    var _keep_fc = slot_data.anim_struct.frame_c;
++    unit_data = arg0;
++    slot_data.anim_struct.frame_c = _fc;
++    // mod = the remainder: her frame inside a row of the strips
++    var _f = floor(arg1.f) mod _fc;
++    // blocks per row: 3 skin tones, or 1 (skin -1); sign(-1 + 1) = 0
++    var _skins = max(1, 3 * sign(arg2.skin + 1));
++    var _row = slot_data.h_type - slot_data.spr_row_pos - 1;
++    var _fi = (((_row * _skins) + max(0, arg2.skin)) * _fc) + _f;
++    // the hair strip has 3 blocks per row, one per hair colour
++    var _hi = (((_row * 3) + arg0.hair) * _fc) + _f;
++    var _legc = -1;
++    
++    for (var i = 0; i < array_length(spr_slot); i++)
++    {
++        if (!is_array(spr_slot[i]))
++            continue;
++        
++        var _type = spr_slot[i][0];
++        var _index = slot_data.mod_index[i];
++        
++        // a leg pose overlay (type 3) with a sprite: its choice lets the leg part show, as in a cell
++        if (_type == 3 && spr_slot[i][1] != -1)
++            _legc = _index;
++        
++        // || = or: only the body layers, without the hands (7)
++        if (_type < 6 || _type > 11 || _type == 7)
++            continue;
++        
++        var _art = gnx_seat_layer_art(i, _type, arg2, _foc, _cl, _ot, _index);
++        var _spr = _art[0];
++        var _c = _art[1];
++        _index = _art[2];
++        
++        // && = and: neither a body part nor its clothing here
++        if (_spr == -1 && _c == -1)
++            continue;
++        
++        // the layer's replace flag (its 5th place): clothing that is shown hides the body part under it
++        var _replace = _c != -1 && _index == 0 && array_length(spr_slot[i]) > 4 && spr_slot[i][4] == true;
++        gnx_seat_draw_layer(_type, _spr, _c, _index, _replace, [_fi, _hi], arg2, arg3, _legc != -1 || spr_slot[i][2] == -2);
++    }
++    
++    unit_data = _keep_u;
++    slot_data.anim_struct.frame_c = _keep_fc;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats, at the end of scr_draw_slot_gnx: the splash of each seat that has one
++/// (its sp_x and sp_y, moving sp_anim_x / sp_anim_y pixels per frame of hers, as a cell's splash)
++function gnx_seats_draw_fx()
++{
++    var _seats = gnx_cell_seats(gnx_slot_h_type(id));
++    
++    // ! = not, || = or: no seats, or no splash sprite (physical.sp_spr)
++    if (!is_array(_seats) || !variable_instance_exists(id, "sp_spr") || sp_spr == -1)
++        exit;
++    
++    for (var s = 0; s < array_length(_seats); s++)
++    {
++        var _e = _seats[s];
++        
++        if (_e.sp_x == -1 || !is_struct(gnx_seat_unit(s)))
++            continue;
++        
++        var _v = slot_data.gnx_seat_v[s];
++        
++        // -1: no splash now
++        if (!variable_struct_exists(_v, "sp_st") || _v.sp_st == -1)
++            continue;
++        
++        var _fr = floor(_v.f);
++        gnx_draw_sprite(sp_spr, _v.sp_i, x + _e.sp_x + (_fr * _e.sp_anim_x), y + _e.sp_y[max(0, slot_data.anal)] + (_fr * _e.sp_anim_y));
++    }
++}
++
++
++/// GNX-SEATS: runs in a cell with seats while seat arg0 has no monster (arg1 = game speed): her splash grows,
++/// drips once and then now and then, as the splash of a cell does while it is idle (sp_st 0, 1, 2)
++function gnx_seat_sp_tick(arg0, arg1)
++{
++    var _seats = gnx_cell_seats(gnx_slot_h_type(id));
++    
++    if (!is_array(_seats) || _seats[arg0].sp_x == -1)
++        exit;
++    
++    var _v = slot_data.gnx_seat_v[arg0];
++    
++    switch (_v.sp_st)
++    {
++        case 0:
++            // to frame 3 at 5 frames per second (1/12 per game frame), then a short wait
++            _v.sp_i = min(3, _v.sp_i + ((1 / 12) * arg1));
++            
++            if (_v.sp_i >= 3)
++            {
++                _v.sp_t -= arg1;
++                
++                if (_v.sp_t <= 0)
++                {
++                    _v.sp_st = 1;
++                    _v.sp_t = irandom_range(20, 40);
++                }
++            }
++            
++            break;
++        
++        case 1:
++            _v.sp_t -= arg1;
++            
++            if (_v.sp_t <= 0)
++            {
++                _v.sp_t = 0;
++                _v.sp_i = min(6, _v.sp_i + ((2 / 15) * arg1));
++                
++                // >= 6: grown; its first drip
++                if (_v.sp_i >= 6)
++                {
++                    _v.sp_t = irandom_range(120, 360);
++                    _v.sp_st = 2;
++                    gnx_seat_drip(arg0, true);
++                }
++            }
++            
++            break;
++        
++        case 2:
++            _v.sp_i = min(8, _v.sp_i + ((1 / 6) * arg1));
++            _v.sp_t -= arg1;
++            
++            // a drip every 2 to 6 seconds
++            if (_v.sp_t <= 0)
++            {
++                _v.sp_t = irandom_range(120, 360);
++                gnx_seat_drip(arg0, false);
++            }
++            
++            break;
++    }
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: a drip from seat arg0's splash spot (arg1 = true: the first, bigger drip)
++function gnx_seat_drip(arg0, arg1)
++{
++    var _seats = gnx_cell_seats(gnx_slot_h_type(id));
++    
++    if (!is_array(_seats) || _seats[arg0].sp_x == -1)
++        exit;
++    
++    var _e = _seats[arg0];
++    scr_create_sp_drip_pos(_e.sp_x, _e.sp_y[max(0, slot_data.anal)], slot_data, depth - 1, arg1);
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: a squirt at seat arg0's squirt spot (sq_x, sq_y), as scr_create_sq_effect
++/// makes one for a cell's captive: arg1 = how strong (0.3 slow loop, 0.5 fast loop, 0.7 the ej), arg2 = the
++/// chance in 100 of each of its two bursts
++function gnx_seat_squirt(arg0, arg1, arg2)
++{
++    var _seats = gnx_cell_seats(gnx_slot_h_type(id));
++    
++    if (!is_array(_seats) || _seats[arg0].sq_x == -1)
++        exit;
++    
++    var _e = _seats[arg0];
++    // the pair plays at its own full speed, so the strength is vanilla's at full speed
++    var _int = 0.3 + arg1;
++    var _num_1 = (irandom_range(0, 2) + 4) * _int;
++    var _num_2 = (irandom_range(0, 1) + 3) * _int;
++    
++    // ! = not: a cell without pregnancy squirts half as much, as in vanilla
++    if (!slot_data.allow_preg)
++    {
++        _num_1 = _num_1 * 0.5;
++        _num_2 = _num_2 * 0.5;
++    }
++    
++    var _x = x + _e.sq_x;
++    var _y = y + _e.sq_y[max(0, slot_data.anal)] + 2;
++    scr_create_emitter(_x, _y, depth - 1, UnknownEnum.Value_0, round(_num_1), 0, 1, _int, 0, arg2, 0, slot_data.slot_floor, scr_sq_emitter_step);
++    scr_create_emitter(_x, _y, depth - 1, UnknownEnum.Value_0, round(_num_2), 0, 1, _int, 0, arg2, 0, slot_data.slot_floor, scr_sq_emitter_step);
++}
++
++
++/// GNX-SEATS: monster arg0's pictures are about to be set (gnx_places_mon_spr): in a cell with seats the cell's
++/// touch and enter overlays become those of its own seat first, so a phase without an overlay of its own keeps
++/// the seat's, as a cell keeps them. Returns that seat for gnx_seat_te_out; -1 for any other cell.
++function gnx_seat_te_in(arg0)
++{
++    var _s = -1;
++    var _pn = arg0.mon_data.placement_num;
++    var _sl = arg0.mon_data.slot_id;
++    
++    if (_sl != -1 && instance_exists(_sl))
++    {
++        with (_sl)
++        {
++            // && = and: a cell with seats and a place that is a seat
++            if (gnx_seat_count() > 0 && _pn >= 0 && _pn < gnx_seat_count())
++            {
++                gnx_seat_init();
++                var _te = slot_data.gnx_seat_v[_pn].te;
++                slot_data.spr_touch = _te[0];
++                slot_data.spr_enter = _te[1];
++                _s = _pn;
++            }
++        }
++    }
++    
++    return _s;
++}
++
++
++/// GNX-SEATS: after gnx_seat_te_in: the overlays monster arg0 has now are kept with seat arg1 (-1: nothing to keep)
++function gnx_seat_te_out(arg0, arg1)
++{
++    // -1: not a cell with seats
++    if (arg1 == -1 || arg0.mon_data.slot_id == -1 || !instance_exists(arg0.mon_data.slot_id))
++        exit;
++    
++    with (arg0.mon_data.slot_id)
++    {
++        // the seat's look is a struct, so this changes the one kept in slot_data
++        var _v = slot_data.gnx_seat_v[arg1];
++        _v.te = [slot_data.spr_touch, slot_data.spr_enter];
++    }
++}
++
++
++/// GNX-SEATS: whether a cell layer of type arg0 belongs to each captive of a cell with seats: the body layers
++/// (6-11), whose clothing switches and variants each captive has for herself. The other layers (background, sign,
++/// poses, extra pictures) are the cell's, the same for every seat.
++function gnx_seat_own_layer(arg0)
++{
++    // >= && <= : 6 breast ... 11 cape
++    return arg0 >= 6 && arg0 <= 11;
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: the captive of seat arg0 leaves unit_data (gnx_seat_focus): the cell's
++/// clothing switches (mod_index) and variants (gnx_outfit) are kept with her seat in slot_data.gnx_seat_cl
++function gnx_seat_cl_out(arg0)
++{
++    // ! = not, || = or: no list, or no such seat
++    if (!variable_struct_exists(slot_data, "gnx_seat_cl") || !is_array(slot_data.gnx_seat_cl) || arg0 < 0 || arg0 >= array_length(slot_data.gnx_seat_cl) || !is_array(spr_slot))
++        exit;
++    
++    var _n = array_length(spr_slot);
++    var _ot = gnx_outfit_state();
++    var _mi = array_create(_n, 0);
++    var _o2 = array_create(_n, 0);
++    
++    for (var i = 0; i < _n; i++)
++    {
++        // ? : the cell's value when its list has this layer, else 0 (the clothing on)
++        _mi[i] = (is_array(slot_data.mod_index) && i < array_length(slot_data.mod_index)) ? slot_data.mod_index[i] : 0;
++        _o2[i] = (i < array_length(_ot)) ? _ot[i] : 0;
++    }
++    
++    slot_data.gnx_seat_cl[arg0] = { mi: _mi, ot: _o2 };
++}
++
++
++/// GNX-SEATS: runs in a cell with seats: the captive of seat arg0 came into unit_data (gnx_seat_focus): the cell's
++/// clothing switches and variants of the body layers become the ones her seat kept (none kept yet: the clothing
++/// on, the first variant, as a new cell starts). The other layers keep the cell's own.
++function gnx_seat_cl_in(arg0)
++{
++    if (!variable_struct_exists(slot_data, "gnx_seat_cl") || !is_array(slot_data.gnx_seat_cl) || arg0 < 0 || arg0 >= array_length(slot_data.gnx_seat_cl) || !is_array(spr_slot) || !is_array(slot_data.mod_index))
++        exit;
++    
++    var _cl = slot_data.gnx_seat_cl[arg0];
++    var _ot = gnx_outfit_state();
++    
++    for (var i = 0; i < array_length(spr_slot) && i < array_length(slot_data.mod_index); i++)
++    {
++        // ! = not, || = or: no layer here, or one of the cell's own
++        if (!is_array(spr_slot[i]) || !gnx_seat_own_layer(spr_slot[i][0]))
++            continue;
++        
++        // ? : her kept value when there is one, else the clothing on (0)
++        slot_data.mod_index[i] = (is_struct(_cl) && i < array_length(_cl.mi)) ? _cl.mi[i] : 0;
++        _ot[i] = (is_struct(_cl) && i < array_length(_cl.ot)) ? _cl.ot[i] : 0;
++    }
++    
++    // written back as a whole, so the cell keeps it; the layers show her variants
++    slot_data.gnx_outfit = _ot;
++    gnx_outfit_apply();
++}
++
++
++/// GNX-SEATS: MOD window arg0 opens on cell arg1 (scr_create_window_slot_mod; arg2 = true when it replaces the
++/// open one after a captive came or went). In a cell with seats it is the window of one captive: the one the
++/// replaced window had, else the one in the seat under the cursor, else the one the game sees. She is brought
++/// into unit_data (gnx_seat_focus), so the clothing rows show and change hers; the other rows (background, sign,
++/// poses, the cell on/off) are the cell's, shared by every seat. The window keeps her seat (gnx_seat).
++function gnx_seat_win_open(arg0, arg1, arg2)
++{
++    if (!instance_exists(arg1))
++        exit;
++    
++    var _s = -1;
++    
++    with (arg1)
++    {
++        var _n = gnx_seat_count();
++        
++        // > 0: a cell with seats
++        if (_n > 0)
++        {
++            gnx_seat_init();
++            
++            // the window it replaces (variable_instance_exists: a cell that never had one open)
++            if (arg2 && variable_instance_exists(id, "mod_window") && instance_exists(mod_window) && variable_instance_exists(mod_window, "gnx_seat"))
++                _s = mod_window.gnx_seat;
++            
++            // a click: the seat under the cursor, the cell split into _n equal parts (clamp keeps 0 .. _n - 1)
++            if (!arg2)
++            {
++                var _u = clamp(floor((mouse_x - x) / max(1, image_xscale / _n)), 0, _n - 1);
++                
++                if (is_struct(gnx_seat_unit(_u)))
++                    _s = _u;
++            }
++            
++            // || = or: none yet, or her seat is empty: the captive the game sees
++            if (_s < 0 || _s >= _n || !is_struct(gnx_seat_unit(_s)))
++                _s = slot_data.gnx_seat_at;
++            
++            gnx_seat_focus(_s);
++            var _seats = gnx_cell_seats(gnx_slot_h_type(id));
++            
++            // her tables into the cell's layers now, so the window's rows and buttons are hers from the start
++            if (is_array(_seats) && is_struct(_seats[_s].hs) && is_struct(gnx_seat_unit(_s)))
++                gnx_seat_mirror(gnx_seat_tb_get(_s, _seats[_s]));
++        }
++    }
++    
++    // >= 0: the window of the captive of that seat
++    if (_s >= 0)
++        arg0.gnx_seat = _s;
++}
++
++
++/// GNX-SEATS: a button of MOD window arg0 is used (s_button_activate): in a cell with seats, the window's captive is
++/// brought into unit_data first, so the button changes her clothing and not another seat's
++function gnx_seat_win_focus(arg0)
++{
++    // ! = not, || = or: no window, one without a seat, or its cell is gone
++    if (!instance_exists(arg0) || !variable_instance_exists(arg0, "gnx_seat") || !instance_exists(arg0.source_id))
++        exit;
++    
++    var _s = arg0.gnx_seat;
++    
++    with (arg0.source_id)
++    {
++        // && = and: a cell with seats, and the window's seat is one of them
++        if (gnx_seat_count() > 0 && _s >= 0 && _s < gnx_seat_count())
++        {
++            gnx_seat_init();
++            gnx_seat_focus(_s);
++        }
++    }
++}
++
++
++/// GNX-SEATS: a carrier is sent for the captive in unit_data of cell arg0 (scr_spawn_carry_mon_task): in a cell with
++/// seats her seat is kept (slot_data.gnx_carry_seat), so she stays in unit_data until the carrier takes her
++/// (gnx_seat_settle) and the carrier takes her (gnx_seat_carry_focus), not another seat's captive. GNX-FIX: in any cell,
++/// what an earlier job left first goes (gnx_seat_carry_drop: its seat, its call-off from a load).
++function gnx_seat_carry_mark(arg0)
++{
++    if (!instance_exists(arg0))
++        exit;
++    
++    gnx_seat_carry_drop(arg0);
++    
++    with (arg0)
++    {
++        // > 0: a cell with seats
++        if (gnx_seat_count() > 0)
++        {
++            gnx_seat_init();
++            slot_data.gnx_carry_seat = slot_data.gnx_seat_at;
++        }
++    }
++}
++
++
++/// GNX-FIX: whether the carrier sent for a captive of cell arg0 (scr_mon_state_carry_start / scr_mon_state_carry)
++/// still has her to take. False when the load called the job off (gnx_carry_cancel: the cell lost its seats and she
++/// is not the one left in it, or its mod is gone). Else true for a cell without seats: the game's own check (unit_data)
++/// decides there. In a cell with seats only while the seat it came for (gnx_seat_carry_mark) holds a captive; false for
++/// an empty seat, a seat that is gone, or a carrier of an older save without the mark. The game then calls the carrier
++/// off, so it never takes another captive than the one it was sent for.
++function gnx_seat_carry_ok(arg0)
++{
++    if (!instance_exists(arg0))
++        return false;
++    
++    var _ok = true;
++    
++    with (arg0)
++    {
++        // && = and: called off by the load
++        if (variable_struct_exists(slot_data, "gnx_carry_cancel") && slot_data.gnx_carry_cancel)
++        {
++            _ok = false;
++        }
++        // > 0: a cell with seats
++        else if (gnx_seat_count() > 0)
++        {
++            gnx_seat_init();
++            var _cs = variable_struct_exists(slot_data, "gnx_carry_seat") ? slot_data.gnx_carry_seat : -1;
++            
++            // && = and: a whole seat number (== floor), one of this cell's seats, and a captive in it
++            _ok = is_numeric(_cs) && _cs == floor(_cs) && _cs >= 0 && _cs < gnx_seat_count() && is_struct(gnx_seat_unit(_cs));
++        }
++    }
++    
++    return _ok;
++}
++
++
++/// GNX-SEATS: a carrier takes the captive of cell arg0 now (s_mon_state): the seat it came for is brought into
++/// unit_data first. GNX-FIX: returns false when she may not be taken (gnx_seat_carry_ok, in any cell): nobody is
++/// taken, the carrier is called off. Once she is taken the job's marks go (gnx_seat_carry_drop).
++function gnx_seat_carry_focus(arg0)
++{
++    if (!instance_exists(arg0))
++        return false;
++    
++    var _ok = gnx_seat_carry_ok(arg0);
++    
++    if (_ok)
++    {
++        with (arg0)
++        {
++            // > 0: a cell with seats; her seat is a good one (gnx_seat_carry_ok)
++            if (gnx_seat_count() > 0)
++                gnx_seat_focus(slot_data.gnx_carry_seat);
++        }
++        
++        gnx_seat_carry_drop(arg0);
++    }
++    
++    return _ok;
++}
++
++
++/// GNX-FIX: a carry job from cell arg0 has ended (taken, or called off in s_mon_state) or a new one starts: its marks
++/// go, the seat it came for (gnx_carry_seat) and the call-off of a load (gnx_carry_cancel)
++function gnx_seat_carry_drop(arg0)
++{
++    if (!instance_exists(arg0))
++        exit;
++    
++    with (arg0)
++    {
++        if (variable_struct_exists(slot_data, "gnx_carry_seat"))
++            variable_struct_remove(slot_data, "gnx_carry_seat");
++        
++        if (variable_struct_exists(slot_data, "gnx_carry_cancel"))
++            variable_struct_remove(slot_data, "gnx_carry_cancel");
++    }
++}
++
++
++/// GNX-SEATS: runs in a cell with seats each step (obj_slot Step, after the captive in unit_data got her tick): the
++/// captives of the other seats get the same tick, milk or pregnancy (scr_unit_milk_generate / scr_unit_preg_generate,
++/// run with each one in unit_data for that moment), so each goes on whichever the game sees. A captive whose place
++/// has no monster rests (tired_c goes down), as the captive of an idle cell; the one in unit_data only while the
++/// cell runs a scene (the idle script rests her otherwise).
++function gnx_seats_unit_tick()
++{
++    // <= 0: an ordinary cell
++    if (gnx_seat_count() <= 0 || !variable_struct_exists(slot_data, "gnx_seat_u") || !is_array(slot_data.gnx_seat_u))
++        exit;
++    
++    var _keep = unit_data;
++    // ? : the scene is running (char_state 1), so the idle script does not rest the captive in unit_data
++    var _scene = is_struct(slot_data.anim_struct) && slot_data.anim_struct.char_state != 0;
++    
++    for (var s = 0; s < array_length(slot_data.gnx_seat_u); s++)
++    {
++        // == : the seat in unit_data; ? : her own captive, else the one in unit_data for that seat
++        var _here = s == slot_data.gnx_seat_at;
++        var _u = _here ? _keep : slot_data.gnx_seat_u[s];
++        
++        if (!is_struct(_u))
++            continue;
++        
++        // the state of her place: 0 = no monster there
++        var _st = (variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && s < array_length(slot_data.gnx_pl)) ? slot_data.gnx_pl[s].st : 0;
++        
++        // || = or: another seat, or the one in unit_data while a scene runs
++        if (_st == 0 && (!_here || _scene) && variable_struct_exists(_u, "tired_c"))
++            _u.tired_c = max(0, _u.tired_c - global.w_spd);
++        
++        // the one in unit_data had her milk or pregnancy tick from the game already
++        if (_here || !variable_struct_exists(_u, "scr_unit") || _u.scr_unit == -1)
++            continue;
++        
++        var _scr = -1;
++        
++        switch (_u.scr_unit)
++        {
++            case 0:
++                _scr = scr_unit_milk_generate;
++                break;
++            
++            case 1:
++                _scr = scr_unit_preg_generate;
++                break;
++        }
++        
++        if (_scr != -1)
++        {
++            unit_data = _u;
++            script_execute(_scr, 1);
++            unit_data = _keep;
++        }
++    }
++}
++
++
++/// GNX-SEATS: runs in a cell after it loaded (s_save_load, its slot_data back): the monster overlays kept with each
++/// seat are sprite numbers of the boot the game was saved in, so they are dropped; each monster sets its own again
++/// as it loads (gnx_seat_te_in / gnx_seat_te_out there). Each captive gets her head again.
++function gnx_seat_load_fix()
++{
++    if (gnx_seat_count() <= 0 || !variable_struct_exists(slot_data, "gnx_seat_v") || !is_array(slot_data.gnx_seat_v))
++        exit;
++    
++    for (var s = 0; s < array_length(slot_data.gnx_seat_v); s++)
++    {
++        var _v = slot_data.gnx_seat_v[s];
++        
++        if (is_struct(_v))
++            _v.te = [-1, -1];
++    }
++    
++    // the heads: the load made one for the captive in unit_data before the seats were back; one per captive now
++    if (gnx_seat_any())
++        scr_create_slot_head(false, id);
++}
++
++
++/// GNX-SEATS: captive arg1 into the prison list of save arg0 (global_list.unit_list): its first free place (-1), else
++/// at its end. The load makes that list the prison.
++function gnx_seat_save_to_prison(arg0, arg1)
++{
++    if (!is_struct(arg1))
++        exit;
++    
++    var _list = arg0.global_list.unit_list;
++    
++    for (var i = 0; i < array_length(_list); i++)
++    {
++        // == -1: a free place
++        if (!is_struct(_list[i]))
++        {
++            _list[i] = arg1;
++            arg0.global_list.unit_list = _list;
++            exit;
++        }
++    }
++    
++    array_push(_list, arg1);
++    arg0.global_list.unit_list = _list;
++}
++
++
++/// GNX-SEATS: a captive of a seat in save data (arg0) whose class no mod declares any more becomes a fresh
++/// peasant, as scr_patch_update_pre does for a cell's captive and the prison; returns the captive to keep
++function gnx_seat_save_class_fix(arg0)
++{
++    if (!is_struct(arg0))
++        return arg0;
++    
++    var _ct = variable_struct_exists(arg0, "class") ? arg0.class : -1;
++    
++    // < 14: a game class; ds_map_exists: a mod class that is there
++    if (!is_numeric(_ct) || _ct < 14 || ds_map_exists(global.class_registry, _ct))
++        return arg0;
++    
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX-SANITIZE] seat captive class=" + string(_ct) + " -> fresh peasant\n");
++    gnx_log_close(_l);
++    return scr_create_unit_base(0, 1);
++}
++
++
++/// GNX-SEATS: the load pre-pass (scr_patch_update_pre, right after gnx_types_save_remap): the seats of each saved
++/// cell are made to fit the cell as it is now, in the save's data, before any cell is made again. A captive whose
++/// seat is gone (fewer seats, a cell without seats, a cell no mod declares any more) goes to the save's prison list,
++/// and so does a captive held from a seat while the game was saved when no seat is free; the load then makes that
++/// list the prison. Seats that are still there keep their captive, look and clothing. A seat captive of a class that
++/// is gone becomes a fresh peasant. Nobody is lost or doubled.
++/// GNX-FIX: each captive's clothing goes with her: the one in unit_data wears the cell's switches and variants
++/// (mod_index, gnx_outfit), the others keep theirs with their seat (gnx_seat_cl). A captive who comes into unit_data
++/// here gets hers once the cell is made (gnx_seat_cl_load). A captive put into another seat starts that seat's look
++/// fresh (gnx_seat_v). The seat a carrier comes for (gnx_carry_seat) follows its captive, or is dropped when she is
++/// gone (the carrier is then called off, gnx_seat_carry_ok). The monster places follow (gnx_places_save_migrate).
++function gnx_seats_save_migrate(arg0)
++{
++    // ! = not: no cells or no prison in this data
++    if (!variable_struct_exists(arg0, "slot_list") || !variable_struct_exists(arg0, "global_list") || !variable_struct_exists(arg0.global_list, "unit_list"))
++        exit;
++
++    for (var i = 0; i < array_length(arg0.slot_list); i++)
++        gnx_seats_migrate_cell(arg0, arg0.slot_list[i]);
++}
++
++
++/// part of gnx_seats_save_migrate: one saved cell entry arg1 of save data arg0
++function gnx_seats_migrate_cell(arg0, arg1)
++{
++    var _e = arg1;
++
++    if (!is_struct(_e) || !variable_struct_exists(_e, "slot_data") || !is_struct(_e.slot_data))
++        exit;
++
++    var _sd = _e.slot_data;
++    var _has_u = variable_struct_exists(_sd, "gnx_seat_u") && is_array(_sd.gnx_seat_u);
++    // [seat, captive] of a captive held from a seat while the game was saved (gnx_seat_save_held)
++    var _held = (variable_struct_exists(_e, "gnx_seat_held") && is_array(_e.gnx_seat_held) && array_length(_e.gnx_seat_held) >= 2 && is_struct(_e.gnx_seat_held[1])) ? _e.gnx_seat_held : -1;
++
++    // ! = not, && = and: nothing of seats in this cell
++    if (!_has_u && !is_array(_held))
++        exit;
++
++    // the seats the cell has now: none for an empty slot, a cell no mod declares or one without prisoners
++    var _n = 0;
++    var _am = variable_struct_exists(_sd, "anim_struct") ? _sd.anim_struct : -1;
++
++    if (_am != -1 && variable_struct_exists(_sd, "h_type"))
++    {
++        var _cs = gnx_cell_seats(_sd.h_type);
++        _n = is_array(_cs) ? array_length(_cs) : 0;
++    }
++
++    // the state the parts below share: the captive in unit_data and her seat as saved (the cell's clothing is hers)
++    var _at = (variable_struct_exists(_sd, "gnx_seat_at") && is_numeric(_sd.gnx_seat_at)) ? _sd.gnx_seat_at : 0;
++    var _m = { data: arg0, e: _e, sd: _sd, n: _n, u: _has_u ? _sd.gnx_seat_u : [], at: _at, at0: _at, ud0: _e.unit_data, held: _held, moved: 0 };
++
++    if (_n <= 0)
++        gnx_seats_migrate_none(_m);
++    else
++        gnx_seats_migrate_fit(_m);
++
++    // the held captive has a place now (the load's own gnx_seat_load_held finds nothing more to do)
++    if (variable_struct_exists(_e, "gnx_seat_held"))
++        variable_struct_remove(_e, "gnx_seat_held");
++
++    // > 0: say how many went to the prison
++    if (_m.moved > 0)
++    {
++        var _l = gnx_log_open();
++        gnx_log_write(_l, "[GNX] load: seats of cell h=" + string(variable_struct_exists(_sd, "h_type") ? _sd.h_type : -1) + ": " + string(_m.moved) + " captive(s) to the prison\n");
++        gnx_log_close(_l);
++    }
++}
++
++
++/// part of gnx_seats_save_migrate: a cell with no seats now (state arg0, see gnx_seats_migrate_cell): the other seats'
++/// captives and a held one to the prison; unit_data stays the cell's
++function gnx_seats_migrate_none(arg0)
++{
++    var _sd = arg0.sd;
++    var _e = arg0.e;
++
++    for (var s = 0; s < array_length(arg0.u); s++)
++    {
++        if (is_struct(arg0.u[s]) && s != arg0.at)
++        {
++            gnx_seat_save_to_prison(arg0.data, arg0.u[s]);
++            arg0.moved++;
++        }
++    }
++
++    if (is_array(arg0.held))
++    {
++        gnx_seat_save_to_prison(arg0.data, arg0.held[1]);
++        arg0.moved++;
++    }
++
++    // GNX-FIX: a carrier on its way for a captive of this cell (carry, with her seat or a captive: it is the
++    // cell it takes from) was sent for the one left in unit_data only when her seat was its seat (== at). Else,
++    // or without a seat kept (an older save), the job is called off (gnx_carry_cancel, gnx_seat_carry_ok), so it
++    // does not take the one who stays when the one it came for went to the prison (! = not)
++    if (variable_struct_exists(_sd, "carry") && _sd.carry && (variable_struct_exists(_sd, "gnx_carry_seat") || is_struct(_e.unit_data)))
++    {
++        var _cs0 = variable_struct_exists(_sd, "gnx_carry_seat") ? _sd.gnx_carry_seat : -1;
++
++        if (!(is_numeric(_cs0) && _cs0 == arg0.at && is_struct(_e.unit_data)))
++            _sd.gnx_carry_cancel = true;
++    }
++
++    variable_struct_remove(_sd, "gnx_seat_u");
++    variable_struct_remove(_sd, "gnx_seat_at");
++    variable_struct_remove(_sd, "gnx_seat_v");
++    variable_struct_remove(_sd, "gnx_seat_cl");
++    variable_struct_remove(_sd, "gnx_seat_cl_load");
++    variable_struct_remove(_sd, "gnx_carry_seat");
++}
++
++
++/// part of gnx_seats_save_migrate: a cell that still has seats (state arg0, see gnx_seats_migrate_cell): its seat
++/// lists made to fit its arg0.n seats
++function gnx_seats_migrate_fit(arg0)
++{
++    var _sd = arg0.sd;
++    var _e = arg0.e;
++    var _n = arg0.n;
++    var _u = arg0.u;
++    // the clothing each seat kept and each seat's look, as saved
++    arg0.ocl = (variable_struct_exists(_sd, "gnx_seat_cl") && is_array(_sd.gnx_seat_cl)) ? _sd.gnx_seat_cl : [];
++    var _ov = (variable_struct_exists(_sd, "gnx_seat_v") && is_array(_sd.gnx_seat_v)) ? _sd.gnx_seat_v : [];
++    // the new lists: the captives, the clothing each seat keeps (-1 = none yet, the clothing on) and each seat's look
++    arg0.nu = array_create(_n, -1);
++    arg0.ncl = array_create(_n, -1);
++    arg0.nv = array_create(_n, 0);
++
++    // ? : the look a seat still there had, else a fresh one
++    for (var s = 0; s < _n; s++)
++        arg0.nv[s] = (s < array_length(_ov) && is_struct(_ov[s])) ? _ov[s] : gnx_seat_v_blank();
++
++    // the other seats: kept while the seat is still there (< _n), with the clothing it kept, else to the prison
++    for (var s = 0; s < array_length(_u); s++)
++    {
++        // ! = not, || = or: an empty seat, or the one in unit_data (her place is at)
++        if (!is_struct(_u[s]) || s == arg0.at)
++            continue;
++
++        if (s < _n)
++        {
++            arg0.nu[s] = gnx_seat_save_class_fix(_u[s]);
++            arg0.ncl[s] = (s < array_length(arg0.ocl)) ? arg0.ocl[s] : -1;
++        }
++        else
++        {
++            gnx_seat_save_to_prison(arg0.data, _u[s]);
++            arg0.moved++;
++        }
++    }
++
++    gnx_seats_migrate_at(arg0);
++    arg0.nu[arg0.at] = -1;
++    gnx_seats_migrate_held(arg0);
++
++    // ! = not: no captive in unit_data while a seat has one (a save made at that moment): she comes into
++    // unit_data, so the load starts the cell (it does so only for a cell whose unit_data holds a captive)
++    if (!is_struct(_e.unit_data))
++    {
++        for (var s = 0; s < _n; s++)
++        {
++            if (!is_struct(_e.unit_data) && is_struct(arg0.nu[s]))
++            {
++                _e.unit_data = arg0.nu[s];
++                arg0.nu[s] = -1;
++                arg0.at = s;
++            }
++        }
++    }
++
++    // another captive is in unit_data now (!= : not the one saved there): the cell's clothing becomes the one
++    // her seat keeps (ncl[at]) once the cell is made (gnx_seat_cl_load). The one there before took hers along.
++    if (_e.unit_data != arg0.ud0)
++        _sd.gnx_seat_cl_load = true;
++
++    // the seat a carrier comes for: the one in unit_data moved with her (== : that captive is still there);
++    // a seat that is gone, or a captive that went to the prison, loses it (-1)
++    if (variable_struct_exists(_sd, "gnx_carry_seat") && is_numeric(_sd.gnx_carry_seat))
++    {
++        if (_sd.gnx_carry_seat == arg0.at0)
++            _sd.gnx_carry_seat = (is_struct(arg0.ud0) && _e.unit_data == arg0.ud0) ? arg0.at : -1;
++        else if (_sd.gnx_carry_seat >= _n)
++            _sd.gnx_carry_seat = -1;
++    }
++
++    _sd.gnx_seat_u = arg0.nu;
++    _sd.gnx_seat_at = arg0.at;
++    _sd.gnx_seat_cl = arg0.ncl;
++    _sd.gnx_seat_v = arg0.nv;
++}
++
++
++/// part of gnx_seats_save_migrate: the seat in unit_data is past the new end (state arg0): the first free seat (her
++/// clothing stays the cell's, her look there starts fresh), else she goes to the prison and the first seat's captive
++/// comes into unit_data
++function gnx_seats_migrate_at(arg0)
++{
++    if (arg0.at >= 0 && arg0.at < arg0.n)
++        exit;
++
++    var _to = -1;
++
++    for (var s = 0; s < arg0.n; s++)
++    {
++        if (_to == -1 && !is_struct(arg0.nu[s]))
++            _to = s;
++    }
++
++    if (_to == -1)
++    {
++        if (is_struct(arg0.e.unit_data))
++        {
++            gnx_seat_save_to_prison(arg0.data, arg0.e.unit_data);
++            arg0.moved++;
++        }
++
++        _to = 0;
++        arg0.e.unit_data = arg0.nu[0];
++    }
++    else
++    {
++        arg0.nv[_to] = gnx_seat_v_blank();
++    }
++
++    arg0.at = _to;
++}
++
++
++/// part of gnx_seats_save_migrate: the held captive (state arg0): her seat when it is free, else the first free seat,
++/// else the prison
++function gnx_seats_migrate_held(arg0)
++{
++    if (!is_array(arg0.held))
++        exit;
++
++    var _held = arg0.held;
++    var _n = arg0.n;
++    var _e = arg0.e;
++    var _hs = (is_numeric(_held[0]) && _held[0] >= 0 && _held[0] < _n) ? _held[0] : -1;
++    var _put = -1;
++
++    for (var k = -1; k < _n; k++)
++    {
++        // k -1 = her own seat first, then each seat in turn
++        var _try = (k == -1) ? _hs : k;
++
++        if (_put != -1 || _try < 0)
++            continue;
++
++        // ? : the seat in unit_data is free when unit_data is empty
++        var _free = (_try == arg0.at) ? !is_struct(_e.unit_data) : !is_struct(arg0.nu[_try]);
++
++        if (_free)
++            _put = _try;
++    }
++
++    var _hu = gnx_seat_save_class_fix(_held[1]);
++    // her clothing: what her seat kept when she was taken out of it, while that seat stayed empty since (a
++    // captive put there since then wears it); else the clothing on. == floor: a whole seat number;
++    // || = or: past the old list, or nobody in it
++    var _h0 = _held[0];
++    var _hcl = (is_numeric(_h0) && _h0 == floor(_h0) && _h0 >= 0 && _h0 < array_length(arg0.ocl) && _h0 != arg0.at0 && (_h0 >= array_length(arg0.u) || !is_struct(arg0.u[_h0]))) ? arg0.ocl[_h0] : -1;
++
++    if (_put == -1)
++    {
++        gnx_seat_save_to_prison(arg0.data, _hu);
++        arg0.moved++;
++        exit;
++    }
++
++    if (_put == arg0.at)
++        _e.unit_data = _hu;
++    else
++        arg0.nu[_put] = _hu;
++
++    arg0.ncl[_put] = _hcl;
++    arg0.nv[_put] = gnx_seat_v_blank();
++}
++
++
++/// GNX-FIX: runs in a cell while the game loads (s_save_load), after its layers and clothing switches are set up.
++/// arg0 = true when the cell's layers changed since the save (its clothing started over): the clothing each seat kept
++/// starts over too, as it was made for the old layers. Else, when the load pre-pass put another captive into
++/// unit_data (gnx_seats_save_migrate set gnx_seat_cl_load), she gets the clothing her seat keeps (gnx_seat_cl_in:
++/// the body layers; the cell's own layers stay as they are).
++function gnx_seat_cl_load(arg0)
++{
++    // the pre-pass mark is used once (taken off here)
++    var _pend = variable_struct_exists(slot_data, "gnx_seat_cl_load");
++    
++    if (_pend)
++        variable_struct_remove(slot_data, "gnx_seat_cl_load");
++    
++    // ! = not, || = or: an ordinary cell, or no clothing kept per seat
++    if (gnx_seat_count() <= 0 || !variable_struct_exists(slot_data, "gnx_seat_cl") || !is_array(slot_data.gnx_seat_cl))
++        exit;
++    
++    gnx_seat_init();
++    
++    if (arg0)
++    {
++        for (var s = 0; s < array_length(slot_data.gnx_seat_cl); s++)
++            slot_data.gnx_seat_cl[s] = -1;
++        
++        exit;
++    }
++    
++    if (_pend)
++        gnx_seat_cl_in(slot_data.gnx_seat_at);
 +}
 +
 +enum UnknownEnum

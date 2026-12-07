@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,11454 @@
+@@ -0,0 +1,11642 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -8686,10 +8686,12 @@
 +    var _oc_h = gnx_scn_ref(_st.occupy.h_type);
 +    var _oc_cls = gnx_scn_ref(_st.occupy.class);
 +    var _oc_c = -1;
++    // F1 (seats): "seat": n = that seat of a cell with prisoners, also while another seat is occupied
++    var _oc_seat = gnx_opt(_st.occupy, "seat", -1);
 +
 +    with (obj_slot)
 +    {
-+        if (_oc_c == -1 && slot_data.anim_struct != -1 && !is_struct(unit_data) && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == _oc_h)
++        if (_oc_c == -1 && slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == _oc_h && (!is_struct(unit_data) || (_oc_seat >= 0 && gnx_seat_count() > _oc_seat && (gnx_seat_init() == undefined) && gnx_seat_unit(_oc_seat) == -1)))
 +            _oc_c = id;
 +    }
 +
@@ -8718,7 +8720,12 @@
 +            _oc_u.preg = -1;
 +        }
 +
++        // F1 (seats): the seat named, as a drop on it names it (gnx_seat_drop_prep)
++        if (_oc_seat >= 0)
++            global.gnx_seat_hint = [[_oc_c, _oc_seat]];
++
 +        scr_occupy_slot(_oc_c, _oc_u, false, 1);
++        global.gnx_seat_hint = [];
 +        global.gnx_scn_occupied = _oc_c;  // the cell the last occupy step filled
 +
 +        if (variable_struct_exists(_st.occupy, "tag"))  // "tag": name the cell for gnx_scn_tag_class
@@ -10787,6 +10794,187 @@
 +
 +    var _s = variable_struct_exists(global.gnx_inactive_maps, arg0) ? variable_struct_get(global.gnx_inactive_maps, arg0) : undefined;
 +    return (is_struct(_s) && variable_struct_exists(_s, "gnx_item_names")) ? gnx_scn_item_names_vals(_s.gnx_item_names) : "none";
++}
++
++
++// F1 (seats): the seats of the first built cell of type arg0: per seat the class of its captive ("-" = empty), its
++// look's phase and whether a scene monster of the cell holds that place ("m"), joined by " | "; "no cell"
++function gnx_scn_seats(arg0)
++{
++    var _h = gnx_scn_ref(arg0);
++    var _c = -1;
++
++    with (obj_slot)
++    {
++        if (_c == -1 && slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == _h)
++            _c = id;
++    }
++
++    if (_c == -1)
++        return "no cell";
++
++    var _s = "";
++
++    with (_c)
++    {
++        gnx_seat_init();
++
++        for (var k = 0; k < gnx_seat_count(); k++)
++        {
++            var _u = gnx_seat_unit(k);
++            var _m = false;
++
++            for (var i = 0; i < array_length(h_unit_list); i++)
++            {
++                var _hm = h_unit_list[i];
++
++                if (gnx_is_live_inst(_hm) && _hm.object_index == obj_mon && _hm.mon_data.slot_id == id && _hm.mon_data.task == 0 && _hm.mon_data.placement_num == k && _hm.mon_data.mon_state == 1)
++                    _m = true;
++            }
++
++            _s += ((k > 0) ? " | " : "") + (is_struct(_u) ? string(_u.class) : "-") + " " + slot_data.gnx_seat_v[k].ph + (_m ? " m" : "");
++        }
++    }
++
++    return _s;
++}
++
++
++// F1 (seats): how many of the first built cell of type arg0's seats hold a captive and have their monster inside
++function gnx_scn_seats_busy(arg0)
++{
++    var _s = gnx_scn_seats(arg0);
++    var _parts = string_split(_s, " | ");
++    var _n = 0;
++
++    for (var i = 0; i < array_length(_parts); i++)
++    {
++        if (string_pos(" m", _parts[i]) > 0 && string_char_at(_parts[i], 1) != "-")
++            _n++;
++    }
++
++    return _n;
++}
++
++
++// F1 (seats): how many seats cell type arg0 has in the registry (0 = an ordinary cell)
++function gnx_scn_cell_seat_count(arg0)
++{
++    var _s = gnx_cell_seats(gnx_scn_ref(arg0));
++    return is_array(_s) ? array_length(_s) : 0;
++}
++
++
++// F1 (seats): 1 when the first built cell of type arg0 offers the HOME row (F27), else 0; -1 without such a cell
++function gnx_scn_home_offered(arg0)
++{
++    var _h = gnx_scn_ref(arg0);
++    var _c = -1;
++
++    with (obj_slot)
++    {
++        if (_c == -1 && slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == _h)
++            _c = id;
++    }
++
++    return (_c == -1) ? -1 : (gnx_home_row_offered(_c) ? 1 : 0);
++}
++
++
++// F1 (seats): captives in the prison (global.unit_list, its free places -1 not counted) plus those in cells, every seat counted
++function gnx_scn_captives_total()
++{
++    var _n = 0;
++
++    // the prison list keeps its free places as -1
++    for (var i = 0; i < ds_list_size(global.unit_list); i++)
++    {
++        if (is_struct(ds_list_find_value(global.unit_list, i)))
++            _n++;
++    }
++
++    with (obj_slot)
++    {
++        if (is_struct(unit_data))
++            _n++;
++
++        _n += array_length(gnx_seat_others());
++    }
++
++    return _n;
++}
++
++
++// F1 (seats): how many seats of the first built cell of type arg0 hold a captive whose look is in a scene (not idle)
++function gnx_scn_seats_playing(arg0)
++{
++    var _parts = string_split(gnx_scn_seats(arg0), " | ");
++    var _n = 0;
++
++    for (var i = 0; i < array_length(_parts); i++)
++    {
++        var _w = string_split(_parts[i], " ");
++
++        if (array_length(_w) >= 2 && _w[0] != "-" && _w[1] != "idle")
++            _n++;
++    }
++
++    return _n;
++}
++
++
++// F1 (seats): scene monsters of the cell's own (task 0) inside or on their way to the first built cell of type arg0
++function gnx_scn_seat_cell_mons(arg0)
++{
++    var _h = gnx_scn_ref(arg0);
++    var _c = -1;
++
++    with (obj_slot)
++    {
++        if (_c == -1 && slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == _h)
++            _c = id;
++    }
++
++    if (_c == -1)
++        return -1;
++
++    var _n = 0;
++
++    with (obj_mon)
++    {
++        if (mon_data.slot_id == _c && mon_data.task == 0)
++            _n++;
++    }
++
++    return _n;
++}
++
++
++// F1 (seats): 1 when the captive in seat arg1 of the first built cell of type arg0 is pregnant, 0 when not, -1 when
++// the seat is empty or there is no such cell
++function gnx_scn_seat_preg(arg0, arg1)
++{
++    var _h = gnx_scn_ref(arg0);
++    var _c = -1;
++
++    with (obj_slot)
++    {
++        if (_c == -1 && slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == _h)
++            _c = id;
++    }
++
++    if (_c == -1)
++        return -1;
++
++    var _u = -1;
++
++    with (_c)
++    {
++        gnx_seat_init();
++        _u = gnx_seat_unit(arg1);
++    }
++
++    return is_struct(_u) ? ((_u.preg != -1) ? 1 : 0) : -1;
 +}
 +
 +

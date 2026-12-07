@@ -1,6 +1,18 @@
 --- gml_138/gml_GlobalScript_s_save_load.gml
 +++ gml/gml_GlobalScript_s_save_load.gml
-@@ -48,6 +48,14 @@
+@@ -26,8 +26,9 @@
+                 
+                 if (_slot_hold_id == _slot_id)
+                 {
+-                    _data.unit_data = _hold_id.unit_data;
+-                    _data.slot_data.anim_struct.spr_type = UnknownEnum.Value_1;
++                    // GNX-SEATS (1.5.3.5): held from a seat of a cell with prisoners while another stays: she is
++                    // saved back into her seat; else the game's way, saved as the cell's captive (gnx_seat_hold_into)
++                    gnx_seat_hold_into(_data, _hold_id);
+                 }
+                 else
+                 {
+@@ -48,6 +49,14 @@
                          _data.slot_data.prop[iii].yscale = image_yscale;
                          _data.slot_data.prop[iii].iindex = image_index;
                          
@@ -15,7 +27,7 @@
                          if (prop_data.prop_type == UnknownEnum.Value_40)
                              _data.slot_data.prop[iii].mon_data = prop_data.mon_data;
                      }
-@@ -110,6 +118,7 @@
+@@ -110,6 +119,7 @@
          _save_data.raid_data = raid_data;
      }
      
@@ -23,7 +35,7 @@
      var _global = {};
      _global.val = global.val;
      _global.unlock = global.unlock;
-@@ -161,14 +170,24 @@
+@@ -161,14 +171,24 @@
      _num = ds_list_size(global.quest_list);
      
      for (var i = 0; i < _num; i++)
@@ -50,7 +62,7 @@
      
      _global.noti_list = _list;
      _list = [];
-@@ -192,6 +211,8 @@
+@@ -192,6 +212,8 @@
          _list[i] = ds_list_find_value(global.back_row_save, i);
      
      _global.back_row_save = _list;
@@ -59,7 +71,7 @@
      _save_data.global_list = _global;
      var _save_type;
      
-@@ -216,15 +237,95 @@
+@@ -216,15 +238,95 @@
              _save_type = "save_file_3.json";
              scr_pop_up_create(UnknownEnum.Value_23);
              break;
@@ -151,11 +163,11 @@
 +    // GNX-ITEM (Mav 1.5.4.5): the names just saved are the ones known for this map from now on
 +    global.gnx_item_names_known = _gnx_item_tab;
 +    scr_gnx_stage_apply();
-+gnx_save_cache_clear();  // the menus re-read this save
++    gnx_save_cache_clear();  // the menus re-read this save
  }
  
  function scr_save_lang()
-@@ -246,44 +347,192 @@
+@@ -246,44 +348,192 @@
  
  function scr_load_slot()
  {
@@ -268,7 +280,7 @@
 +            gnx_item_names_check(_load_data, gnx_item_names_of(_load_data), "travel to " + global.gnx_active_map + ": the map's own records");
 +            gnx_item_names_take(_load_data);
 +        }
-+else
++        else
 +        {
 +            var _gnx_lt0 = get_timer();
 +            var _buff = buffer_load(_load_type);
@@ -374,7 +386,7 @@
          var _slot_list = _load_data.slot_list;
          var _start_x = -1;
          
-@@ -302,9 +551,12 @@
+@@ -302,9 +552,12 @@
              
              with (_slot_id)
              {
@@ -387,7 +399,7 @@
                      
                      if (_data.unit_data != -1)
                      {
-@@ -365,6 +617,29 @@
+@@ -365,6 +618,29 @@
                      spr_base = _spr;
                  }
                  
@@ -417,7 +429,7 @@
                  if (_data.slot_data.slot_type == UnknownEnum.Value_2 && _data.slot_data.base_type == UnknownEnum.Value_5)
                      spr_base = spr_tent_back_full;
                  
-@@ -408,30 +683,139 @@
+@@ -408,30 +684,154 @@
                      global.slot_x[slot_data.slot_floor] += _diff;
                  }
                  
@@ -528,6 +540,13 @@
 +                }
                  slot_data = _data.slot_data;
 +
++                // GNX-SEATS (1.5.3.5): a captive held from one of its seats when the game was saved goes back to it
++                if (variable_struct_exists(_data, "gnx_seat_held"))
++                    gnx_seat_load_held(_data.gnx_seat_held);
++
++                // GNX-SEATS: the seats' monster overlays are set again by their monsters (sprite numbers of this boot)
++                gnx_seat_load_fix();
++
 +                if (is_array(_gnx_fresh_hand_frame))
 +                    slot_data.hand_frame = _gnx_fresh_hand_frame;
 +
@@ -538,12 +557,15 @@
 +                // Tylko nowe cele z modow (maja mod_name): stare zapisy cel wanilowych poprawia pozniej scr_patch_update_post.
 +                // Najpierw sprawdzamy anim_struct i h_type - filary, deski, drzwi i puste miejsca nie maja h_type.
 +                var _gnx_rc_mi = undefined;
-+                
++                // GNX-FIX (Mav 1.5.4.5): true when the layers changed (below): the clothing each seat kept starts over too
++                var _gnx_layers_new = false;
++
 +                if (_data.slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "h_type"))
 +                    _gnx_rc_mi = ds_map_find_value(global.cell_registry, slot_data.h_type);
 +                
 +                if (_gnx_rc_mi != undefined && variable_struct_exists(_gnx_rc_mi, "mod_name") && is_array(spr_slot) && (!is_array(slot_data.mod_index) || array_length(slot_data.mod_index) != array_length(spr_slot)))
 +                {
++                    _gnx_layers_new = true;
 +                    slot_data.mod_index = [];
 +                    // GNX-OUTFIT: the layers changed, so the chosen clothing variants start over
 +                    slot_data.gnx_outfit = [];
@@ -561,6 +583,11 @@
 +                    }
 +                }
 +                
++                // GNX-FIX (Mav 1.5.4.5): a cell with seats: each captive's clothing after the load pre-pass changed its
++                // seats, or after its layers changed (gnx_seat_cl_load)
++                if (slot_data.anim_struct != -1)
++                    gnx_seat_cl_load(_gnx_layers_new);
++
 +                // GNX-OUTFIT: scr_occupy_slot above set the layers up before the saved slot_data came back, so
 +                // they show the clothing; the saved choice of clothing variants (slot_data.gnx_outfit) is shown now
 +                if (variable_instance_exists(id, "gnx_c_var"))
@@ -568,7 +595,7 @@
              }
          }
          
-@@ -467,37 +851,48 @@
+@@ -467,37 +867,56 @@
                  var _old_slot_id = mon_data.slot_id;
                  mon_data = _data.mon_data;
                  mon_data.slot_id = _old_slot_id;
@@ -607,21 +634,27 @@
                  var _spr_data = _data.mon_data.spr_data;
                  
 -                if (_spr_data != -1)
--                {
++                // GNX-FIX: only for a monster still in a cell; one saved outside a cell (slot_id -1) with the cell
++                // sprite data it kept stopped the load with "<unknown_object>.slot_data not set before reading"
++                // GNX-FIX (Mav 1.5.4.5, R2): and only with a whole place (_gnx_pok: the art is set by place), not for a
++                // monster that goes out of the cell (gnx_place_out)
++                if (_spr_data != -1 && is_struct(_spr_data) && variable_struct_exists(_spr_data, "spr_type") && mon_data.slot_id != -1 && instance_exists(mon_data.slot_id) && _gnx_pok && !variable_struct_exists(_data, "gnx_place_out"))
+                 {
 -                    switch (_spr_data.mon_step)
 -                    {
 -                        case UnknownEnum.Value_0:
 -                            scr_set_mon_spr_data(mon_data.slot_id, _spr_data.spr_type);
 -                            break;
 -                    }
--                }
--                
-+                // GNX-FIX: only for a monster still in a cell; one saved outside a cell (slot_id -1) with the cell
-+                // sprite data it kept stopped the load with "<unknown_object>.slot_data not set before reading"
-+                // GNX-FIX (Mav 1.5.4.5, R2): and only with a whole place (_gnx_pok: the art is set by place), not for a
-+                // monster that goes out of the cell (gnx_place_out)
-+                if (_spr_data != -1 && is_struct(_spr_data) && variable_struct_exists(_spr_data, "spr_type") && mon_data.slot_id != -1 && instance_exists(mon_data.slot_id) && _gnx_pok && !variable_struct_exists(_data, "gnx_place_out"))
++                    // GNX-SEATS: in a cell with prisoners, with the captive of its own place and its overlays kept
++                    // with her seat, as gnx_places_mon_spr sets them (-1 / nothing moved in any other cell)
++                    var _gnx_back = gnx_seat_borrow(id);
++                    var _gnx_te = gnx_seat_te_in(id);
 +                    scr_set_mon_spr_data(mon_data.slot_id, _spr_data.spr_type);
++                    gnx_seat_te_out(id, _gnx_te);
++                    gnx_seat_return(id, _gnx_back);
+                 }
+-                
 +
                  if (mon_data.task == UnknownEnum.Value_3)
                  {
@@ -632,7 +665,7 @@
                              break;
                          
                          case UnknownEnum.Value_8:
-@@ -554,20 +949,94 @@
+@@ -554,20 +973,94 @@
                      case UnknownEnum.Value_10:
                          sprite_index = spr_patrol;
                          spr_unit = scr_set_patrol_spr_data(_old_slot_id.unit_data);
@@ -728,7 +761,7 @@
          ds_list_clear(global.unit_list);
          _num = array_length(_global.unit_list);
          
-@@ -585,7 +1054,22 @@
+@@ -585,7 +1078,22 @@
          
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row, _global.back_row[i]);
@@ -752,7 +785,7 @@
          ds_list_clear(global.new_button_list);
          _num = array_length(_global.new_button_list);
          
-@@ -606,11 +1090,21 @@
+@@ -606,11 +1114,21 @@
          
          ds_list_clear(global.quest_list);
          _num = array_length(_global.quest_list);
@@ -775,7 +808,7 @@
          }
          
          for (var i = 0; i < ds_list_size(global.quest_list); i++)
-@@ -634,7 +1128,12 @@
+@@ -634,7 +1152,12 @@
          _num = array_length(_global.noti_list);
          
          for (var i = 0; i < _num; i++)
@@ -788,7 +821,7 @@
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1153,479 @@
+@@ -654,8 +1177,479 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -922,7 +955,7 @@
 +    }
 +
 +    var _sweep_f = -1;
-+var _sweep_n = 0;
++    var _sweep_n = 0;
 +    
 +    with (obj_mon)
 +    {
@@ -1268,7 +1301,7 @@
      }
      
      return _load;
-@@ -663,6 +1633,7 @@
+@@ -663,6 +1657,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -1276,7 +1309,7 @@
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1653,25 @@
+@@ -682,33 +1677,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -1321,7 +1354,7 @@
  }
  
  enum UnknownEnum
-@@ -733,3 +1696,119 @@
+@@ -733,3 +1720,119 @@
      Value_40 = 40,
      Value_52 = 52
  }
