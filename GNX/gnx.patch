@@ -6356,7 +6356,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,4311 @@
+@@ -0,0 +1,4660 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -10652,6 +10652,355 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    var _inst = scr_check_least_depth(_list);
 +    ds_list_destroy(_list);
 +    return _inst;
++}
++
++// Mav (1.5.4.5): monster places at load (R2/R3 load fixes), ported
++/// GNX-FIX: the load pre-pass (scr_patch_update_pre): the monster places of every saved
++/// cell are fitted to the cell as it is now, in the save's data, before the cells are made again:
++/// - a cell whose mod now gives it another number of places (physical.max_mon_num) gets that number: its place lists (mon_placement, mon_timer) and the places' scene state (gnx_pl) keep the
++///   places still there, new places start empty; lists of another length than the number (older builds grew them)
++///   are fitted too;
++/// - a cell without independent places now keeps nothing of their scene (gnx_pl...), also with as many places;
++/// - in every cell, each place keeps one monster of its scene (task 0, the first saved there). One saved in a place
++///   the cell does not have, or in a place another one has, is marked on its save entry (gnx_place_out): it leaves
++///   the cell once every monster and the game's data are back (s_save_load, gnx_place_load_out). Monsters of other
++///   tasks (carry, patrol, drink) keep their places as saved, as their cells have rules of their own; the first one
++///   in a place holds it, and one more there (or in a place the cell does not have) is marked gnx_place_skip: it stays,
++///   but the load does not write it into the place list.
++/// The place list is then made again from the monsters that stay (the saved one holds instance numbers of the last
++/// session; the load writes each monster into its place). In a cell with independent places a place nobody holds
++/// starts over (timer 0, a fresh scene); other cells keep their timers (mon_timer[0] is the scene's clock). Nobody is
++/// lost: a marked monster keeps its record. The cell's monsters are
++/// found by floor and place on that floor (slot_pos is the cell's index in its floor's list, as the save writes it).
++function gnx_places_save_migrate(arg0)
++{
++    // ! = not: no cells or no monsters in this data
++    if (!variable_struct_exists(arg0, "slot_list") || !variable_struct_exists(arg0, "mon_list"))
++        exit;
++
++    var _by = gnx_places_mons_by_cell(arg0.mon_list);
++
++    for (var i = 0; i < array_length(arg0.slot_list); i++)
++        gnx_places_migrate_cell(arg0.slot_list[i], _by);
++}
++
++
++/// part of gnx_places_save_migrate: the saved monsters bound to a cell (list arg0), by "floor:place on the floor"
++function gnx_places_mons_by_cell(arg0)
++{
++    var _by = {};
++
++    for (var m = 0; m < array_length(arg0); m++)
++    {
++        var _me = arg0[m];
++
++        // || = or: no record, or a monster bound to no cell (slot_pos -1)
++        if (!is_struct(_me) || !variable_struct_exists(_me, "slot_pos") || _me.slot_pos == -1 || !variable_struct_exists(_me, "mon_data") || !is_struct(_me.mon_data))
++            continue;
++
++        var _mk = string(_me.mon_data.mon_floor) + ":" + string(_me.slot_pos);
++
++        if (!variable_struct_exists(_by, _mk))
++            variable_struct_set(_by, _mk, []);
++
++        array_push(variable_struct_get(_by, _mk), _me);
++    }
++
++    return _by;
++}
++
++
++/// part of gnx_places_save_migrate: the slot_data of saved slot entry arg0 when it is a cell whose places can be fitted,
++/// else undefined
++function gnx_places_cell_sd(arg0)
++{
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "slot_data") || !is_struct(arg0.slot_data) || !variable_struct_exists(arg0, "pos"))
++        return undefined;
++
++    var _sd = arg0.slot_data;
++
++    // || = or: not a cell (anim_struct -1; == 3: a door, which monsters only pass, as the loader skips it), a cell
++    // no mod declares now (the sanitize pass rebuilds it), or one without its place list
++    if (!variable_struct_exists(_sd, "anim_struct") || _sd.anim_struct == -1 || (variable_struct_exists(_sd, "slot_type") && _sd.slot_type == 3) || !variable_struct_exists(_sd, "h_type") || !ds_map_exists(global.cell_registry, _sd.h_type) || !variable_struct_exists(_sd, "max_mon_num") || !is_numeric(_sd.max_mon_num) || !variable_struct_exists(_sd, "mon_placement") || !is_array(_sd.mon_placement))
++        return undefined;
++
++    // GNX-FIX (Mav 1.5.4.5 port): no number of places to fit to (a registry entry without max_mon_num)
++    if (!variable_struct_exists(ds_map_find_value(global.cell_registry, _sd.h_type).physical, "max_mon_num"))
++        return undefined;
++
++    return _sd;
++}
++
++
++/// part of gnx_places_save_migrate: one saved cell (slot entry arg0; arg1 = the monsters by cell)
++function gnx_places_migrate_cell(arg0, arg1)
++{
++    var _sd = gnx_places_cell_sd(arg0);
++
++    if (is_undefined(_sd))
++        exit;
++
++    var _rp = ds_map_find_value(global.cell_registry, _sd.h_type).physical;
++    // max(0, floor()): a whole number of places, none below 0
++    var _max = max(0, floor(gnx_json_num(_rp.max_mon_num, 0)));
++    var _was = _sd.max_mon_num;
++    // && = and: the cell has independent places now
++    var _places_now = variable_struct_exists(_rp, "gnx_places") && _rp.gnx_places;
++
++    // ! = not: a cell without independent places now keeps nothing of their scene (also with as many places as
++    // before), so a mod that turns them on again later starts it fresh (scr_slot_h_gnx_places makes it).
++    // F58 (port): a cell monsters join (physical.gnx_join) runs scr_slot_h_gnx_places for the joined monsters without
++    // being a gnx_places cell, so it keeps their scene state (gnx_join_on)
++    if (!_places_now && !gnx_join_on(_sd.h_type))
++    {
++        var _pk = ["gnx_pl", "gnx_pl_cph", "gnx_pl_cloop", "gnx_pl_cej", "gnx_pl_cejf"];
++
++        for (var k = 0; k < array_length(_pk); k++)
++        {
++            if (variable_struct_exists(_sd, _pk[k]))
++                variable_struct_remove(_sd, _pk[k]);
++        }
++    }
++
++    var _fit = gnx_places_fit_lists(_sd, _max, _places_now);
++    _sd.max_mon_num = _max;
++    var _mk = string(_sd.slot_floor) + ":" + string(arg0.pos);
++    var _ms = variable_struct_exists(arg1, _mk) ? variable_struct_get(arg1, _mk) : [];
++    var _r = gnx_places_mark_mons(_ms, _max);  // [held places, out, skip]
++    var _held = _r[0];
++
++    // the place list from the monsters that stay: the load writes each one into its place
++    for (var p = 0; p < _max; p++)
++    {
++        _sd.mon_placement[p] = -1;
++
++        // GNX-FIX (R2): && = and: only a place of independent places starts over when nobody holds it (timer 0, a
++        // fresh scene): its timer and scene are its own. In the other cells mon_timer[0] is the clock of the whole
++        // scene (scr_slot_h_base_*), also while place 0 is empty, so the timers stay as saved
++        if (!_held[p] && _places_now)
++        {
++            _sd.mon_timer[p] = 0;
++
++            if (variable_struct_exists(_sd, "gnx_pl") && is_array(_sd.gnx_pl) && p < array_length(_sd.gnx_pl))
++                _sd.gnx_pl[p] = gnx_places_blank();
++        }
++    }
++
++    // || = or: say what changed, when anything did
++    if (_fit || _r[1] > 0 || _r[2] > 0)
++        gnx_places_migrate_log(_sd.h_type, _max, _was, _r[1], _r[2]);
++}
++
++
++/// part of gnx_places_save_migrate: the place lists of saved cell data arg0 fitted to arg1 places (arg2 = independent
++/// places: their scene state too); true when anything was fitted
++function gnx_places_fit_lists(arg0, arg1, arg2)
++{
++    var _ot = (variable_struct_exists(arg0, "mon_timer") && is_array(arg0.mon_timer)) ? arg0.mon_timer : [];
++    // != || = or: another number of places, or a list of another length
++    var _fit = arg0.max_mon_num != arg1 || array_length(arg0.mon_placement) != arg1 || array_length(_ot) != arg1;
++
++    if (!_fit)
++        return false;
++
++    // the places still there keep theirs (< length), new ones start empty (-1, timer 0)
++    var _op = arg0.mon_placement;
++    var _np = array_create(arg1, -1);
++    var _nt = array_create(arg1, 0);
++
++    for (var p = 0; p < arg1; p++)
++    {
++        if (p < array_length(_op))
++            _np[p] = _op[p];
++
++        if (p < array_length(_ot))
++            _nt[p] = _ot[p];
++    }
++
++    arg0.mon_placement = _np;
++    arg0.mon_timer = _nt;
++
++    // the places' scene state, kept place by place for a cell with independent places
++    if (arg2 && variable_struct_exists(arg0, "gnx_pl") && is_array(arg0.gnx_pl))
++    {
++        var _og = arg0.gnx_pl;
++        var _ng = array_create(arg1, 0);
++
++        for (var p = 0; p < arg1; p++)
++            _ng[p] = (p < array_length(_og) && is_struct(_og[p])) ? _og[p] : gnx_places_blank();
++
++        arg0.gnx_pl = _ng;
++    }
++
++    return true;
++}
++
++
++/// part of gnx_places_save_migrate: marks the saved monsters arg0 of a cell with arg1 places: first the places monsters
++/// of other tasks hold (kept as saved), then each other place keeps the first scene monster saved in it. Returns
++/// [places held (array of bool), monsters marked gnx_place_out, monsters marked gnx_place_skip]
++function gnx_places_mark_mons(arg0, arg1)
++{
++    var _held = array_create(arg1, false);
++    var _out = 0;
++    var _skip = 0;
++
++    // pass 0: another task (!= 0) keeps its place as saved; pass 1: the scene monsters
++    for (var _pass = 0; _pass < 2; _pass++)
++    {
++        for (var m = 0; m < array_length(arg0); m++)
++        {
++            var _me = arg0[m];
++            var _p = _me.mon_data.placement_num;
++            // ? : task 0 (a scene monster) when the record has none
++            var _task = variable_struct_exists(_me.mon_data, "task") ? _me.mon_data.task : 0;
++
++            // != : this pass is for the other kind (pass 0 = other tasks, pass 1 = task 0)
++            if ((_task == 0) != (_pass == 1))
++                continue;
++
++            // GNX-FIX (R2): a whole place the cell has (gnx_place_index_ok: a number, no fraction, 0 .. arg1 - 1) that
++            // nobody holds yet: the first one saved in a place holds it
++            if (gnx_place_index_ok(_p, arg1) && !_held[_p])
++            {
++                _held[_p] = true;
++                continue;
++            }
++
++            if (_pass == 0)
++            {
++                // GNX-FIX (R2): two of them in one place, or one in a place the cell does not have. It stays as
++                // saved and goes on with its task (sending it out would end the task of the one that stays: a
++                // carrier's clean-up works on the cell's lead carrier), but the load does not write it into the
++                // place list, which would then point at the last one saved, or grow past the cell's places
++                _me.gnx_place_skip = true;
++                _skip++;
++            }
++            else
++            {
++                // GNX-FIX (R2): also -1, a fraction or no number: a monster bound to a cell always has a place there
++                // (one that leaves is bound to the door, which this pass skips), so this one goes out too
++                _me.gnx_place_out = true;
++                _out++;
++            }
++        }
++    }
++
++    return [_held, _out, _skip];
++}
++
++
++/// part of gnx_places_save_migrate: the log lines of cell type arg0 with arg1 places (saved with arg2), arg3 monsters
++/// sent out and arg4 left out of the place list
++function gnx_places_migrate_log(arg0, arg1, arg2, arg3, arg4)
++{
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX] load: cell h=" + string(arg0) + " has " + string(arg1) + " monster place(s)" + ((arg2 != arg1) ? (" now (saved with " + string(arg2) + ")") : "") + ((arg3 > 0) ? ("; " + string(arg3) + " monster(s) go out of it (a place it does not have, or one another monster has)") : "") + "\n");
++
++    // > 0: the monsters of other tasks that stay without a place in the list
++    if (arg4 > 0)
++        gnx_log_write(_l, "[GNX-WARN] load: cell h=" + string(arg0) + ": " + string(arg4) + " monster(s) of another task (carry, patrol...) saved in a place another one of them has, or one the cell does not have; they go on with their task, the place list keeps the first one\n");
++
++    gnx_log_close(_l);
++}
++
++/// GNX-FIX: runs in a cell while the game loads (s_save_load), for monster arg0 that gnx_places_save_migrate marked:
++/// its place is gone, or another monster of the cell has it. It leaves the cell as scr_unit_removal sends one out:
++/// inside, it walks to the nearest door as after its scene (scr_remove_mon); on its way, it is called off where it
++/// stands (gnx_cancel_mon_assignment); another task does its own clean-up (scr_remove_mon). The touch and enter
++/// overlays of the monsters that stay are kept.
++function gnx_place_load_out(arg0)
++{
++    if (!gnx_is_live_inst(arg0) || !is_array(slot_data.mon_placement))
++        exit;
++    
++    // a place no other monster of the cell has (theirs are 0 .. max_mon_num - 1), so the game's functions, which
++    // find a monster by its place, take this one
++    var _was = arg0.mon_data.placement_num;
++    var _p = max(slot_data.max_mon_num, array_length(slot_data.mon_placement));
++    
++    // GNX-FIX (R2/R3): and one no other monster of the cell holds (also one of another task saved past the places), so
++    // scr_remove_mon finds this monster and no other: the smallest free number from _p up. Each time another monster
++    // holds _p, the next number is tried, so _p ends at most one past the end per monster of the cell, whatever number a
++    // damaged save holds (scr_remove_mon writes into the lists at _p before they are cut back below)
++    var _again = is_array(h_unit_list);
++    
++    while (_again)
++    {
++        _again = false;
++        
++        for (var _hi = 0; _hi < array_length(h_unit_list); _hi++)
++        {
++            var _hu = h_unit_list[_hi];
++            
++            // != && : another live monster (a tentacle cell holds obj_tent here, without mon_data); == _p: it holds
++            // this number (the game finds monsters by ==, so true counts as 1 here too)
++            if (_hu != arg0 && gnx_is_live_inst(_hu) && variable_instance_exists(_hu, "mon_data") && is_struct(_hu.mon_data) && is_numeric(_hu.mon_data.placement_num) && _hu.mon_data.placement_num == _p)
++            {
++                _p++;
++                _again = true;
++                break;
++            }
++        }
++    }
++    arg0.mon_data.placement_num = _p;
++    // == 1: inside the cell
++    var _in = arg0.mon_data.mon_state == 1;
++    var _pos = [arg0.x, arg0.y];
++    var _t = slot_data.spr_touch;
++    var _en = slot_data.spr_enter;
++    // ? : inside, the game's way out (-2); else called off (-2 back: a task of its own, the game's way out too)
++    var _c = _in ? -2 : gnx_cancel_mon_assignment(_p);
++    
++    if (_c == -2)
++    {
++        scr_remove_mon(x + floor(image_xscale * 0.5), y, _p, scr_find_nearest_door(x, y, slot_data.slot_floor));
++        
++        // ! = not: one that was not inside stays where it stood (scr_unit_removal does the same)
++        if (!_in && instance_exists(arg0))
++        {
++            arg0.x = _pos[0];
++            arg0.y = _pos[1];
++        }
++    }
++    
++    slot_data.spr_touch = _t;
++    slot_data.spr_enter = _en;
++    
++    // scr_remove_mon freed place _p past the end: the lists keep max_mon_num places (> : longer)
++    if (array_length(slot_data.mon_placement) > slot_data.max_mon_num)
++        array_resize(slot_data.mon_placement, slot_data.max_mon_num);
++    
++    if (is_array(slot_data.mon_timer) && array_length(slot_data.mon_timer) > slot_data.max_mon_num)
++        array_resize(slot_data.mon_timer, slot_data.max_mon_num);
++    
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX] load: a monster went out of cell h=" + string(slot_data.h_type) + " (its place " + string(_was) + " is gone or taken)\n");
++    gnx_log_close(_l);
++}
++
++// GNX-FIX (R2): true when arg0 (a monster's placement_num) is a place of a cell with arg1 places: a number (! is_bool:
++// not true/false, which GML also counts as numbers), whole (== floor: no fraction), from 0 to arg1 - 1
++function gnx_place_index_ok(arg0, arg1)
++{
++    return is_numeric(arg0) && !is_bool(arg0) && arg0 == floor(arg0) && arg0 >= 0 && arg0 < arg1;
++}
++
++// GNX-FIX (R2): true when place arg1 can be written into the place list of cell arg0: the cell has a list, and the place
++// is below both max_mon_num and the list's length (min), so the list never grows past the cell's places
++function gnx_cell_place_ok(arg0, arg1)
++{
++    // ! || = not, or: no live cell, or no place list (-1 in a slot that is not a cell)
++    if (!gnx_is_live_inst(arg0) || !variable_instance_exists(arg0, "slot_data") || !is_struct(arg0.slot_data) || !variable_struct_exists(arg0.slot_data, "mon_placement") || !is_array(arg0.slot_data.mon_placement))
++        return false;
++    
++    var _n = array_length(arg0.slot_data.mon_placement);
++    
++    // min = the smaller of the two; without max_mon_num the list's length alone
++    if (variable_struct_exists(arg0.slot_data, "max_mon_num") && is_numeric(arg0.slot_data.max_mon_num))
++        _n = min(_n, arg0.slot_data.max_mon_num);
++    
++    return gnx_place_index_ok(arg1, _n);
 +}
 +
 +enum UnknownEnum
@@ -20525,7 +20874,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,11333 @@
+@@ -0,0 +1,11375 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -31191,6 +31540,48 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    }
 +
 +    return _n;
++}
++
++
++// Mav 1.5.4.5 port (F2): gnx_places_save_migrate on a hand-made save of one cell of type arg0 saved with arg1 places,
++// its monsters arg2 = [[placement_num, task], ...], arg3 = true: the cell's saved data holds gnx_pl. Returns
++// "max=<n> out=<i,..> skip=<i,..> pl=<len|none> place=<list> t=<timers>" (i = the monster's index in arg2)
++function gnx_scn_places_mig(arg0, arg1, arg2, arg3)
++{
++    var _sd = {anim_struct: {}, slot_type: 0, h_type: arg0, slot_floor: 0, max_mon_num: arg1, mon_placement: array_create(arg1, 100), mon_timer: array_create(arg1, 5)};
++
++    if (arg3)
++        _sd.gnx_pl = array_create(arg1, {});
++
++    var _ml = [];
++
++    for (var i = 0; i < array_length(arg2); i++)
++        array_push(_ml, {slot_pos: 0, mon_data: {mon_floor: 0, placement_num: arg2[i][0], task: arg2[i][1]}});
++
++    gnx_places_save_migrate({slot_list: [{pos: 0, slot_data: _sd}], mon_list: _ml});
++    var _out = "";
++    var _skip = "";
++
++    for (var i = 0; i < array_length(_ml); i++)
++    {
++        if (variable_struct_exists(_ml[i], "gnx_place_out"))
++            _out += ((_out == "") ? "" : ",") + string(i);
++
++        if (variable_struct_exists(_ml[i], "gnx_place_skip"))
++            _skip += ((_skip == "") ? "" : ",") + string(i);
++    }
++
++    var _pl = variable_struct_exists(_sd, "gnx_pl") ? string(array_length(_sd.gnx_pl)) : "none";
++    var _pa = "";
++    var _ta = "";
++
++    for (var i = 0; i < array_length(_sd.mon_placement); i++)
++    {
++        _pa += ((i == 0) ? "" : ",") + string(_sd.mon_placement[i]);
++        _ta += ((i == 0) ? "" : ",") + string(_sd.mon_timer[i]);
++    }
++
++    return "max=" + string(_sd.max_mon_num) + " out=" + _out + " skip=" + _skip + " pl=" + _pl + " place=" + _pa + " t=" + _ta;
 +}
 +
 +
@@ -62392,10 +62783,11 @@ diff -uN gml_138/gml_GlobalScript_s_particle_function.gml gml/gml_GlobalScript_s
 diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_patch_updates.gml
 --- gml_138/gml_GlobalScript_s_patch_updates.gml
 +++ gml/gml_GlobalScript_s_patch_updates.gml
-@@ -1,8 +1,10 @@
+@@ -1,8 +1,11 @@
  function scr_patch_update_pre(arg0)
  {
 +    gnx_types_save_remap(arg0);  // GNX-TYPES: the save's custom monster types to this boot's numbers (first: later steps see them)
++    gnx_places_save_migrate(arg0);  // GNX-FIX (Mav 1.5.4.5): the cells' monster places fit the cells as they are now
 +    gnx_tower_lure_save_names(arg0);  // GNX-FIX (Mav 1.5.4.5): Tower lure lists of older saves by item name (not number)
      var _var = arg0.global_list.val.version;
      
@@ -62404,7 +62796,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
      {
          switch (_var)
          {
-@@ -18,10 +20,10 @@
+@@ -18,10 +21,10 @@
                      
                      for (var ii = 0; ii < _prop_num; ii++)
                      {
@@ -62418,7 +62810,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                              else
                                  arg0.slot_list[i].slot_data.prop[ii].prop_type += 23;
                          }
-@@ -33,8 +35,8 @@
+@@ -33,8 +36,8 @@
              case 1.08:
                  for (var i = 0; i < array_length(arg0.slot_list); i++)
                  {
@@ -62429,7 +62821,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                  }
                  
                  break;
-@@ -48,21 +50,299 @@
+@@ -48,21 +51,299 @@
          _var += 0.01;
      }
      
@@ -62732,7 +63124,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      global.val.crate_alpha = 1;
                  }
                  
-@@ -73,7 +353,7 @@
+@@ -73,7 +354,7 @@
                  
                  with (obj_slot)
                  {
@@ -62741,7 +63133,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          var _a = slot_data.mod_index[3];
                          slot_data.mod_index[3] = 0;
-@@ -86,7 +366,7 @@
+@@ -86,7 +367,7 @@
                  
                  for (var i = 0; i < _num; i++)
                  {
@@ -62750,7 +63142,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          _exists++;
                          
-@@ -104,7 +384,7 @@
+@@ -104,7 +385,7 @@
                  
                  for (var i = 0; i < _num; i++)
                  {
@@ -62759,7 +63151,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          _exists++;
                          
-@@ -116,7 +396,7 @@
+@@ -116,7 +397,7 @@
                              
                              for (var ii = 0; ii < array_length(obj_np.obj_raid.raid_data.shop_item); ii++)
                              {
@@ -62768,7 +63160,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                                      obj_np.obj_raid.raid_data.shop_item[ii] = -1;
                              }
                          }
-@@ -133,7 +413,7 @@
+@@ -133,7 +414,7 @@
                  
                  for (var i = 0; i < array_length(global.unlock.utility); i++)
                  {
@@ -62777,7 +63169,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          _exists = true;
                          i = array_length(global.unlock.utility);
-@@ -142,27 +422,27 @@
+@@ -142,27 +423,27 @@
                  
                  if (_exists)
                  {
@@ -62812,7 +63204,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                  
                  break;
              
-@@ -182,15 +462,15 @@
+@@ -182,15 +463,15 @@
                  global.val.ogre.expe = [0, 0, 0, 0];
                  global.val.ogre.skill_lvl = [0, 0, 0, 0];
                  global.val.ogre.skill_exp = [0, 0, 0, 0];
@@ -62832,7 +63224,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                          {
                              depth = -751;
                              
-@@ -245,7 +525,7 @@
+@@ -245,7 +526,7 @@
                  
                  with (obj_slot)
                  {
@@ -62841,7 +63233,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_l_num != 0)
                              scr_occupy_slot(id, -1, false, -1);
-@@ -253,7 +533,7 @@
+@@ -253,7 +534,7 @@
                          _l_num++;
                      }
                      
@@ -62850,7 +63242,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_m_num != 0)
                              scr_occupy_slot(id, -1, false, -1);
-@@ -266,7 +546,7 @@
+@@ -266,7 +547,7 @@
                  {
                      var _id = ds_list_find_value(global.unit_list, i);
                      
@@ -62859,7 +63251,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_l_num != 0)
                              ds_list_set(global.unit_list, i, -1);
-@@ -274,7 +554,7 @@
+@@ -274,7 +555,7 @@
                          _l_num++;
                      }
                      
@@ -62868,7 +63260,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_m_num != 0)
                              ds_list_set(global.unit_list, i, -1);
-@@ -287,7 +567,7 @@
+@@ -287,7 +568,7 @@
                  {
                      var _id = global.val.cage[i];
                      
@@ -62877,7 +63269,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_l_num != 0)
                              global.val.cage[i] = -1;
-@@ -295,7 +575,7 @@
+@@ -295,7 +576,7 @@
                          _l_num++;
                      }
                      
@@ -62886,7 +63278,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_m_num != 0)
                              global.val.cage[i] = -1;
-@@ -308,7 +588,7 @@
+@@ -308,7 +589,7 @@
                  {
                      with (obj_button)
                      {
@@ -62895,7 +63287,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                              instance_destroy();
                      }
                      
-@@ -316,7 +596,7 @@
+@@ -316,7 +597,7 @@
                      
                      with (obj_button)
                      {
@@ -62904,7 +63296,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                          {
                              image_index = (button_num * 2) + 1;
                              switch_type = true;
-@@ -354,7 +634,7 @@
+@@ -354,7 +635,7 @@
                  
                  with (obj_slot)
                  {
@@ -62913,7 +63305,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_h_num != 0)
                              scr_occupy_slot(id, -1, false, -1);
-@@ -362,7 +642,7 @@
+@@ -362,7 +643,7 @@
                          _h_num++;
                      }
                      
@@ -62922,7 +63314,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_n_num != 0)
                              scr_occupy_slot(id, -1, false, -1);
-@@ -370,7 +650,7 @@
+@@ -370,7 +651,7 @@
                          _n_num++;
                      }
                      
@@ -62931,7 +63323,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_s_num != 0)
                              scr_occupy_slot(id, -1, false, -1);
-@@ -378,7 +658,7 @@
+@@ -378,7 +659,7 @@
                          _s_num++;
                      }
                      
@@ -62940,7 +63332,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_b_num != 0)
                              scr_occupy_slot(id, -1, false, -1);
-@@ -386,7 +666,7 @@
+@@ -386,7 +667,7 @@
                          _b_num++;
                      }
                      
@@ -62949,7 +63341,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_m_num != 0)
                              scr_occupy_slot(id, -1, false, -1);
-@@ -394,7 +674,7 @@
+@@ -394,7 +675,7 @@
                          _m_num++;
                      }
                      
@@ -62958,7 +63350,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_l_num != 0)
                              scr_occupy_slot(id, -1, false, -1);
-@@ -407,7 +687,7 @@
+@@ -407,7 +688,7 @@
                  {
                      var _id = ds_list_find_value(global.unit_list, i);
                      
@@ -62967,7 +63359,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_h_num != 0)
                              ds_list_set(global.unit_list, i, -1);
-@@ -415,7 +695,7 @@
+@@ -415,7 +696,7 @@
                          _h_num++;
                      }
                      
@@ -62976,7 +63368,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_n_num != 0)
                              ds_list_set(global.unit_list, i, -1);
-@@ -423,7 +703,7 @@
+@@ -423,7 +704,7 @@
                          _n_num++;
                      }
                      
@@ -62985,7 +63377,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_s_num != 0)
                              ds_list_set(global.unit_list, i, -1);
-@@ -431,7 +711,7 @@
+@@ -431,7 +712,7 @@
                          _s_num++;
                      }
                      
@@ -62994,7 +63386,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_m_num != 0)
                              ds_list_set(global.unit_list, i, -1);
-@@ -439,7 +719,7 @@
+@@ -439,7 +720,7 @@
                          _m_num++;
                      }
                      
@@ -63003,7 +63395,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_b_num != 0)
                              ds_list_set(global.unit_list, i, -1);
-@@ -447,7 +727,7 @@
+@@ -447,7 +728,7 @@
                          _b_num++;
                      }
                      
@@ -63012,7 +63404,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          if (_l_num != 0)
                              ds_list_set(global.unit_list, i, -1);
-@@ -461,13 +741,13 @@
+@@ -461,13 +742,13 @@
              case 1.13:
                  with (obj_slot)
                  {
@@ -63028,7 +63420,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                              bar_glow_rep = -1;
                      }
                  }
-@@ -476,7 +756,7 @@
+@@ -476,7 +757,7 @@
                  {
                      var _id = ds_list_find_value(global.unit_list, i);
                      
@@ -63037,7 +63429,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          var _new = scr_create_unit_base(_id.class, 7);
                          ds_list_replace(global.unit_list, i, _new);
-@@ -487,7 +767,7 @@
+@@ -487,7 +768,7 @@
                  {
                      var _id = global.val.cage[i];
                      
@@ -63046,7 +63438,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          var _new = scr_create_unit_base(_id.class, 7);
                          global.val.cage[i] = _new;
-@@ -498,7 +778,7 @@
+@@ -498,7 +779,7 @@
                  {
                      with (obj_button)
                      {
@@ -63055,7 +63447,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                              instance_destroy();
                      }
                      
-@@ -506,7 +786,7 @@
+@@ -506,7 +787,7 @@
                      
                      with (obj_button)
                      {
@@ -63064,7 +63456,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                          {
                              image_index = (button_num * 2) + 1;
                              switch_type = true;
-@@ -522,10 +802,10 @@
+@@ -522,10 +803,10 @@
                  
                  with (obj_slot)
                  {
@@ -63078,7 +63470,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                          array_insert(slot_data.mod_index, 1, 0);
                  }
                  
-@@ -533,9 +813,9 @@
+@@ -533,9 +814,9 @@
                  {
                      var _id = ds_list_find_value(global.unit_list, i);
                      
@@ -63090,7 +63482,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                          ds_list_set(global.unit_list, i, _id);
                      }
                  }
-@@ -544,9 +824,9 @@
+@@ -544,9 +825,9 @@
                  {
                      var _id = global.val.cage[i];
                      
@@ -63102,7 +63494,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                          global.val.cage[i] = _id;
                      }
                  }
-@@ -556,13 +836,13 @@
+@@ -556,13 +837,13 @@
              case 1.15:
                  with (obj_slot)
                  {
@@ -63118,7 +63510,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                              {
                                  with (slot_data.prop[i].prop_id)
                                      instance_destroy();
-@@ -583,7 +863,7 @@
+@@ -583,7 +864,7 @@
              case 1.16:
                  with (obj_slot)
                  {
@@ -63127,7 +63519,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          array_push(slot_data.mod_index, false);
                          array_push(slot_data.mod_index, false);
-@@ -597,7 +877,7 @@
+@@ -597,7 +878,7 @@
              case 1.23:
                  with (obj_slot)
                  {
@@ -63136,7 +63528,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          var _unit_id = unit_data;
                          scr_occupy_slot(id, -1, false, -1);
-@@ -614,23 +894,23 @@
+@@ -614,23 +895,23 @@
                  if (!variable_struct_exists(global.val, "old_t_lvl"))
                      global.val.old_t_lvl = 0;
                  
@@ -63169,7 +63561,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                  }
                  
                  break;
-@@ -638,7 +918,7 @@
+@@ -638,7 +919,7 @@
              case 1.29:
                  with (obj_slot)
                  {
@@ -63178,7 +63570,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                          array_push(slot_data.mod_index, 0);
                  }
                  
-@@ -723,6 +1003,25 @@
+@@ -723,6 +1004,25 @@
          global.val.version += 0.01;
      }
      
@@ -63204,7 +63596,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
      return arg0;
  }
  
-@@ -736,7 +1035,7 @@
+@@ -736,7 +1036,7 @@
          
          for (var i = 0; i < _num; i++)
          {
@@ -63213,7 +63605,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
              {
                  _exists = true;
                  i = _num;
-@@ -749,7 +1048,7 @@
+@@ -749,7 +1049,7 @@
              
              for (var i = 0; i < _num; i++)
              {
@@ -63222,7 +63614,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                  {
                      _exists = true;
                      i = _num;
-@@ -758,10 +1057,10 @@
+@@ -758,10 +1058,10 @@
          }
          
          if (_exists)
@@ -63236,7 +63628,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
          
          var _a = global.val.shop_item[0];
          scr_set_shop_list();
-@@ -794,17 +1093,17 @@
+@@ -794,17 +1094,17 @@
          global.val.stage_item[0][0] = _st_1_1;
          global.val.stage_item[0][1] = _st_1_2;
          global.val.stage_item[1][0] = _st_2_1;
@@ -63257,7 +63649,7 @@ diff -uN gml_138/gml_GlobalScript_s_patch_updates.gml gml/gml_GlobalScript_s_pat
                      {
                          scr_create_textbox(_noti, -1, obj_np);
                          instance_destroy();
-@@ -815,32 +1114,3 @@
+@@ -815,32 +1115,3 @@
          }
      }
  }
@@ -65829,12 +66221,14 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
  }
  
  function scr_save_lang()
-@@ -246,44 +336,179 @@
+@@ -246,44 +336,181 @@
  
  function scr_load_slot()
  {
 +    gnx_save_cache_clear();  // the menus' parsed saves are not needed in game
-+    // GNX-UG: a new game starts without extra floor bands; a loaded save sets its own below
++    // GNX-FIX (Mav 1.5.4.5): [monster, cell] of the monsters gnx_places_save_migrate marked; they leave once the load is done
++    var _gnx_outs = [];
++// GNX-UG: a new game starts without extra floor bands; a loaded save sets its own below
 +    global.gnx_floor_extra = [];
 +    var _gnx_pt0 = get_timer();  // load timing ([GNX-TIME] lines)
      var _load = false;
@@ -66035,7 +66429,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          var _slot_list = _load_data.slot_list;
          var _start_x = -1;
          
-@@ -302,9 +527,12 @@
+@@ -302,9 +529,12 @@
              
              with (_slot_id)
              {
@@ -66048,7 +66442,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                      
                      if (_data.unit_data != -1)
                      {
-@@ -365,6 +593,29 @@
+@@ -365,6 +595,29 @@
                      spr_base = _spr;
                  }
                  
@@ -66078,7 +66472,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                  if (_data.slot_data.slot_type == UnknownEnum.Value_2 && _data.slot_data.base_type == UnknownEnum.Value_5)
                      spr_base = spr_tent_back_full;
                  
-@@ -408,30 +659,139 @@
+@@ -408,30 +661,139 @@
                      global.slot_x[slot_data.slot_floor] += _diff;
                  }
                  
@@ -66149,12 +66543,12 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                    }
 +                    
 +                    array_push(_gnx_kept, _pd);
-+                    
-+                    if (variable_struct_exists(_pd, "prop_pos"))
-+                        array_push(_gnx_rows, _pd.prop_pos);
                      
 -                    var _prop = scr_create_prop(id, _data.slot_data.prop[ii].prop_type, _infant, _data.slot_data.prop[ii].prop_step);
 -                    _prop.prop_data = _data.slot_data.prop[ii];
++                    if (variable_struct_exists(_pd, "prop_pos"))
++                        array_push(_gnx_rows, _pd.prop_pos);
++                    
 +                    _prop.prop_data = _pd;
                      _prop.prop_data.prop_id = _prop;
 -                    _prop.x = _data.slot_data.prop[ii].x_pos;
@@ -66229,7 +66623,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
              }
          }
          
-@@ -467,6 +827,16 @@
+@@ -467,37 +829,48 @@
                  var _old_slot_id = mon_data.slot_id;
                  mon_data = _data.mon_data;
                  mon_data.slot_id = _old_slot_id;
@@ -66244,10 +66638,27 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                if (is_struct(_gnx_mdef) && !is_undefined(_gnx_mdef.mood_y))
 +                    mon_data.mood_shift_y = _gnx_mdef.mood_y;
                  var _place = mon_data.placement_num;
-                 
+-                
++                // GNX-FIX (Mav 1.5.4.5, R2): a whole place of the cell's list (gnx_cell_place_ok), for the list and the place's art below
++                var _gnx_pok = _old_slot_id != -1 && gnx_cell_place_ok(_old_slot_id, _place);
++
                  if (_old_slot_id != -1 && _old_slot_id.slot_data.slot_type != UnknownEnum.Value_3)
-@@ -482,22 +852,16 @@
-                 
+                 {
+                     with (_old_slot_id)
+                     {
+                         array_push(h_unit_list, other.id);
+-                        
+-                        if (slot_data.mon_placement != -1)
++
++                        // GNX-FIX (Mav 1.5.4.5, R2): only a whole place the list has (_gnx_pok: no -1, fraction or place past
++                        // the end, which would stop the load or grow the list), not a monster that goes out of the cell
++                        // (gnx_place_out) and not one of another task left out of the list (gnx_place_skip)
++                        if (_gnx_pok && !variable_struct_exists(_data, "gnx_place_out") && !variable_struct_exists(_data, "gnx_place_skip"))
+                             slot_data.mon_placement[_place] = _mon;
+                     }
+                 }
+-                
++
                  var _spr_data = _data.mon_data.spr_data;
                  
 -                if (_spr_data != -1)
@@ -66259,11 +66670,14 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 -                            break;
 -                    }
 -                }
+-                
 +                // GNX-FIX: only for a monster still in a cell; one saved outside a cell (slot_id -1) with the cell
 +                // sprite data it kept stopped the load with "<unknown_object>.slot_data not set before reading"
-+                if (_spr_data != -1 && is_struct(_spr_data) && variable_struct_exists(_spr_data, "spr_type") && mon_data.slot_id != -1 && instance_exists(mon_data.slot_id))
++                // GNX-FIX (Mav 1.5.4.5, R2): and only with a whole place (_gnx_pok: the art is set by place), not for a
++                // monster that goes out of the cell (gnx_place_out)
++                if (_spr_data != -1 && is_struct(_spr_data) && variable_struct_exists(_spr_data, "spr_type") && mon_data.slot_id != -1 && instance_exists(mon_data.slot_id) && _gnx_pok && !variable_struct_exists(_data, "gnx_place_out"))
 +                    scr_set_mon_spr_data(mon_data.slot_id, _spr_data.spr_type);
-                 
++
                  if (mon_data.task == UnknownEnum.Value_3)
                  {
                      switch (_data.mon_data.mon_state)
@@ -66273,7 +66687,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                              break;
                          
                          case UnknownEnum.Value_8:
-@@ -554,6 +918,10 @@
+@@ -554,20 +927,94 @@
                      case UnknownEnum.Value_10:
                          sprite_index = spr_patrol;
                          spr_unit = scr_set_patrol_spr_data(_old_slot_id.unit_data);
@@ -66284,7 +66698,19 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                          scr_mon_draw = scr_draw_orgre_patrol;
                          scr_mon_begin_step = scr_ogre_spd_b;
                          break;
-@@ -567,7 +935,72 @@
+                 }
++
++                // GNX-FIX (Mav 1.5.4.5): marked by gnx_places_save_migrate (its place is gone, or another monster of the
++                // cell has it): it goes out of the cell once every monster and the game's data are back
++                if (variable_struct_exists(_data, "gnx_place_out") && _old_slot_id != -1 && instance_exists(_old_slot_id))
++                    array_push(_gnx_outs, [id, _old_slot_id]);
+             }
+         }
+-        
++
+         if (_load_data.raid_data.raid_state == UnknownEnum.Value_1 || _load_data.raid_data.raid_state == UnknownEnum.Value_2)
+             _load_data.raid_data.ff = true;
+         
          obj_np.obj_raid.raid_data = _load_data.raid_data;
          var _global = _load_data.global_list;
          global.val = _global.val;
@@ -66357,7 +66783,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.unit_list);
          _num = array_length(_global.unit_list);
          
-@@ -585,7 +1018,22 @@
+@@ -585,7 +1032,22 @@
          
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row, _global.back_row[i]);
@@ -66381,7 +66807,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.new_button_list);
          _num = array_length(_global.new_button_list);
          
-@@ -606,11 +1054,21 @@
+@@ -606,11 +1068,21 @@
          
          ds_list_clear(global.quest_list);
          _num = array_length(_global.quest_list);
@@ -66404,7 +66830,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          }
          
          for (var i = 0; i < ds_list_size(global.quest_list); i++)
-@@ -634,7 +1092,12 @@
+@@ -634,7 +1106,12 @@
          _num = array_length(_global.noti_list);
          
          for (var i = 0; i < _num; i++)
@@ -66417,7 +66843,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1117,438 @@
+@@ -654,8 +1131,479 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -66537,9 +66963,21 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +        
 +        scr_gnx_migrate_unlocks();
 +    }
-+    
++
++    // GNX-FIX (Mav 1.5.4.5): the monsters gnx_places_save_migrate marked leave their cells now, as the game sends one
++    // out (gnx_place_load_out): every monster is made and global.val is back, so nothing of the load is half done
++    for (var _gi = 0; _gi < array_length(_gnx_outs); _gi++)
++    {
++        // && = and: the monster and its cell are still there
++        if (gnx_is_live_inst(_gnx_outs[_gi][0]) && gnx_is_live_inst(_gnx_outs[_gi][1]))
++        {
++            with (_gnx_outs[_gi][1])
++                gnx_place_load_out(_gnx_outs[_gi][0]);
++        }
++    }
++
 +    var _sweep_f = -1;
-+    var _sweep_n = 0;
++var _sweep_n = 0;
 +    
 +    with (obj_mon)
 +    {
@@ -66674,34 +67112,63 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +        }
 +
 +        // GNX-FIX (Discord #42): no more monsters than the cell has seats (the saves of builds where rebuilt cells were
-+        // rebuilt on every load, s_patch_updates, hold cells with several monsters on one seat). The ones past the count
-+        // leave for the door: first those on a seat already taken, then the ones called last. A cell that does not hold
-+        // more monsters than seats is left alone, whatever their seat numbers. No carry tasks
-+        if (is_array(h_unit_list) && slot_data.slot_type != 3 && slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "max_mon_num") && slot_data.max_mon_num > 0)
++        // rebuilt on every load, s_patch_updates, hold cells with several monsters on one seat). No carry tasks.
++        // GNX-FIX (Mav 1.5.4.5, R2): a safety net behind gnx_places_save_migrate, which settles the seats of most cells before the
++        // load: it goes by seats, not by the count. A seat a monster of another task holds is taken first; then each
++        // other seat keeps the first scene monster on it; every other scene monster (a taken seat, -1, a fraction or a
++        // seat past the end) leaves for the door, also when the cell holds no more monsters than seats (two on seat 0
++        // of a cell with two seats). Monsters of other tasks are never sent out here
++        // GNX-FIX (R3): also a cell with no seats (>= 0; a scene monster bound to it leaves), and the list gets the
++        // owner of each seat (_owner: another task's first, else the scene monster that keeps it) before anyone is sent
++        // out, so sending out finds nobody of the list to clear and no seat timer starts over
++        if (is_array(h_unit_list) && slot_data.slot_type != 3 && slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "max_mon_num") && is_numeric(slot_data.max_mon_num) && slot_data.max_mon_num >= 0)
 +        {
-+            var _seat_used = array_create(slot_data.max_mon_num, false);
-+            var _bound = 0;
-+            var _extra = [];
++            var _seats = floor(slot_data.max_mon_num);
++            var _seat_used = array_create(_seats, false);
++            var _owner = array_create(_seats, -1);  // GNX-FIX (R3): the monster each seat belongs to
++            var _extra = [];  // the scene monsters that leave
 +
-+            for (var _hi = 0; _hi < array_length(h_unit_list); _hi++)
++            // pass 0: the seats of other tasks (!= 0); pass 1: the scene monsters
++            for (var _sp = 0; _sp < 2; _sp++)
 +            {
-+                var _hm = h_unit_list[_hi];
++                for (var _hi = 0; _hi < array_length(h_unit_list); _hi++)
++                {
++                    var _hm = h_unit_list[_hi];
 +
-+                if (!gnx_is_live_inst(_hm) || _hm.object_index != obj_mon || _hm.mon_data.task != 0 || _hm.mon_data.slot_id != id)
-+                    continue;
++                    // || = or: not a live monster of this cell (a tentacle cell holds obj_tent here)
++                    if (!gnx_is_live_inst(_hm) || _hm.object_index != obj_mon || _hm.mon_data.slot_id != id)
++                        continue;
 +
-+                _bound++;
-+                var _seat = _hm.mon_data.placement_num;
++                    // ? : pass 0 takes the other tasks, pass 1 the scene monsters (task 0)
++                    if ((_sp == 0) ? (_hm.mon_data.task == 0) : (_hm.mon_data.task != 0))
++                        continue;
 +
-+                if (is_numeric(_seat) && _seat >= 0 && _seat < slot_data.max_mon_num && !_seat_used[_seat])
-+                    _seat_used[_seat] = true;
-+                else
-+                    array_push(_extra, _hm);
++                    var _seat = _hm.mon_data.placement_num;
++                    // && = and: a whole seat of the cell (gnx_place_index_ok) nobody has yet
++                    var _free = gnx_place_index_ok(_seat, _seats) && !_seat_used[_seat];
++
++                    if (_free)
++                    {
++                        _seat_used[_seat] = true;
++                        _owner[_seat] = _hm;
++                    }
++
++                    // == 1 && ! = a scene monster (pass 1) and not free: it leaves
++                    if (_sp == 1 && !_free)
++                        array_push(_extra, _hm);
++                }
 +            }
 +
-+            var _out = _bound - slot_data.max_mon_num;
++            // GNX-FIX (R3): each seat's owner into the list, before anyone is sent out (the load wrote the last one saved
++            // on a seat, which may be one that leaves below). A seat of another task gets its first monster, as the load
++            // step gives it; a seat nobody owns keeps what the list holds (gnx_place_index_ok: within the list)
++            for (var _oi = 0; _oi < _seats; _oi++)
++            {
++                if (_owner[_oi] != -1 && gnx_place_index_ok(_oi, array_length(slot_data.mon_placement)))
++                    slot_data.mon_placement[_oi] = _owner[_oi];
++            }
 +
-+            for (var _ei = array_length(_extra) - 1; _ei >= 0 && _out > 0; _ei--)
++            for (var _ei = array_length(_extra) - 1; _ei >= 0; _ei--)
 +            {
 +                with (_extra[_ei])
 +                    gnx_mon_release_from_slot();
@@ -66709,11 +67176,11 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                if (_sweep_f == -1)
 +                    _sweep_f = gnx_log_open();
 +
-+                gnx_log_write(_sweep_f, "[GNX] SWEEP extra monster mon=" + string(_extra[_ei]) + " sent out of h_type=" + string(slot_data.h_type) + " (the cell has " + string(slot_data.max_mon_num) + " seat(s))");
++                gnx_log_write(_sweep_f, "[GNX] SWEEP extra monster mon=" + string(_extra[_ei]) + " sent out of h_type=" + string(slot_data.h_type) + " (a seat another monster has, or one the cell does not have; " + string(_seats) + " seat(s))");
 +                gnx_log_writeln(_sweep_f);
 +                _sweep_n++;
-+                _out--;
 +            }
++
 +        }
 +    }
 +
@@ -66856,7 +67323,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      }
      
      return _load;
-@@ -663,6 +1556,7 @@
+@@ -663,6 +1611,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -66864,7 +67331,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1576,25 @@
+@@ -682,33 +1631,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -66909,7 +67376,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
  }
  
  enum UnknownEnum
-@@ -733,3 +1619,119 @@
+@@ -733,3 +1674,119 @@
      Value_40 = 40,
      Value_52 = 52
  }

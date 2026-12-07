@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,4311 @@
+@@ -0,0 +1,4660 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4296,6 +4296,355 @@
 +    var _inst = scr_check_least_depth(_list);
 +    ds_list_destroy(_list);
 +    return _inst;
++}
++
++// Mav (1.5.4.5): monster places at load (R2/R3 load fixes), ported
++/// GNX-FIX: the load pre-pass (scr_patch_update_pre): the monster places of every saved
++/// cell are fitted to the cell as it is now, in the save's data, before the cells are made again:
++/// - a cell whose mod now gives it another number of places (physical.max_mon_num) gets that number: its place lists (mon_placement, mon_timer) and the places' scene state (gnx_pl) keep the
++///   places still there, new places start empty; lists of another length than the number (older builds grew them)
++///   are fitted too;
++/// - a cell without independent places now keeps nothing of their scene (gnx_pl...), also with as many places;
++/// - in every cell, each place keeps one monster of its scene (task 0, the first saved there). One saved in a place
++///   the cell does not have, or in a place another one has, is marked on its save entry (gnx_place_out): it leaves
++///   the cell once every monster and the game's data are back (s_save_load, gnx_place_load_out). Monsters of other
++///   tasks (carry, patrol, drink) keep their places as saved, as their cells have rules of their own; the first one
++///   in a place holds it, and one more there (or in a place the cell does not have) is marked gnx_place_skip: it stays,
++///   but the load does not write it into the place list.
++/// The place list is then made again from the monsters that stay (the saved one holds instance numbers of the last
++/// session; the load writes each monster into its place). In a cell with independent places a place nobody holds
++/// starts over (timer 0, a fresh scene); other cells keep their timers (mon_timer[0] is the scene's clock). Nobody is
++/// lost: a marked monster keeps its record. The cell's monsters are
++/// found by floor and place on that floor (slot_pos is the cell's index in its floor's list, as the save writes it).
++function gnx_places_save_migrate(arg0)
++{
++    // ! = not: no cells or no monsters in this data
++    if (!variable_struct_exists(arg0, "slot_list") || !variable_struct_exists(arg0, "mon_list"))
++        exit;
++
++    var _by = gnx_places_mons_by_cell(arg0.mon_list);
++
++    for (var i = 0; i < array_length(arg0.slot_list); i++)
++        gnx_places_migrate_cell(arg0.slot_list[i], _by);
++}
++
++
++/// part of gnx_places_save_migrate: the saved monsters bound to a cell (list arg0), by "floor:place on the floor"
++function gnx_places_mons_by_cell(arg0)
++{
++    var _by = {};
++
++    for (var m = 0; m < array_length(arg0); m++)
++    {
++        var _me = arg0[m];
++
++        // || = or: no record, or a monster bound to no cell (slot_pos -1)
++        if (!is_struct(_me) || !variable_struct_exists(_me, "slot_pos") || _me.slot_pos == -1 || !variable_struct_exists(_me, "mon_data") || !is_struct(_me.mon_data))
++            continue;
++
++        var _mk = string(_me.mon_data.mon_floor) + ":" + string(_me.slot_pos);
++
++        if (!variable_struct_exists(_by, _mk))
++            variable_struct_set(_by, _mk, []);
++
++        array_push(variable_struct_get(_by, _mk), _me);
++    }
++
++    return _by;
++}
++
++
++/// part of gnx_places_save_migrate: the slot_data of saved slot entry arg0 when it is a cell whose places can be fitted,
++/// else undefined
++function gnx_places_cell_sd(arg0)
++{
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "slot_data") || !is_struct(arg0.slot_data) || !variable_struct_exists(arg0, "pos"))
++        return undefined;
++
++    var _sd = arg0.slot_data;
++
++    // || = or: not a cell (anim_struct -1; == 3: a door, which monsters only pass, as the loader skips it), a cell
++    // no mod declares now (the sanitize pass rebuilds it), or one without its place list
++    if (!variable_struct_exists(_sd, "anim_struct") || _sd.anim_struct == -1 || (variable_struct_exists(_sd, "slot_type") && _sd.slot_type == 3) || !variable_struct_exists(_sd, "h_type") || !ds_map_exists(global.cell_registry, _sd.h_type) || !variable_struct_exists(_sd, "max_mon_num") || !is_numeric(_sd.max_mon_num) || !variable_struct_exists(_sd, "mon_placement") || !is_array(_sd.mon_placement))
++        return undefined;
++
++    // GNX-FIX (Mav 1.5.4.5 port): no number of places to fit to (a registry entry without max_mon_num)
++    if (!variable_struct_exists(ds_map_find_value(global.cell_registry, _sd.h_type).physical, "max_mon_num"))
++        return undefined;
++
++    return _sd;
++}
++
++
++/// part of gnx_places_save_migrate: one saved cell (slot entry arg0; arg1 = the monsters by cell)
++function gnx_places_migrate_cell(arg0, arg1)
++{
++    var _sd = gnx_places_cell_sd(arg0);
++
++    if (is_undefined(_sd))
++        exit;
++
++    var _rp = ds_map_find_value(global.cell_registry, _sd.h_type).physical;
++    // max(0, floor()): a whole number of places, none below 0
++    var _max = max(0, floor(gnx_json_num(_rp.max_mon_num, 0)));
++    var _was = _sd.max_mon_num;
++    // && = and: the cell has independent places now
++    var _places_now = variable_struct_exists(_rp, "gnx_places") && _rp.gnx_places;
++
++    // ! = not: a cell without independent places now keeps nothing of their scene (also with as many places as
++    // before), so a mod that turns them on again later starts it fresh (scr_slot_h_gnx_places makes it).
++    // F58 (port): a cell monsters join (physical.gnx_join) runs scr_slot_h_gnx_places for the joined monsters without
++    // being a gnx_places cell, so it keeps their scene state (gnx_join_on)
++    if (!_places_now && !gnx_join_on(_sd.h_type))
++    {
++        var _pk = ["gnx_pl", "gnx_pl_cph", "gnx_pl_cloop", "gnx_pl_cej", "gnx_pl_cejf"];
++
++        for (var k = 0; k < array_length(_pk); k++)
++        {
++            if (variable_struct_exists(_sd, _pk[k]))
++                variable_struct_remove(_sd, _pk[k]);
++        }
++    }
++
++    var _fit = gnx_places_fit_lists(_sd, _max, _places_now);
++    _sd.max_mon_num = _max;
++    var _mk = string(_sd.slot_floor) + ":" + string(arg0.pos);
++    var _ms = variable_struct_exists(arg1, _mk) ? variable_struct_get(arg1, _mk) : [];
++    var _r = gnx_places_mark_mons(_ms, _max);  // [held places, out, skip]
++    var _held = _r[0];
++
++    // the place list from the monsters that stay: the load writes each one into its place
++    for (var p = 0; p < _max; p++)
++    {
++        _sd.mon_placement[p] = -1;
++
++        // GNX-FIX (R2): && = and: only a place of independent places starts over when nobody holds it (timer 0, a
++        // fresh scene): its timer and scene are its own. In the other cells mon_timer[0] is the clock of the whole
++        // scene (scr_slot_h_base_*), also while place 0 is empty, so the timers stay as saved
++        if (!_held[p] && _places_now)
++        {
++            _sd.mon_timer[p] = 0;
++
++            if (variable_struct_exists(_sd, "gnx_pl") && is_array(_sd.gnx_pl) && p < array_length(_sd.gnx_pl))
++                _sd.gnx_pl[p] = gnx_places_blank();
++        }
++    }
++
++    // || = or: say what changed, when anything did
++    if (_fit || _r[1] > 0 || _r[2] > 0)
++        gnx_places_migrate_log(_sd.h_type, _max, _was, _r[1], _r[2]);
++}
++
++
++/// part of gnx_places_save_migrate: the place lists of saved cell data arg0 fitted to arg1 places (arg2 = independent
++/// places: their scene state too); true when anything was fitted
++function gnx_places_fit_lists(arg0, arg1, arg2)
++{
++    var _ot = (variable_struct_exists(arg0, "mon_timer") && is_array(arg0.mon_timer)) ? arg0.mon_timer : [];
++    // != || = or: another number of places, or a list of another length
++    var _fit = arg0.max_mon_num != arg1 || array_length(arg0.mon_placement) != arg1 || array_length(_ot) != arg1;
++
++    if (!_fit)
++        return false;
++
++    // the places still there keep theirs (< length), new ones start empty (-1, timer 0)
++    var _op = arg0.mon_placement;
++    var _np = array_create(arg1, -1);
++    var _nt = array_create(arg1, 0);
++
++    for (var p = 0; p < arg1; p++)
++    {
++        if (p < array_length(_op))
++            _np[p] = _op[p];
++
++        if (p < array_length(_ot))
++            _nt[p] = _ot[p];
++    }
++
++    arg0.mon_placement = _np;
++    arg0.mon_timer = _nt;
++
++    // the places' scene state, kept place by place for a cell with independent places
++    if (arg2 && variable_struct_exists(arg0, "gnx_pl") && is_array(arg0.gnx_pl))
++    {
++        var _og = arg0.gnx_pl;
++        var _ng = array_create(arg1, 0);
++
++        for (var p = 0; p < arg1; p++)
++            _ng[p] = (p < array_length(_og) && is_struct(_og[p])) ? _og[p] : gnx_places_blank();
++
++        arg0.gnx_pl = _ng;
++    }
++
++    return true;
++}
++
++
++/// part of gnx_places_save_migrate: marks the saved monsters arg0 of a cell with arg1 places: first the places monsters
++/// of other tasks hold (kept as saved), then each other place keeps the first scene monster saved in it. Returns
++/// [places held (array of bool), monsters marked gnx_place_out, monsters marked gnx_place_skip]
++function gnx_places_mark_mons(arg0, arg1)
++{
++    var _held = array_create(arg1, false);
++    var _out = 0;
++    var _skip = 0;
++
++    // pass 0: another task (!= 0) keeps its place as saved; pass 1: the scene monsters
++    for (var _pass = 0; _pass < 2; _pass++)
++    {
++        for (var m = 0; m < array_length(arg0); m++)
++        {
++            var _me = arg0[m];
++            var _p = _me.mon_data.placement_num;
++            // ? : task 0 (a scene monster) when the record has none
++            var _task = variable_struct_exists(_me.mon_data, "task") ? _me.mon_data.task : 0;
++
++            // != : this pass is for the other kind (pass 0 = other tasks, pass 1 = task 0)
++            if ((_task == 0) != (_pass == 1))
++                continue;
++
++            // GNX-FIX (R2): a whole place the cell has (gnx_place_index_ok: a number, no fraction, 0 .. arg1 - 1) that
++            // nobody holds yet: the first one saved in a place holds it
++            if (gnx_place_index_ok(_p, arg1) && !_held[_p])
++            {
++                _held[_p] = true;
++                continue;
++            }
++
++            if (_pass == 0)
++            {
++                // GNX-FIX (R2): two of them in one place, or one in a place the cell does not have. It stays as
++                // saved and goes on with its task (sending it out would end the task of the one that stays: a
++                // carrier's clean-up works on the cell's lead carrier), but the load does not write it into the
++                // place list, which would then point at the last one saved, or grow past the cell's places
++                _me.gnx_place_skip = true;
++                _skip++;
++            }
++            else
++            {
++                // GNX-FIX (R2): also -1, a fraction or no number: a monster bound to a cell always has a place there
++                // (one that leaves is bound to the door, which this pass skips), so this one goes out too
++                _me.gnx_place_out = true;
++                _out++;
++            }
++        }
++    }
++
++    return [_held, _out, _skip];
++}
++
++
++/// part of gnx_places_save_migrate: the log lines of cell type arg0 with arg1 places (saved with arg2), arg3 monsters
++/// sent out and arg4 left out of the place list
++function gnx_places_migrate_log(arg0, arg1, arg2, arg3, arg4)
++{
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX] load: cell h=" + string(arg0) + " has " + string(arg1) + " monster place(s)" + ((arg2 != arg1) ? (" now (saved with " + string(arg2) + ")") : "") + ((arg3 > 0) ? ("; " + string(arg3) + " monster(s) go out of it (a place it does not have, or one another monster has)") : "") + "\n");
++
++    // > 0: the monsters of other tasks that stay without a place in the list
++    if (arg4 > 0)
++        gnx_log_write(_l, "[GNX-WARN] load: cell h=" + string(arg0) + ": " + string(arg4) + " monster(s) of another task (carry, patrol...) saved in a place another one of them has, or one the cell does not have; they go on with their task, the place list keeps the first one\n");
++
++    gnx_log_close(_l);
++}
++
++/// GNX-FIX: runs in a cell while the game loads (s_save_load), for monster arg0 that gnx_places_save_migrate marked:
++/// its place is gone, or another monster of the cell has it. It leaves the cell as scr_unit_removal sends one out:
++/// inside, it walks to the nearest door as after its scene (scr_remove_mon); on its way, it is called off where it
++/// stands (gnx_cancel_mon_assignment); another task does its own clean-up (scr_remove_mon). The touch and enter
++/// overlays of the monsters that stay are kept.
++function gnx_place_load_out(arg0)
++{
++    if (!gnx_is_live_inst(arg0) || !is_array(slot_data.mon_placement))
++        exit;
++    
++    // a place no other monster of the cell has (theirs are 0 .. max_mon_num - 1), so the game's functions, which
++    // find a monster by its place, take this one
++    var _was = arg0.mon_data.placement_num;
++    var _p = max(slot_data.max_mon_num, array_length(slot_data.mon_placement));
++    
++    // GNX-FIX (R2/R3): and one no other monster of the cell holds (also one of another task saved past the places), so
++    // scr_remove_mon finds this monster and no other: the smallest free number from _p up. Each time another monster
++    // holds _p, the next number is tried, so _p ends at most one past the end per monster of the cell, whatever number a
++    // damaged save holds (scr_remove_mon writes into the lists at _p before they are cut back below)
++    var _again = is_array(h_unit_list);
++    
++    while (_again)
++    {
++        _again = false;
++        
++        for (var _hi = 0; _hi < array_length(h_unit_list); _hi++)
++        {
++            var _hu = h_unit_list[_hi];
++            
++            // != && : another live monster (a tentacle cell holds obj_tent here, without mon_data); == _p: it holds
++            // this number (the game finds monsters by ==, so true counts as 1 here too)
++            if (_hu != arg0 && gnx_is_live_inst(_hu) && variable_instance_exists(_hu, "mon_data") && is_struct(_hu.mon_data) && is_numeric(_hu.mon_data.placement_num) && _hu.mon_data.placement_num == _p)
++            {
++                _p++;
++                _again = true;
++                break;
++            }
++        }
++    }
++    arg0.mon_data.placement_num = _p;
++    // == 1: inside the cell
++    var _in = arg0.mon_data.mon_state == 1;
++    var _pos = [arg0.x, arg0.y];
++    var _t = slot_data.spr_touch;
++    var _en = slot_data.spr_enter;
++    // ? : inside, the game's way out (-2); else called off (-2 back: a task of its own, the game's way out too)
++    var _c = _in ? -2 : gnx_cancel_mon_assignment(_p);
++    
++    if (_c == -2)
++    {
++        scr_remove_mon(x + floor(image_xscale * 0.5), y, _p, scr_find_nearest_door(x, y, slot_data.slot_floor));
++        
++        // ! = not: one that was not inside stays where it stood (scr_unit_removal does the same)
++        if (!_in && instance_exists(arg0))
++        {
++            arg0.x = _pos[0];
++            arg0.y = _pos[1];
++        }
++    }
++    
++    slot_data.spr_touch = _t;
++    slot_data.spr_enter = _en;
++    
++    // scr_remove_mon freed place _p past the end: the lists keep max_mon_num places (> : longer)
++    if (array_length(slot_data.mon_placement) > slot_data.max_mon_num)
++        array_resize(slot_data.mon_placement, slot_data.max_mon_num);
++    
++    if (is_array(slot_data.mon_timer) && array_length(slot_data.mon_timer) > slot_data.max_mon_num)
++        array_resize(slot_data.mon_timer, slot_data.max_mon_num);
++    
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX] load: a monster went out of cell h=" + string(slot_data.h_type) + " (its place " + string(_was) + " is gone or taken)\n");
++    gnx_log_close(_l);
++}
++
++// GNX-FIX (R2): true when arg0 (a monster's placement_num) is a place of a cell with arg1 places: a number (! is_bool:
++// not true/false, which GML also counts as numbers), whole (== floor: no fraction), from 0 to arg1 - 1
++function gnx_place_index_ok(arg0, arg1)
++{
++    return is_numeric(arg0) && !is_bool(arg0) && arg0 == floor(arg0) && arg0 >= 0 && arg0 < arg1;
++}
++
++// GNX-FIX (R2): true when place arg1 can be written into the place list of cell arg0: the cell has a list, and the place
++// is below both max_mon_num and the list's length (min), so the list never grows past the cell's places
++function gnx_cell_place_ok(arg0, arg1)
++{
++    // ! || = not, or: no live cell, or no place list (-1 in a slot that is not a cell)
++    if (!gnx_is_live_inst(arg0) || !variable_instance_exists(arg0, "slot_data") || !is_struct(arg0.slot_data) || !variable_struct_exists(arg0.slot_data, "mon_placement") || !is_array(arg0.slot_data.mon_placement))
++        return false;
++    
++    var _n = array_length(arg0.slot_data.mon_placement);
++    
++    // min = the smaller of the two; without max_mon_num the list's length alone
++    if (variable_struct_exists(arg0.slot_data, "max_mon_num") && is_numeric(arg0.slot_data.max_mon_num))
++        _n = min(_n, arg0.slot_data.max_mon_num);
++    
++    return gnx_place_index_ok(arg1, _n);
 +}
 +
 +enum UnknownEnum

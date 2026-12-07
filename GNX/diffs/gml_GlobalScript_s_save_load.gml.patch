@@ -144,12 +144,14 @@
  }
  
  function scr_save_lang()
-@@ -246,44 +336,179 @@
+@@ -246,44 +336,181 @@
  
  function scr_load_slot()
  {
 +    gnx_save_cache_clear();  // the menus' parsed saves are not needed in game
-+    // GNX-UG: a new game starts without extra floor bands; a loaded save sets its own below
++    // GNX-FIX (Mav 1.5.4.5): [monster, cell] of the monsters gnx_places_save_migrate marked; they leave once the load is done
++    var _gnx_outs = [];
++// GNX-UG: a new game starts without extra floor bands; a loaded save sets its own below
 +    global.gnx_floor_extra = [];
 +    var _gnx_pt0 = get_timer();  // load timing ([GNX-TIME] lines)
      var _load = false;
@@ -350,7 +352,7 @@
          var _slot_list = _load_data.slot_list;
          var _start_x = -1;
          
-@@ -302,9 +527,12 @@
+@@ -302,9 +529,12 @@
              
              with (_slot_id)
              {
@@ -363,7 +365,7 @@
                      
                      if (_data.unit_data != -1)
                      {
-@@ -365,6 +593,29 @@
+@@ -365,6 +595,29 @@
                      spr_base = _spr;
                  }
                  
@@ -393,7 +395,7 @@
                  if (_data.slot_data.slot_type == UnknownEnum.Value_2 && _data.slot_data.base_type == UnknownEnum.Value_5)
                      spr_base = spr_tent_back_full;
                  
-@@ -408,30 +659,139 @@
+@@ -408,30 +661,139 @@
                      global.slot_x[slot_data.slot_floor] += _diff;
                  }
                  
@@ -464,12 +466,12 @@
 +                    }
 +                    
 +                    array_push(_gnx_kept, _pd);
-+                    
-+                    if (variable_struct_exists(_pd, "prop_pos"))
-+                        array_push(_gnx_rows, _pd.prop_pos);
                      
 -                    var _prop = scr_create_prop(id, _data.slot_data.prop[ii].prop_type, _infant, _data.slot_data.prop[ii].prop_step);
 -                    _prop.prop_data = _data.slot_data.prop[ii];
++                    if (variable_struct_exists(_pd, "prop_pos"))
++                        array_push(_gnx_rows, _pd.prop_pos);
++                    
 +                    _prop.prop_data = _pd;
                      _prop.prop_data.prop_id = _prop;
 -                    _prop.x = _data.slot_data.prop[ii].x_pos;
@@ -544,7 +546,7 @@
              }
          }
          
-@@ -467,6 +827,16 @@
+@@ -467,37 +829,48 @@
                  var _old_slot_id = mon_data.slot_id;
                  mon_data = _data.mon_data;
                  mon_data.slot_id = _old_slot_id;
@@ -559,10 +561,27 @@
 +                if (is_struct(_gnx_mdef) && !is_undefined(_gnx_mdef.mood_y))
 +                    mon_data.mood_shift_y = _gnx_mdef.mood_y;
                  var _place = mon_data.placement_num;
-                 
+-                
++                // GNX-FIX (Mav 1.5.4.5, R2): a whole place of the cell's list (gnx_cell_place_ok), for the list and the place's art below
++                var _gnx_pok = _old_slot_id != -1 && gnx_cell_place_ok(_old_slot_id, _place);
++
                  if (_old_slot_id != -1 && _old_slot_id.slot_data.slot_type != UnknownEnum.Value_3)
-@@ -482,22 +852,16 @@
-                 
+                 {
+                     with (_old_slot_id)
+                     {
+                         array_push(h_unit_list, other.id);
+-                        
+-                        if (slot_data.mon_placement != -1)
++
++                        // GNX-FIX (Mav 1.5.4.5, R2): only a whole place the list has (_gnx_pok: no -1, fraction or place past
++                        // the end, which would stop the load or grow the list), not a monster that goes out of the cell
++                        // (gnx_place_out) and not one of another task left out of the list (gnx_place_skip)
++                        if (_gnx_pok && !variable_struct_exists(_data, "gnx_place_out") && !variable_struct_exists(_data, "gnx_place_skip"))
+                             slot_data.mon_placement[_place] = _mon;
+                     }
+                 }
+-                
++
                  var _spr_data = _data.mon_data.spr_data;
                  
 -                if (_spr_data != -1)
@@ -574,11 +593,14 @@
 -                            break;
 -                    }
 -                }
+-                
 +                // GNX-FIX: only for a monster still in a cell; one saved outside a cell (slot_id -1) with the cell
 +                // sprite data it kept stopped the load with "<unknown_object>.slot_data not set before reading"
-+                if (_spr_data != -1 && is_struct(_spr_data) && variable_struct_exists(_spr_data, "spr_type") && mon_data.slot_id != -1 && instance_exists(mon_data.slot_id))
++                // GNX-FIX (Mav 1.5.4.5, R2): and only with a whole place (_gnx_pok: the art is set by place), not for a
++                // monster that goes out of the cell (gnx_place_out)
++                if (_spr_data != -1 && is_struct(_spr_data) && variable_struct_exists(_spr_data, "spr_type") && mon_data.slot_id != -1 && instance_exists(mon_data.slot_id) && _gnx_pok && !variable_struct_exists(_data, "gnx_place_out"))
 +                    scr_set_mon_spr_data(mon_data.slot_id, _spr_data.spr_type);
-                 
++
                  if (mon_data.task == UnknownEnum.Value_3)
                  {
                      switch (_data.mon_data.mon_state)
@@ -588,7 +610,7 @@
                              break;
                          
                          case UnknownEnum.Value_8:
-@@ -554,6 +918,10 @@
+@@ -554,20 +927,94 @@
                      case UnknownEnum.Value_10:
                          sprite_index = spr_patrol;
                          spr_unit = scr_set_patrol_spr_data(_old_slot_id.unit_data);
@@ -599,7 +621,19 @@
                          scr_mon_draw = scr_draw_orgre_patrol;
                          scr_mon_begin_step = scr_ogre_spd_b;
                          break;
-@@ -567,7 +935,72 @@
+                 }
++
++                // GNX-FIX (Mav 1.5.4.5): marked by gnx_places_save_migrate (its place is gone, or another monster of the
++                // cell has it): it goes out of the cell once every monster and the game's data are back
++                if (variable_struct_exists(_data, "gnx_place_out") && _old_slot_id != -1 && instance_exists(_old_slot_id))
++                    array_push(_gnx_outs, [id, _old_slot_id]);
+             }
+         }
+-        
++
+         if (_load_data.raid_data.raid_state == UnknownEnum.Value_1 || _load_data.raid_data.raid_state == UnknownEnum.Value_2)
+             _load_data.raid_data.ff = true;
+         
          obj_np.obj_raid.raid_data = _load_data.raid_data;
          var _global = _load_data.global_list;
          global.val = _global.val;
@@ -672,7 +706,7 @@
          ds_list_clear(global.unit_list);
          _num = array_length(_global.unit_list);
          
-@@ -585,7 +1018,22 @@
+@@ -585,7 +1032,22 @@
          
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row, _global.back_row[i]);
@@ -696,7 +730,7 @@
          ds_list_clear(global.new_button_list);
          _num = array_length(_global.new_button_list);
          
-@@ -606,11 +1054,21 @@
+@@ -606,11 +1068,21 @@
          
          ds_list_clear(global.quest_list);
          _num = array_length(_global.quest_list);
@@ -719,7 +753,7 @@
          }
          
          for (var i = 0; i < ds_list_size(global.quest_list); i++)
-@@ -634,7 +1092,12 @@
+@@ -634,7 +1106,12 @@
          _num = array_length(_global.noti_list);
          
          for (var i = 0; i < _num; i++)
@@ -732,7 +766,7 @@
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1117,438 @@
+@@ -654,8 +1131,479 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -852,9 +886,21 @@
 +        
 +        scr_gnx_migrate_unlocks();
 +    }
-+    
++
++    // GNX-FIX (Mav 1.5.4.5): the monsters gnx_places_save_migrate marked leave their cells now, as the game sends one
++    // out (gnx_place_load_out): every monster is made and global.val is back, so nothing of the load is half done
++    for (var _gi = 0; _gi < array_length(_gnx_outs); _gi++)
++    {
++        // && = and: the monster and its cell are still there
++        if (gnx_is_live_inst(_gnx_outs[_gi][0]) && gnx_is_live_inst(_gnx_outs[_gi][1]))
++        {
++            with (_gnx_outs[_gi][1])
++                gnx_place_load_out(_gnx_outs[_gi][0]);
++        }
++    }
++
 +    var _sweep_f = -1;
-+    var _sweep_n = 0;
++var _sweep_n = 0;
 +    
 +    with (obj_mon)
 +    {
@@ -989,34 +1035,63 @@
 +        }
 +
 +        // GNX-FIX (Discord #42): no more monsters than the cell has seats (the saves of builds where rebuilt cells were
-+        // rebuilt on every load, s_patch_updates, hold cells with several monsters on one seat). The ones past the count
-+        // leave for the door: first those on a seat already taken, then the ones called last. A cell that does not hold
-+        // more monsters than seats is left alone, whatever their seat numbers. No carry tasks
-+        if (is_array(h_unit_list) && slot_data.slot_type != 3 && slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "max_mon_num") && slot_data.max_mon_num > 0)
++        // rebuilt on every load, s_patch_updates, hold cells with several monsters on one seat). No carry tasks.
++        // GNX-FIX (Mav 1.5.4.5, R2): a safety net behind gnx_places_save_migrate, which settles the seats of most cells before the
++        // load: it goes by seats, not by the count. A seat a monster of another task holds is taken first; then each
++        // other seat keeps the first scene monster on it; every other scene monster (a taken seat, -1, a fraction or a
++        // seat past the end) leaves for the door, also when the cell holds no more monsters than seats (two on seat 0
++        // of a cell with two seats). Monsters of other tasks are never sent out here
++        // GNX-FIX (R3): also a cell with no seats (>= 0; a scene monster bound to it leaves), and the list gets the
++        // owner of each seat (_owner: another task's first, else the scene monster that keeps it) before anyone is sent
++        // out, so sending out finds nobody of the list to clear and no seat timer starts over
++        if (is_array(h_unit_list) && slot_data.slot_type != 3 && slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "max_mon_num") && is_numeric(slot_data.max_mon_num) && slot_data.max_mon_num >= 0)
 +        {
-+            var _seat_used = array_create(slot_data.max_mon_num, false);
-+            var _bound = 0;
-+            var _extra = [];
++            var _seats = floor(slot_data.max_mon_num);
++            var _seat_used = array_create(_seats, false);
++            var _owner = array_create(_seats, -1);  // GNX-FIX (R3): the monster each seat belongs to
++            var _extra = [];  // the scene monsters that leave
 +
-+            for (var _hi = 0; _hi < array_length(h_unit_list); _hi++)
++            // pass 0: the seats of other tasks (!= 0); pass 1: the scene monsters
++            for (var _sp = 0; _sp < 2; _sp++)
 +            {
-+                var _hm = h_unit_list[_hi];
++                for (var _hi = 0; _hi < array_length(h_unit_list); _hi++)
++                {
++                    var _hm = h_unit_list[_hi];
 +
-+                if (!gnx_is_live_inst(_hm) || _hm.object_index != obj_mon || _hm.mon_data.task != 0 || _hm.mon_data.slot_id != id)
-+                    continue;
++                    // || = or: not a live monster of this cell (a tentacle cell holds obj_tent here)
++                    if (!gnx_is_live_inst(_hm) || _hm.object_index != obj_mon || _hm.mon_data.slot_id != id)
++                        continue;
 +
-+                _bound++;
-+                var _seat = _hm.mon_data.placement_num;
++                    // ? : pass 0 takes the other tasks, pass 1 the scene monsters (task 0)
++                    if ((_sp == 0) ? (_hm.mon_data.task == 0) : (_hm.mon_data.task != 0))
++                        continue;
 +
-+                if (is_numeric(_seat) && _seat >= 0 && _seat < slot_data.max_mon_num && !_seat_used[_seat])
-+                    _seat_used[_seat] = true;
-+                else
-+                    array_push(_extra, _hm);
++                    var _seat = _hm.mon_data.placement_num;
++                    // && = and: a whole seat of the cell (gnx_place_index_ok) nobody has yet
++                    var _free = gnx_place_index_ok(_seat, _seats) && !_seat_used[_seat];
++
++                    if (_free)
++                    {
++                        _seat_used[_seat] = true;
++                        _owner[_seat] = _hm;
++                    }
++
++                    // == 1 && ! = a scene monster (pass 1) and not free: it leaves
++                    if (_sp == 1 && !_free)
++                        array_push(_extra, _hm);
++                }
 +            }
 +
-+            var _out = _bound - slot_data.max_mon_num;
++            // GNX-FIX (R3): each seat's owner into the list, before anyone is sent out (the load wrote the last one saved
++            // on a seat, which may be one that leaves below). A seat of another task gets its first monster, as the load
++            // step gives it; a seat nobody owns keeps what the list holds (gnx_place_index_ok: within the list)
++            for (var _oi = 0; _oi < _seats; _oi++)
++            {
++                if (_owner[_oi] != -1 && gnx_place_index_ok(_oi, array_length(slot_data.mon_placement)))
++                    slot_data.mon_placement[_oi] = _owner[_oi];
++            }
 +
-+            for (var _ei = array_length(_extra) - 1; _ei >= 0 && _out > 0; _ei--)
++            for (var _ei = array_length(_extra) - 1; _ei >= 0; _ei--)
 +            {
 +                with (_extra[_ei])
 +                    gnx_mon_release_from_slot();
@@ -1024,11 +1099,11 @@
 +                if (_sweep_f == -1)
 +                    _sweep_f = gnx_log_open();
 +
-+                gnx_log_write(_sweep_f, "[GNX] SWEEP extra monster mon=" + string(_extra[_ei]) + " sent out of h_type=" + string(slot_data.h_type) + " (the cell has " + string(slot_data.max_mon_num) + " seat(s))");
++                gnx_log_write(_sweep_f, "[GNX] SWEEP extra monster mon=" + string(_extra[_ei]) + " sent out of h_type=" + string(slot_data.h_type) + " (a seat another monster has, or one the cell does not have; " + string(_seats) + " seat(s))");
 +                gnx_log_writeln(_sweep_f);
 +                _sweep_n++;
-+                _out--;
 +            }
++
 +        }
 +    }
 +
@@ -1171,7 +1246,7 @@
      }
      
      return _load;
-@@ -663,6 +1556,7 @@
+@@ -663,6 +1611,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -1179,7 +1254,7 @@
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1576,25 @@
+@@ -682,33 +1631,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -1224,7 +1299,7 @@
  }
  
  enum UnknownEnum
-@@ -733,3 +1619,119 @@
+@@ -733,3 +1674,119 @@
      Value_40 = 40,
      Value_52 = 52
  }

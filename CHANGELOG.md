@@ -11,6 +11,7 @@
 
 ### Bug Fixes
 
+- Loading a save puts one monster in each place of a cell. A cell whose mod now has another number of places (`max_mon_num`) gets that number; a monster saved in a place the cell no longer has, in a place another one holds, or with a damaged place number walks out of the cell after the load instead of stacking on a place or stopping the load. Carriers and patrols keep their task. Before, two monsters on one place of a two-place cell both stayed. A cell monsters join (`monsters_join`) keeps its places' scene state. (Mav)
 - A mod cell on the tentacle scripts no longer stops the game after a save is loaded in the middle of its fast loop ("Variable Index [0] out of range" in scr_create_sq_effect); `extra_spawn_part` is no longer needed for that.
 - A new special class with no `clothing_standard`, `clothing_big` or `clothing_tent` stops the game as soon as she enters a vanilla cell (only the self-test showed it). The log warns at load now: keep her out of vanilla cells or give her her own clothes.
 - Misses that were silent are mod errors now: a raids.json stage with an empty `label` (its id is shown), an `on_discover` that names no event, and a `map_start` prisoner whose class names no class (class names are case-sensitive). A class `hand_color` that names no sprite gets a log warning.
