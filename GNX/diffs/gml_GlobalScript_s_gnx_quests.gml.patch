@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,2212 @@
+@@ -0,0 +1,2281 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -410,7 +410,7 @@
 +/// (scr_gnx_eval_condition), which test T28 checks. A new type goes in both lists and gets its function.
 +function gnx_cond_types()
 +{
-+    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "has_item", "floor_gte", "tower_floor_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count", "chance", "event_equals", "and", "or"];
++    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "has_item", "floor_gte", "tower_floor_gte", "tower_floor_every", "tower_climbed_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count", "chance", "event_equals", "and", "or"];
 +}
 +
 +
@@ -427,6 +427,8 @@
 +        case "gold_gte":
 +        case "floor_gte":
 +        case "tower_floor_gte":
++        case "tower_floor_every":  // GNX-TOWER (Mav 1.5.4.5)
++        case "tower_climbed_gte":  // GNX-TOWER (Mav 1.5.4.5)
 +            return ["value"];
 +        case "stage_discovered":
 +            return ["stage"];
@@ -462,6 +464,16 @@
 +
 +    return undefined;
 +}
++
++/// GNX-FIX (Mav 1.5.4.5): tower_floor_every and tower_climbed_gte count floors: value must be a whole number of 1 or
++/// more (gnx_json_whole), else the condition never matches (&& = and, || = or)
++/// arg0 = the condition, arg1 = its mod (scr_gnx_resolve_condition_refs)
++function gnx_cond_check_floors(arg0, arg1)
++{
++    if (is_struct(arg0) && variable_struct_exists(arg0, "type") && (arg0.type == "tower_floor_every" || arg0.type == "tower_climbed_gte") && variable_struct_exists(arg0, "value") && gnx_json_whole(arg0.value, 1) < 1)
++        gnx_report_mod_error("Mod '" + string(arg1) + "': condition " + string(arg0.type) + " needs \"value\" as a whole number of 1 or more (it is " + string(arg0.value) + "); it never matches");
++}
++
 +
 +function scr_gnx_resolve_condition_refs(arg0, arg1)
 +{
@@ -502,6 +514,8 @@
 +
 +    // GNX-EVENT: and / or (their nested conditions), event_equals (its path)
 +    gnx_events_resolve_condition(arg0, arg1);
++
++    gnx_cond_check_floors(arg0, arg1);  // GNX-FIX (Mav 1.5.4.5)
 +
 +    // GNX-FIX: cell_built, cell_occupied and cell_count need the cell's h_type; without it the condition never
 +    // matches (is_struct: a condition is an object; && = and, || = or, ! = not)
@@ -1021,6 +1035,27 @@
 +    // GNX: the highest Tower floor reached (vanilla t_lvl, the number a nest prop shows; raised after each
 +    // Tower win to ct_lvl, the floor count the Tower fights scale with, which never goes down)
 +    return global.val.t_lvl >= arg0.value;
++}
++
++// condition "tower_floor_every" (scr_gnx_eval_condition; Mav 1.5.4.5): {"value": 5} = the last raid took the Tower to
++// floor 5, 10, 15... The floor before that raid is kept with it (gnx_note_last_raid, ct_before; a save from before has
++// none: no match). > : the raid won a floor (it only grows, and stays at 25 on level 0); mod = the remainder, 0 on every
++// value-th floor; && = and. True until the next raid: meant for post_raid_win. value must be a whole number of 1 or more
++function gnx_condition_tower_floor_every(arg0, arg1, arg2, arg3)
++{
++    var _tlr = variable_struct_exists(global.val, "gnx_last_raid") ? global.val.gnx_last_raid : undefined;
++    var _tev = gnx_json_whole(arg0.value, 1);
++    return _tev >= 1 && is_struct(_tlr) && variable_struct_exists(_tlr, "ct_before") && global.val.ct_lvl > _tlr.ct_before && (global.val.ct_lvl mod _tev) == 0;
++}
++
++// condition "tower_climbed_gte" (scr_gnx_eval_condition; Mav 1.5.4.5): {"value": 10} = at least 10 Tower floors climbed.
++// In a quest's completion only the floors since the quest appeared (the floor it started at is kept like a
++// build_count's start, gnx_quest_build_base); elsewhere (triggers, guards) every floor counts. is_struct(arg2): a quest
++function gnx_condition_tower_climbed_gte(arg0, arg1, arg2, arg3)
++{
++    var _tbase = is_struct(arg2) ? gnx_quest_build_base(arg2, arg3) : 0;
++    var _tneed = gnx_json_whole(arg0.value, 1);
++    return _tneed >= 1 && (global.val.ct_lvl - _tbase) >= _tneed;
 +}
 +
 +// condition "on_map" (scr_gnx_eval_condition): {"type": "on_map", "map": "outpost"}: the player is on that map ("vanilla" = the village)
@@ -1782,6 +1817,21 @@
 +/// progress starts from (arg1, or the current count when arg1 is -1) and writes the progress into its text.
 +/// GNX-MULTI: a completion list keeps one start per build_count objective (arg1 = the saved list of them, or -1)
 +/// in gnx_build_bases. Other quests only get their progress text (gnx_quest_build_text).
++/// GNX-TOWER (Mav 1.5.4.5): what objective arg0 counts from when it counts from its quest's start: the cells built for a
++/// build_count (gnx_build_total), the Tower's floor for a tower_climbed_gte; undefined for any other condition.
++/// The start is kept and saved as gnx_build_base / gnx_build_bases for both.
++function gnx_quest_count_now(arg0)
++{
++    if (gnx_cond_is(arg0, "build_count"))
++        return gnx_build_total(arg0);
++
++    if (gnx_cond_is(arg0, "tower_climbed_gte"))
++        return global.val.ct_lvl;
++
++    return undefined;
++}
++
++
 +function gnx_quest_build_start(arg0, arg1)
 +{
 +    var _e = arg0.gnx_event;
@@ -1795,19 +1845,24 @@
 +        
 +        for (var k = 0; k < array_length(_c); k++)
 +        {
-+            if (gnx_cond_is(_c[k], "build_count"))
++            // GNX-TOWER (Mav 1.5.4.5): != undefined: an objective that counts from the quest's start (build_count,
++            // tower_climbed_gte)
++            var _now = gnx_quest_count_now(_c[k]);
++
++            if (_now != undefined)
 +            {
 +                // && = and: a saved list with a number for this place; else the count now (the whole save)
-+                _b[k] = (is_array(arg1) && k < array_length(arg1) && is_numeric(arg1[k])) ? arg1[k] : gnx_build_total(_c[k]);
++                _b[k] = (is_array(arg1) && k < array_length(arg1) && is_numeric(arg1[k])) ? arg1[k] : _now;
 +            }
 +        }
 +        
 +        arg0.gnx_build_bases = _b;
 +    }
-+    else if (gnx_cond_is(_c, "build_count"))
++    else if (gnx_quest_count_now(_c) != undefined)
 +    {
-+        // a start saved with the game (a number other than -1); else the count now (the whole save)
-+        arg0.gnx_build_base = (is_numeric(arg1) && arg1 != -1) ? arg1 : gnx_build_total(_c);
++        // a start saved with the game (a number other than -1); else the count now (the whole save; the Tower's
++        // floor for tower_climbed_gte)
++        arg0.gnx_build_base = (is_numeric(arg1) && arg1 != -1) ? arg1 : gnx_quest_count_now(_c);
 +    }
 +    
 +    gnx_quest_build_text(arg0);
@@ -1888,6 +1943,16 @@
 +            _done = (_it != -1) ? gnx_item_count(_it) : 0;
 +            break;
 +        
++        case "tower_floor_gte":
++            // GNX-TOWER (Mav 1.5.4.5): the floor the condition reads (t_lvl, the highest floor reached)
++            _done = global.val.t_lvl;
++            break;
++
++        case "tower_climbed_gte":
++            // GNX-TOWER (Mav 1.5.4.5): the floor the quest started at taken off (gnx_quest_build_base)
++            _done = global.val.ct_lvl - gnx_quest_build_base(arg1, arg2);
++            break;
++
 +        default:
 +            return undefined;
 +    }
@@ -1900,8 +1965,12 @@
 +/// GNX-MULTI: how many of what condition arg0 needs: its "value" when that is a number, else 1
 +function gnx_cond_need(arg0)
 +{
-+    // && = and: the key is there and holds a number
-+    return (variable_struct_exists(arg0, "value") && is_numeric(arg0.value)) ? arg0.value : 1;
++    // && = and: the key is there and holds a number; GNX-FIX (Mav 1.5.4.5): or text with one ("10"), as the
++    // conditions read it
++    if (variable_struct_exists(arg0, "value") && (is_numeric(arg0.value) || is_string(arg0.value)))
++        return gnx_json_num(arg0.value, 1);
++
++    return 1;
 +}
 +
 +

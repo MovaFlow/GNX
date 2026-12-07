@@ -5718,9 +5718,11 @@ Declare the file in `manifest.json` with `"items": "items.json"`. A file may hol
 |---|---|---|---|
 | `name` | The item's name: shown when the player points at it, and how quests, tools and loot refer to it (`"MOON SHARD"` in your own mod, `"my_mod.MOON SHARD"` from another). | text | required |
 | `sprite` | Its picture, 20 x 20 like the game's items: a `gnx:` key of the file's `sprites` ([5.1](#51-the-sprites-dict)). Only frame 0 is drawn. | text | required |
+| `tower_lure` | While the inventory holds it, each Tower fight surely has this captive, and its other enemies may be her too ([25.3](#253-tower-lures-and-the-raid-shop)). New in 1.5.7. | object | none |
+| `shop` | Sells it in the raid shop: a number of charges for a price ([25.3](#253-tower-lures-and-the-raid-shop)). New in 1.5.7. | object | not sold |
 
 - An item stacks: the inventory shows one slot with the count, like the game's own items. It is saved with the game and travels between maps with the rest of the inventory ([21](#21-multi-map-travel)).
-- An item does nothing by itself. Quests give it, count it and take it ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md): reward `item`, condition `has_item`, side effects `give_item` and `take_item`); tools give it (`give_item` with `item`, [17.6](#176-action-reference)).
+- An item does nothing by itself, except a Tower lure ([25.3](#253-tower-lures-and-the-raid-shop)). Quests give it, count it and take it ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md): reward `item`, condition `has_item`, side effects `give_item` and `take_item`); tools give it (`give_item` with `item`, [17.6](#176-action-reference)).
 - Its name follows the player's language when your mod translates it ([4.6](#46-translations-lang)).
 - Items are new in GNX 1.5.1: set `"min_gnx_version": "1.5.1"`, so an older GNX tells the player to update instead of loading the mod without its items ([4.2](#42-the-version-check)).
 
@@ -5743,6 +5745,69 @@ Each entry of `loot` adds **one find** to a raid stage, like the game's own find
 - Changing an entry of an existing save does not add it again; add a new entry instead.
 
 > **When** an entry names an item or a cell that no loaded mod has, or has neither `item` nor `blueprint`, it is skipped and the log says so (`[GNX] ERROR: Mod 'my_mod': loot[1]: blueprint 'ALTER' is not a cell of any loaded mod; skipped`). The log lists each find it adds: `[GNX] loot my_mod|0|item MOON SHARD added to stage 0 level 1`.
+
+---
+
+### 25.3 Tower lures and the raid shop
+
+New in 1.5.7. An item with `tower_lure` makes the Tower bring one captive while the player holds it: surely, in every fight, and often more than once. With `shop` the raid shop sells it, a set number of charges for a set price. Each item can have either key, or both: one item per captive.
+
+```json
+{
+  "sprites": {
+    "lure_lilith": { "strip": "strips/lure_lilith.png", "frames": 1 }
+  },
+  "items": [
+    {
+      "name": "LILITH LURE",
+      "sprite": "gnx:lure_lilith",
+      "tower_lure": { "class": 8, "guaranteed": 1, "chance": 25 },
+      "shop": {
+        "condition": { "type": "stage_discovered", "stage": "vanilla.TOWER" },
+        "charges": 5,
+        "price": 100
+      }
+    }
+  ]
+}
+```
+
+**What this example does:** once the player has found the Tower, the raid shop may offer LILITH LURE: 5 charges for 100 gold. While the player holds it, one enemy of each Tower fight is surely Lilith and each other enemy has a 25 % chance to be her too, and each Tower raid it worked in spends one charge.
+
+| Key | What it means | Type |
+|---|---|---|
+| `tower_lure.class` | The captive: a class number (`8` Lilith, `10` Nyx), `"folder.Name"`, or a class of your own mod by its name. | number or text |
+| `tower_lure.guaranteed` | How many enemies of each Tower fight are surely that captive, whole, 0–5. Default 1. New in 1.5.7. | number |
+| `tower_lure.chance` | The chance in 100 for each other enemy of a Tower fight to be that captive too, 0–100. Default 0. `chance` and `guaranteed` may not both be 0. | number |
+| `shop.condition` | A quest condition ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md)), checked in your mod at each restock; without it the item is always on offer. | object |
+| `shop.charges` | How many charges (items) one purchase gives: whole, 1 or more. | number |
+| `shop.price` | Its price in gold, 0 or more. | number |
+
+**The charges are the item count.** A purchase puts `charges` items in the inventory, on the item's one stack, so its count is the raids left. Buying it again before they are used up adds to the same stack.
+
+**In the Tower:**
+
+- A fight has 5 enemies. First each lure held takes its `guaranteed` places, at random: those enemies are the lured captive, at level 6, like the Tower's other special captives. When the lures held want more places than 5, the first lures by item name get them.
+- For each other enemy, every lure held rolls its `chance`; the first hit makes that enemy the lured captive. When no lure hits, the enemy is rolled as before: 5 % for a random special captive, else the Tower's pool.
+- A lure only brings a captive who may already appear in the Tower: a boss the player has beaten, or a class whose `tower_boss_condition` holds ([15.3](#153-tower_boss_condition)). Otherwise it does nothing and is not spent.
+- The Tower rolls its enemies at the start of each day and after each Tower raid won, and keeps them until then. A lure bought or given while the enemies are already rolled works on them at once: it takes its `guaranteed` places among the enemies that are no lured captive (when she is there already, she counts). Its `chance` works from the next roll. While a raid on the Tower is out, the lure waits for the next roll (that fight may be over).
+- **One charge works on one level at a time.** The Tower has two levels, each with its own enemies. While the enemies of one level hold a charge of a lure (it brought captives there and the raid on them has not come back yet), that charge does not work on the other level: with 1 charge the lure works on one level, with 2 on both. When a level is rolled again without a raid, the charge it held is free again. A lure bought while enemies are rolled goes to level 0 first.
+- A captive a lure brought keeps her place: another lure bought later does not take it, also when her own lure has run out. Enemies rolled by an older version have no such mark: there a lured captive is kept only while her lure is held, until the Tower rolls those enemies again.
+- A lure is spent by the raid on the enemies it brought: one charge, once for those enemies, won or lost; raids elsewhere spend nothing. A raid again on the same enemies (after a lost raid) spends nothing more, and the captives it brought stay, also when the lure has run out. A lure that brought no captive (no free place left for it, or a `chance` that never hit) is not spent. The log says `[GNX] tower lure 'my_mod.LILITH LURE' spent, 4 left`. When that charge is gone by then (a quest took it with `take_item`, or a save from before this fix gave one charge to both levels), nothing is spent and the captives stay: `[GNX-WARN] tower lure '...': no item left to spend for Tower level <n> ...`.
+
+**In the raid shop:**
+
+- At each restock the shop picks its 3 offers from the blueprints still for sale, the lowest stage's first. Every item whose `condition` holds joins those blueprints, once.
+- A bought offer leaves the shop until the next restock, but the item stays for sale. A blueprint is gone for good once bought; a shop item is not.
+- The offer shows its `charges` as the count and its `price` on the button.
+
+> **When** `tower_lure` has no `class`, a `chance` that is no number from 0 to 100, a `guaranteed` that is no whole number from 0 to 5, or `guaranteed` 0 without a `chance` above 0 (left out, `chance` is 0), or `shop` has no whole `charges` of 1 or more or no `price` of 0 or more, the mod gets an error and the key is ignored. A `class` that no loaded mod has gives one error the first time the Tower rolls, and lures nothing.
+
+- `chance` is compared with a whole roll from 1 to 100: `2.5` works as 2, and a chance below 1 never hits. With `guaranteed` 0 such a lure lures nothing, and the log says `[GNX-WARN] item '...': tower_lure "chance" 0.5 with "guaranteed" 0 never hits`.
+- GNX also reads these numbers written as text (`"25"`, `"5.0"`), as it does elsewhere; the schema ([26](#26-checking-your-mod-schemas-and-check_modpy)) accepts only numbers, so `check_mod.py` reports them. Write numbers.
+- The shop shows the item's name as written when the player points at it: unlike the inventory, it does not take your mod's translation.
+- Set `"min_gnx_version": "1.5.7"`: older GNX ignore both keys, so the item would do nothing and never be sold.
+- The log says `[GNX] tower lure 'my_mod.LILITH LURE' put 1 captive(s) into Tower level 1` when a lure changes enemies already rolled.
 
 ---
 

@@ -33,6 +33,12 @@ EXPECTED = {
     ("harness_bad_spr", "cells.json", "[0].human_spr.phase_1.spr_array"),
     ("harness_type_mav", "monsters.json", "mavbad"),  # an unknown key inside a type entry is still reported
     ("harness_type_voice_bad", "sounds.json", "ambience.species"),  # ambience.species as a list: a mod error on purpose
+    ("harness_f3_lures_bad", "items.json", "items[0].tower_lure.chance"),  # broken on purpose: chance 150
+    ("harness_f3_lures_bad", "items.json", "items[1].tower_lure.guaranteed"),  # guaranteed 7
+    ("harness_f3_lures_bad", "items.json", "items[3].shop.charges"),  # charges 0
+    ("harness_f4_tower", "quests.json", "events.every_frac.completion"),  # value 2.5
+    ("harness_f4_tower", "quests.json", "events.climb_text.completion"),  # value "abc"
+    ("harness_f4_tower", "quests.json", "events.climb_ok.completion"),  # "3": the game reads it, the schema wants a number
     ("harness_spawn_bad", "cells.json", "[0].spawn_info"),
     ("harness_mav1505", "classes.json", "[2].milk_lvl"),
     ("harness_mav1515", "cells.json", "[1].h_type"),

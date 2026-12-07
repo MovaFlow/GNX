@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
 +++ gml/gml_GlobalScript_s_gnx_items.gml
-@@ -0,0 +1,327 @@
+@@ -0,0 +1,913 @@
 +// GNX: mod items (items.json): registry, raid loot, inventory counts for quests
 +// (the functions are global, callable from any script)
 +
@@ -191,7 +191,14 @@
 +        if (_spr == -1)
 +            gnx_report_mod_error("Item '" + _full + "': sprite " + (variable_struct_exists(_it, "sprite") ? ("'" + string(_it.sprite) + "' was not found in the items file's \"sprites\", or its image file is missing") : "is missing") + "; it shows as an empty slot");
 +
-+        variable_struct_set(global.gnx_items, string(_id), { item_type: _id, name: _it.name, full_name: _full, sprite: _spr, mod_name: arg0 });
++        // GNX-LURE: "tower_lure": {"class": ..., "guaranteed": 0-5, "chance": 0-100}: while held, that many enemies of
++        // each Tower fight are surely the class, and each other one has that chance to be her (when she may appear in
++        // the Tower at all); a Tower raid it worked in spends one item (gnx_item_read_lure)
++        var _lure = variable_struct_exists(_it, "tower_lure") ? gnx_item_read_lure(_it.tower_lure, _full) : undefined;
++        // GNX-SHOP: "shop": {"condition": {...}, "charges": 5, "price": 100}: offered in the raid shop among the
++        // blueprints while the condition holds; a purchase gives "charges" items (gnx_item_read_shop)
++        var _shop = variable_struct_exists(_it, "shop") ? gnx_item_read_shop(_it.shop, _full) : undefined;
++        variable_struct_set(global.gnx_items, string(_id), { item_type: _id, name: _it.name, full_name: _full, sprite: _spr, mod_name: arg0, lure: _lure, shop: _shop });
 +        variable_struct_set(global.gnx_item_name_to_id, _full, _id);
 +        gnx_log_write(_log, "[GNX] item '" + _full + "' -> item_type " + string(_id) + "\n");
 +    }
@@ -322,6 +329,585 @@
 +
 +    if (is_struct(_sdef) && !variable_struct_exists(_sdef, "xorig") && !variable_struct_exists(_sdef, "yorig") && !variable_struct_exists(_sdef, "origin_from"))
 +        _sdef.origin_from = "spr_item";
++}
++
++/// GNX-LURE: the "tower_lure" object arg0 of item arg1 ("folder.NAME") as {cls_ref, chance, guaranteed}, or
++/// undefined, with a mod error, when it is no object, names no class, its "chance" is not 0-100 (default 0), its
++/// "guaranteed" not a whole 0-5 (default 1), or both are 0 (it would lure nothing). The class is looked up when the
++/// Tower rolls its enemies (gnx_tower_lures), since classes may load after items.
++function gnx_item_read_lure(arg0, arg1)
++{
++    // ! = not, || = or: no object with a "class"
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "class"))
++    {
++        gnx_report_mod_error("Item '" + arg1 + "': tower_lure must be {\"class\": ..., \"guaranteed\": 0-5, \"chance\": 0-100}; it lures nothing");
++        return undefined;
++    }
++
++    // ? : the value when there is one, else its default; a value with no number in it gives -1 (refused below).
++    // GNX-FIX: true / false are no chance (is_bool), and guaranteed must be whole (gnx_json_whole; 5.9 became 5)
++    var _ch = variable_struct_exists(arg0, "chance") ? (is_bool(arg0.chance) ? -1 : gnx_json_num(arg0.chance, -1)) : 0;
++    var _gu = variable_struct_exists(arg0, "guaranteed") ? gnx_json_whole(arg0.guaranteed, 0) : 1;
++
++    // < 0 || > 100: no chance in 100
++    if (_ch < 0 || _ch > 100)
++    {
++        gnx_report_mod_error("Item '" + arg1 + "': tower_lure \"chance\" must be 0-100; it lures nothing");
++        return undefined;
++    }
++
++    // < 0 || > 5: a Tower fight has 5 enemies (-1234567: not a whole number)
++    if (_gu < 0 || _gu > 5)
++    {
++        gnx_report_mod_error("Item '" + arg1 + "': tower_lure \"guaranteed\" must be a whole number 0-5; it lures nothing");
++        return undefined;
++    }
++
++    // == 0 && == 0: neither a sure place nor a chance
++    if (_ch == 0 && _gu == 0)
++    {
++        gnx_report_mod_error("Item '" + arg1 + "': tower_lure has \"chance\" 0 and \"guaranteed\" 0; it lures nothing");
++        return undefined;
++    }
++
++    // GNX-FIX: == 0 && < 1: only a chance, and one the whole roll 1-100 never hits; a warning in the log, the lure is
++    // read as written (the roll is not changed)
++    if (_gu == 0 && _ch > 0 && _ch < 1)
++    {
++        var _wl = gnx_log_open();
++        gnx_log_write(_wl, "[GNX-WARN] item '" + arg1 + "': tower_lure \"chance\" " + string(_ch) + " with \"guaranteed\" 0 never hits (the roll is a whole number 1-100); it lures nothing\n");
++        gnx_log_close(_wl);
++    }
++
++    return { cls_ref: arg0.class, chance: _ch, guaranteed: _gu };
++}
++
++/// GNX-SHOP: the "shop" object arg0 of item arg1 ("folder.NAME") as {condition, charges, price}, or undefined, with a
++/// mod error, when it is no object or lacks whole "charges" of 1 or more (the items one purchase gives) or a "price"
++/// of 0 or more. "condition" is a quest condition, checked at each restock.
++function gnx_item_read_shop(arg0, arg1)
++{
++    // ! = not: no object
++    if (!is_struct(arg0))
++    {
++        gnx_report_mod_error("Item '" + arg1 + "': shop must be {\"condition\": ..., \"charges\": 5, \"price\": 100}; not sold");
++        return undefined;
++    }
++
++    // ? : the value when there is one, else a bad one (refused below). GNX-FIX: whole numbers only (gnx_json_whole;
++    // 1.9 charges became 1, true became 1)
++    var _c = variable_struct_exists(arg0, "charges") ? gnx_json_whole(arg0.charges, 1) : -1234567;
++    var _p = variable_struct_exists(arg0, "price") ? gnx_json_whole(arg0.price, 0) : -1234567;
++
++    // < 1 || < 0: no charges, or no price
++    if (_c < 1 || _p < 0)
++    {
++        gnx_report_mod_error("Item '" + arg1 + "': shop needs whole \"charges\" (1 or more) and \"price\" (0 or more); not sold");
++        return undefined;
++    }
++
++    // ? : the condition when there is one, else undefined (always offered)
++    return { condition: variable_struct_exists(arg0, "condition") ? arg0.condition : undefined, charges: _c, price: _p };
++}
++
++/// GNX-SHOP: the shop price of mod item arg0 (item_type), or -1 when it is no mod item the shop sells
++function gnx_item_shop_price(arg0)
++{
++    var _e = gnx_item_entry(arg0);
++
++    // != undefined && ...: a mod item with a "shop"
++    if (_e != undefined && variable_struct_exists(_e, "shop") && is_struct(_e.shop))
++        return _e.shop.price;
++
++    return -1;
++}
++
++/// GNX-SHOP: the mod items the raid shop may offer now, for scr_choose_shop_item: one [item_type, charges, 0] per item
++/// whose shop condition holds. They join the blueprints the shop picks its 3 offers from. A bought one is in no list
++/// the shop deletes from, so it may come back at the next restock.
++function gnx_shop_mod_candidates()
++{
++    var _out = [];
++
++    // ! = not: no mod items loaded yet
++    if (!variable_global_exists("gnx_items"))
++        return _out;
++
++    var _keys = variable_struct_get_names(global.gnx_items);
++    array_sort(_keys, true);  // a fixed order: names come back in any order
++
++    for (var k = 0; k < array_length(_keys); k++)
++    {
++        var _e = variable_struct_get(global.gnx_items, _keys[k]);
++
++        // ! = not, || = or: not sold
++        if (!variable_struct_exists(_e, "shop") || !is_struct(_e.shop))
++            continue;
++
++        // != undefined && !: it has a condition, checked in the item's mod, and it does not hold now
++        if (_e.shop.condition != undefined && !scr_gnx_eval_condition(_e.shop.condition, _e.mod_name))
++            continue;
++
++        array_push(_out, [_e.item_type, _e.shop.charges, 0]);
++    }
++
++    return _out;
++}
++
++/// GNX-LURE: the Tower lures working now: one {item_type, full_name, cls, chance, guaranteed} for each mod item with a
++/// tower_lure that the inventory holds (1 or more) and whose class is in arg0, the Tower's special classes of this roll
++/// (its beaten bosses and the classes whose tower_boss_condition holds). A class that may not appear in the Tower is not
++/// lured. GNX-FIX: arg1 = the Tower level rolled now (0 or 1): only the lures with an item that the other level's enemies
++/// do not hold (gnx_tower_lure_free), so one item works on one level at a time; -1 = every lure held
++/// (gnx_tower_lure_apply checks the items itself, level by level).
++function gnx_tower_lures(arg0, arg1)
++{
++    var _out = [];
++
++    if (!variable_global_exists("gnx_items"))
++        return _out;
++
++    // GNX-FIX: in the order of their item names ("folder.NAME"), as the guide says: the first lures get the sure
++    // places when there are more than a fight has. Before, the item numbers were sorted as text.
++    var _ents = [];
++    var _keys = variable_struct_get_names(global.gnx_items);
++
++    for (var k = 0; k < array_length(_keys); k++)
++        array_push(_ents, variable_struct_get(global.gnx_items, _keys[k]));
++
++    // < and > compare text letter by letter; -1, 1, 0 = before, after, the same
++    array_sort(_ents, function(_a, _b) { return (_a.full_name < _b.full_name) ? -1 : ((_a.full_name > _b.full_name) ? 1 : 0); });
++
++    for (var k = 0; k < array_length(_ents); k++)
++    {
++        var _e = _ents[k];
++
++        // ! = not, || = or: no lure, or none held
++        if (!variable_struct_exists(_e, "lure") || !is_struct(_e.lure) || gnx_item_count(_e.item_type) <= 0)
++            continue;
++
++        // GNX-FIX: >= 0 && <= 0: rolled for a level, and each item held is kept for the other level's enemies
++        if (arg1 >= 0 && gnx_tower_lure_free(_e.item_type, arg1) <= 0)
++            continue;
++
++        var _ref = _e.lure.cls_ref;
++
++        // && = and: a class number written as text ("8"); string_digits keeps only its digits
++        if (is_string(_ref) && _ref != "" && string_digits(_ref) == _ref)
++            _ref = real(_ref);
++
++        // numbers stay, names are looked up in the item's mod (-1 = not found)
++        var _cls = gnx_tool_resolve_class(_ref, _e.mod_name);
++
++        // ! = not, || = or: no such class
++        if (!is_numeric(_cls) || _cls < 0)
++        {
++            gnx_report_mod_error_once("lure|" + _e.full_name, "Item '" + _e.full_name + "': tower_lure class " + string(_e.lure.cls_ref) + " not found; it lures nothing");
++            continue;
++        }
++
++        // array_contains: she may appear in the Tower now
++        if (array_contains(arg0, _cls))
++            array_push(_out, { item_type: _e.item_type, full_name: _e.full_name, cls: _cls, chance: _e.lure.chance, guaranteed: _e.lure.guaranteed });
++    }
++
++    return _out;
++}
++
++/// GNX-LURE: for one Tower enemy no lure holds (gnx_tower_lure_forced): the first lure in arg0 (gnx_tower_lures)
++/// whose chance hits, as its place in arg0, or -1 when none does (the enemy is rolled as before). Each lure rolls on
++/// its own, so two lures make a lured enemy likelier.
++function gnx_tower_lure_pick(arg0)
++{
++    for (var k = 0; k < array_length(arg0); k++)
++    {
++        // <= : a hit, chance in 100
++        if (irandom_range(1, 100) <= arg0[k].chance)
++            return k;
++    }
++
++    return -1;
++}
++
++/// GNX-LURE: the item_types of lures arg0 (gnx_tower_lures). GNX-FIX: not used by GNX now; the encounter lists (gnx_lures,
++/// gnx_lures_paid) keep item names (their full_name), as a number may name another item after the mods change
++function gnx_tower_lure_types(arg0)
++{
++    var _out = [];
++
++    for (var k = 0; k < array_length(arg0); k++)
++        array_push(_out, arg0[k].item_type);
++
++    return _out;
++}
++
++/// GNX-LURE: a raid on stage arg0 at level arg1 has come back: when it was the Tower and lures brought captives into
++/// its encounter (gnx_lures), one charge (one item) of each goes, once per encounter: the list is emptied, so a raid
++/// again on the same enemies (after a lost raid) spends nothing more. Called before the next encounter is rolled.
++/// GNX-FIX: each lure goes to gnx_lures_paid (the lure is not put into these enemies again, gnx_tower_lure_apply) only
++/// after it is checked that its item really went; one that had no item left (a quest took it meanwhile, or an older
++/// save gave one item to both levels) is logged and costs nothing, its captives stay. The lists keep item names: one
++/// whose mod is gone now costs nothing either (no other item is taken for it).
++function gnx_tower_lure_spend(arg0, arg1)
++{
++    // != || ==: not the Tower, or the Tower unknown
++    if (arg0 != 4 || global.val.stage_info[4] == -1)
++        exit;
++
++    var _info = global.val.stage_info[4].info;
++
++    // < 0 || >= || !: no encounter at that level, or one without lures
++    if (arg1 < 0 || arg1 >= array_length(_info) || !is_struct(_info[arg1]) || !variable_struct_exists(_info[arg1], "gnx_lures"))
++        exit;
++
++    var _l = _info[arg1].gnx_lures;
++    // ? : the lures paid for these enemies already, else none
++    var _paid = (variable_struct_exists(_info[arg1], "gnx_lures_paid") && is_array(_info[arg1].gnx_lures_paid)) ? _info[arg1].gnx_lures_paid : [];
++    var _log = gnx_log_open();
++
++    for (var k = 0; k < array_length(_l); k++)
++    {
++        var _nm = _l[k];
++        // the item of that name now (-1: no loaded mod has it)
++        var _t = gnx_lure_saved_id(_nm);
++
++        if (_t == -1)
++        {
++            gnx_log_write(_log, "[GNX-WARN] tower lure '" + string(_nm) + "': no loaded mod has this item now; nothing is spent for Tower level " + string(arg1) + ", its captives stay\n");
++        }
++        else
++        {
++            var _had = gnx_item_count(_t);
++            gnx_item_take(_t, 1);
++
++            // < : the item really went
++            if (gnx_item_count(_t) < _had)
++                gnx_log_write(_log, "[GNX] tower lure '" + _nm + "' spent, " + string(gnx_item_count(_t)) + " left\n");
++            else
++                gnx_log_write(_log, "[GNX-WARN] tower lure '" + _nm + "': no item left to spend for Tower level " + string(arg1) + " (taken meanwhile, or an older save gave one item to both levels); its captives stay, nothing is spent for them\n");
++        }
++
++        // ! = not yet listed
++        if (!array_contains(_paid, _nm))
++            array_push(_paid, _nm);
++    }
++
++    // GNX-FIX: paid once for this roll: a raid again on the same enemies (after a lost raid) does not spend them a
++    // second time, and the captives they brought stay, also when the lure ran out
++    variable_struct_set(_info[arg1], "gnx_lures", []);
++    variable_struct_set(_info[arg1], "gnx_lures_paid", _paid);
++    gnx_log_close(_log);
++}
++
++/// GNX-LURE: the places of one Tower fight of arg1 enemies that the lures arg0 (gnx_tower_lures) hold for sure: an
++/// array of arg1 lures (their place in arg0), -1 where the enemy is rolled as before (a lure's chance, then the
++/// Tower's own roll). Each lure takes its "guaranteed" places, at random among the free ones; when the lures want
++/// more places than the fight has, the first lures (by item name) get them.
++function gnx_tower_lure_forced(arg0, arg1)
++{
++    var _out = array_create(arg1, -1);  // -1 everywhere: no place held yet
++    var _free = [];  // the places no lure holds yet
++
++    for (var p = 0; p < arg1; p++)
++        array_push(_free, p);
++
++    for (var k = 0; k < array_length(arg0); k++)
++    {
++        repeat (arg0[k].guaranteed)
++        {
++            // == 0: every place is held already
++            if (array_length(_free) == 0)
++                return _out;
++
++            var _r = irandom(array_length(_free) - 1);  // a random free place
++            _out[_free[_r]] = k;
++            array_delete(_free, _r, 1);
++        }
++    }
++
++    return _out;
++}
++
++/// GNX-LURE: the Tower's special classes now, as its roll (scr_stage_encounter_data) lists them: the bosses the player
++/// has beaten and the mod classes whose tower_boss_condition holds. For lures put in after the roll (gnx_tower_lure_apply).
++function gnx_tower_special_classes()
++{
++    var _out = [];
++    // boss number -> her class, as the roll maps them (boss 4 is Lilith, class 8)
++    var _map = [9, 10, 11, 12, 8, 13];
++
++    for (var i = 0; i < min(array_length(global.unlock.boss), array_length(_map)); i++)
++    {
++        // == 1: beaten
++        if (global.unlock.boss[i] == 1)
++            array_push(_out, _map[i]);
++    }
++
++    var _key = ds_map_find_first(global.class_registry);
++
++    repeat (ds_map_size(global.class_registry))
++    {
++        var _cls = ds_map_find_value(global.class_registry, _key);
++
++        // && = and: a mod class with a Tower condition, and it holds
++        if (variable_struct_exists(_cls, "tower_boss_condition") && variable_struct_exists(_cls, "mod_name") && scr_gnx_eval_condition(_cls.tower_boss_condition, _cls.mod_name))
++            array_push(_out, _key);
++
++        _key = ds_map_find_next(global.class_registry, _key);
++    }
++
++    return _out;
++}
++
++/// GNX-LURE (Mav 1.5.4.5): puts the sure captives of lure arg1 (a gnx_tower_lures entry) into the free places of Tower
++/// encounter arg0, at random; arg2 = the classes of every lure held (those captives keep their places). Returns how
++/// many it put in (gnx_tower_lure_apply)
++function gnx_tower_lure_place(arg0, arg1, arg2)
++{
++    var _need = arg1.guaranteed;
++    var _free = [];  // the places whose enemy is no lured captive
++
++    for (var u = 0; u < array_length(arg0.unit_list); u++)
++    {
++        var _uu = arg0.unit_list[u];
++        var _uc = _uu.class;
++
++        // == : she is there already, one place less to fill (-- = minus one)
++        if (_uc == arg1.cls)
++            _need--;
++        // ! = not: no lured captive (GNX-FIX: none a lure brought, gnx_lure_src, also one whose lure is used up);
++        // and not Nyx before she is beaten (!= 1), the robber who sits in an encounter until the next raid comes
++        // back (s_raid_function) and must stay last for it
++        else if (!array_contains(arg2, _uc) && !variable_struct_exists(_uu, "gnx_lure_src") && !(_uc == 10 && global.unlock.boss[1] != 1))
++            array_push(_free, u);
++    }
++
++    var _put = 0;
++
++    // > 0 && > 0: places still wanted, and free ones left
++    while (_need > 0 && array_length(_free) > 0)
++    {
++        var _r = irandom(array_length(_free) - 1);
++        var _lu = scr_create_unit_base(arg1.cls, 6);  // level 6, like the roll
++        // GNX-FIX: brought by this lure: no other lure takes her place
++        _lu.gnx_lure_src = arg1.full_name;
++        arg0.unit_list[_free[_r]] = _lu;
++        array_delete(_free, _r, 1);
++        _need--;
++        _put++;
++    }
++
++    return _put;
++}
++
++
++/// GNX-LURE: puts the lures held now into the Tower's enemies already rolled, so a lure bought or given works on the
++/// next Tower raid, not only from the next roll. A lure the encounter was not rolled with (not in its gnx_lures) takes
++/// its "guaranteed" places there, at random among the enemies that are no lured captive, and joins gnx_lures, so that
++/// raid spends it. Its chance works from the next roll. Called when a mod item is added to the inventory
++/// (scr_add_item). Not while a raid on the Tower is out: its fight may be over already.
++/// GNX-FIX: an item works on one level at a time: a lure goes into a level only while it has an item that no other
++/// level's enemies hold (gnx_tower_lure_free), level 0 first. Not into enemies whose raid paid for it already
++/// (gnx_lures_paid). A captive a lure brought (gnx_lure_src) keeps her place, also when her lure is used up.
++function gnx_tower_lure_apply()
++{
++    // < 5 || == -1: the Tower is not found yet
++    if (array_length(global.val.stage_info) < 5 || global.val.stage_info[4] == -1)
++        exit;
++
++    // a raid out on the Tower (raid_state 1 = going, 2 = coming back): its enemies are decided
++    if (instance_exists(obj_np) && variable_instance_exists(obj_np, "obj_raid") && instance_exists(obj_np.obj_raid))
++    {
++        var _rd = obj_np.obj_raid.raid_data;
++
++        if (is_struct(_rd) && _rd.stage == 4 && (_rd.raid_state == 1 || _rd.raid_state == 2))
++            exit;
++    }
++
++    var _lures = gnx_tower_lures(gnx_tower_special_classes(), -1);
++
++    // == 0: no lure held that may work in the Tower now
++    if (array_length(_lures) == 0)
++        exit;
++
++    var _lured_cls = [];  // the classes of every lure held: those captives keep their places
++
++    for (var k = 0; k < array_length(_lures); k++)
++        array_push(_lured_cls, _lures[k].cls);
++
++    var _info = global.val.stage_info[4].info;
++    var _log = gnx_log_open();
++
++    // the Tower's two encounter levels (0 and 1) roll special captives
++    for (var l = 0; l < min(2, array_length(_info)); l++)
++    {
++        var _d = _info[l];
++
++        // ! = not, || = or: no encounter there
++        if (!is_struct(_d) || !variable_struct_exists(_d, "unit_list"))
++            continue;
++
++        // level 0 before Lilith is beaten is her boss fight: the roll lures nothing there (!= 1: not beaten)
++        if (l == 0 && global.unlock.boss[4] != 1)
++            continue;
++
++        var _had = (variable_struct_exists(_d, "gnx_lures") && is_array(_d.gnx_lures)) ? _d.gnx_lures : [];
++        // GNX-FIX: the lures the raid on these enemies paid already (gnx_tower_lure_spend)
++        var _paid = (variable_struct_exists(_d, "gnx_lures_paid") && is_array(_d.gnx_lures_paid)) ? _d.gnx_lures_paid : [];
++
++        for (var k = 0; k < array_length(_lures); k++)
++        {
++            var _t = _lures[k].item_type;
++            // GNX-FIX: the lists keep the item's name (its number may change with the mods)
++            var _nm = _lures[k].full_name;
++
++            // || = or: rolled with this lure already, paid for it already, a lure with no sure places (its chance waits
++            // for the roll), or GNX-FIX: each item of it held is kept for another level's enemies (<= 0)
++            if (array_contains(_had, _nm) || array_contains(_paid, _nm) || _lures[k].guaranteed <= 0 || gnx_tower_lure_free(_t, -1) <= 0)
++                continue;
++
++            var _put = gnx_tower_lure_place(_d, _lures[k], _lured_cls);
++
++            // > 0: it changed the enemies, so the raid on them spends it; else it waits for the next roll
++            if (_put > 0)
++            {
++                array_push(_had, _nm);
++                // GNX-FIX: kept with the encounter at once, so the next level sees this item held (gnx_tower_lure_free)
++                _d.gnx_lures = _had;
++                gnx_log_write(_log, "[GNX] tower lure '" + _lures[k].full_name + "' put " + string(_put) + " captive(s) into Tower level " + string(l) + "\n");
++            }
++        }
++    }
++
++    gnx_log_close(_log);
++}
++
++/// GNX-FIX: how many Tower encounters hold an item of lure arg0 (an item_type) for their raid: its item name is in their
++/// gnx_lures, rolled or put in with it and not paid yet. The encounter of level arg1 is left out (-1 = none), as it is
++/// rolled again now. Each such encounter holds one item, so one item works on one level at a time. The lists keep the
++/// item's name, not its number: the number of a mod item may change when the mods change (gnx_tower_lure_save_names).
++function gnx_tower_lure_reserved(arg0, arg1)
++{
++    // < 5 || ! = not: the Tower is not found yet
++    if (array_length(global.val.stage_info) < 5 || !is_struct(global.val.stage_info[4]))
++        return 0;
++
++    var _e = gnx_item_entry(arg0);
++
++    // == undefined: no mod item of that number now
++    if (_e == undefined)
++        return 0;
++
++    var _info = global.val.stage_info[4].info;
++    var _n = 0;
++
++    for (var l = 0; l < array_length(_info); l++)
++    {
++        var _d = _info[l];
++
++        // != : another level; && = and: an encounter that holds the lure
++        if (l != arg1 && is_struct(_d) && variable_struct_exists(_d, "gnx_lures") && is_array(_d.gnx_lures) && array_contains(_d.gnx_lures, _e.full_name))
++            _n++;
++    }
++
++    return _n;
++}
++
++/// GNX-FIX: the items of lure arg0 still free for the Tower encounter of level arg1 (-1: for any): the items held, less
++/// those other encounters hold (gnx_tower_lure_reserved); max(0, ...) = never below 0
++function gnx_tower_lure_free(arg0, arg1)
++{
++    return max(0, gnx_item_count(arg0) - gnx_tower_lure_reserved(arg0, arg1));
++}
++
++/// GNX-FIX: captive arg0 was caught in a raid (scr_raid_cal_stat): the mark of the lure that brought her into a Tower
++/// encounter (gnx_lure_src) goes, so the prisoner keeps nothing of it
++function gnx_tower_lure_unmark(arg0)
++{
++    // && = and: a captive with that mark
++    if (is_struct(arg0) && variable_struct_exists(arg0, "gnx_lure_src"))
++        variable_struct_remove(arg0, "gnx_lure_src");
++}
++
++/// GNX-FIX: the item_type of the mod item named arg0 ("folder.NAME", as the Tower lure lists keep it), or -1 when it is
++/// no text or no loaded mod has that item. A number is never taken as it is: it may name another item by now.
++function gnx_lure_saved_id(arg0)
++{
++    // ! = not, || = or: no name, or no such item now
++    if (!is_string(arg0) || !variable_global_exists("gnx_item_name_to_id") || !variable_struct_exists(global.gnx_item_name_to_id, arg0))
++        return -1;
++
++    return variable_struct_get(global.gnx_item_name_to_id, arg0);
++}
++
++/// GNX-FIX: the load pre-pass (scr_patch_update_pre, save data arg0): the Tower lure lists of a save made before they
++/// kept item names (gnx_lures, gnx_lures_paid with item numbers) get the names. A number is read as the item that has it
++/// in this boot, which is right when the mods are the same as when the game was saved; the log says so for each one.
++/// A number no item has now is left out: nothing is spent for it, its captives stay.
++function gnx_tower_lure_save_names(arg0)
++{
++    // ! = not, || = or: no Tower in this data
++    if (!variable_struct_exists(arg0, "global_list") || !variable_struct_exists(arg0.global_list, "val") || !variable_struct_exists(arg0.global_list.val, "stage_info"))
++        exit;
++
++    var _si = arg0.global_list.val.stage_info;
++
++    // < 5 || ! = not: the Tower is not found yet
++    if (!is_array(_si) || array_length(_si) < 5 || !is_struct(_si[4]) || !variable_struct_exists(_si[4], "info") || !is_array(_si[4].info))
++        exit;
++
++    var _keys = ["gnx_lures", "gnx_lures_paid"];
++    var _log = -1;
++
++    for (var l = 0; l < array_length(_si[4].info); l++)
++    {
++        var _d = _si[4].info[l];
++
++        if (!is_struct(_d))
++            continue;
++
++        for (var q = 0; q < array_length(_keys); q++)
++        {
++            if (!variable_struct_exists(_d, _keys[q]) || !is_array(variable_struct_get(_d, _keys[q])))
++                continue;
++
++            var _old = variable_struct_get(_d, _keys[q]);
++            var _new = [];
++
++            for (var k = 0; k < array_length(_old); k++)
++            {
++                var _v = _old[k];
++
++                // is_string: a name already
++                if (is_string(_v))
++                {
++                    array_push(_new, _v);
++                    continue;
++                }
++
++                var _e = gnx_item_entry(_v);
++
++                // -1 = the log is not open yet
++                if (_log == -1)
++                    _log = gnx_log_open();
++
++                if (_e != undefined)
++                {
++                    array_push(_new, _e.full_name);
++                    gnx_log_write(_log, "[GNX] load: Tower level " + string(l) + " " + _keys[q] + ": item " + string(_v) + " read as '" + _e.full_name + "' (a save from before lure lists kept names; right when the mods are the same)\n");
++                }
++                else
++                {
++                    gnx_log_write(_log, "[GNX-WARN] load: Tower level " + string(l) + " " + _keys[q] + ": item " + string(_v) + " is no item now; left out (nothing is spent for it, its captives stay)\n");
++                }
++            }
++
++            variable_struct_set(_d, _keys[q], _new);
++        }
++    }
++
++    if (_log != -1)
++        gnx_log_close(_log);
 +}
 +
 +enum UnknownEnum

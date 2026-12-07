@@ -96,8 +96,7 @@
 +                        var _lvl = _pick.lvl;
                          
 -                        if (_chnc <= 30)
-+                        if (variable_struct_exists(_pick, "ap_override"))
-                         {
+-                        {
 -                            _class = UnknownEnum.Value_0;
 -                            
 -                            if (irandom_range(1, 100) <= 70)
@@ -106,7 +105,8 @@
 -                                _lvl = 2;
 -                        }
 -                        else if (_chnc <= 80)
--                        {
++                        if (variable_struct_exists(_pick, "ap_override"))
+                         {
 -                            _class = UnknownEnum.Value_4;
 -                            
 -                            if (irandom_range(1, 100) <= 60)
@@ -237,8 +237,7 @@
 +                        var _lvl = _pick.lvl;
                          
 -                        if (_chnc <= 30)
-+                        if (variable_struct_exists(_pick, "ap_override"))
-                         {
+-                        {
 -                            _class = UnknownEnum.Value_6;
 -                            
 -                            if (irandom_range(1, 100) <= 60)
@@ -247,7 +246,8 @@
 -                                _lvl = 3;
 -                        }
 -                        else if (_chnc <= 60)
--                        {
++                        if (variable_struct_exists(_pick, "ap_override"))
+                         {
 -                            _class = UnknownEnum.Value_2;
 -                            
 -                            if (irandom_range(1, 100) <= 50)
@@ -398,7 +398,8 @@
 +                        var _lvl = _pick.lvl;
                          
 -                        if (_chnc <= 30)
--                        {
++                        if (variable_struct_exists(_pick, "ap_override"))
+                         {
 -                            _class = UnknownEnum.Value_5;
 -                            
 -                            if (irandom_range(1, 100) <= 70)
@@ -407,8 +408,7 @@
 -                                _lvl = 1;
 -                        }
 -                        else if (_chnc <= 60)
-+                        if (variable_struct_exists(_pick, "ap_override"))
-                         {
+-                        {
 -                            _class = UnknownEnum.Value_3;
 -                            
 -                            if (irandom_range(1, 100) <= 60)
@@ -588,7 +588,7 @@
                          
                          var _spe_class = [];
                          
-@@ -503,33 +472,48 @@
+@@ -503,49 +472,99 @@
                              {
                                  switch (i)
                                  {
@@ -646,10 +646,43 @@
 +                            _mod_boss_key = ds_map_find_next(global.class_registry, _mod_boss_key);
 +                        }
 +                        
++                        // GNX-LURE: mod items held that lure one of these special classes (gnx_tower_lures). GNX-FIX: only the
++                        // lures that bring a captive below are kept with the encounter (_gnx_used, the same list), so the raid
++                        // on it spends only those (gnx_tower_lure_spend); a lure without a place and without a hit is not spent
++                        var _gnx_lures = gnx_tower_lures(_spe_class, 0);  // GNX-FIX: level 0; an item level 1 holds stays there
++                        var _gnx_used = [];
++                        
++                        if (array_length(_gnx_lures) > 0)
++                            _data.gnx_lures = _gnx_used;
++                        
++                        // GNX-LURE: the places the lures hold for sure, their "guaranteed" (gnx_tower_lure_forced; -1: none)
++                        var _gnx_forced = gnx_tower_lure_forced(_gnx_lures, _num);
++                        
                          for (i = 0; i < _num; i++)
                          {
                              var _class, _lvl;
-@@ -541,11 +525,13 @@
++                            // GNX-LURE: a place a lure holds first, else a lure's own chance (-1: neither, so the enemy is
++                            // rolled as before); != -1 ? : = "when held, that lure, else roll the chances". The lure is its
++                            // place in _gnx_lures
++                            var _gnx_lured = (_gnx_forced[i] != -1) ? _gnx_forced[i] : gnx_tower_lure_pick(_gnx_lures);
+                             
+-                            if (irandom_range(1, 100) <= _spe_chnc)
++                            if (_gnx_lured != -1)
++                            {
++                                _class = _gnx_lures[_gnx_lured].cls;
++                                _lvl = 6;
++                                
++                                // GNX-FIX: this lure brought a captive: the raid on these enemies spends it (once; ! = not yet listed). Kept
++                                // by its item name, which stays the same when the mods change (its number may not)
++                                if (!array_contains(_gnx_used, _gnx_lures[_gnx_lured].full_name))
++                                    array_push(_gnx_used, _gnx_lures[_gnx_lured].full_name);
++                                
++                                _data.gnx_lures = _gnx_used;
++                            }
++                            else if (irandom_range(1, 100) <= _spe_chnc)
+                             {
+                                 _class = _spe_class[irandom_range(0, array_length(_spe_class) - 1)];
+                                 _lvl = 6;
                              }
                              else
                              {
@@ -661,11 +694,16 @@
                              }
                              
                              _unit_list[i] = scr_create_unit_base(_class, _lvl);
++                            // GNX-FIX: a captive a lure brought keeps its name, so a lure put in later never takes her place
++                            // (gnx_tower_lure_apply); != -1: a lure brought her
++                            if (_gnx_lured != -1)
++                                _unit_list[i].gnx_lure_src = _gnx_lures[_gnx_lured].full_name;
++                            
 +                            array_push(_gnx_picked, _class);
                          }
                      }
                      
-@@ -560,7 +546,7 @@
+@@ -560,7 +579,7 @@
                      var _spe_chnc = 5;
                      
                      if (arg2)
@@ -674,7 +712,7 @@
                      
                      var _spe_class = [];
                      
-@@ -570,33 +556,48 @@
+@@ -570,49 +589,99 @@
                          {
                              switch (i)
                              {
@@ -732,10 +770,43 @@
 +                        _mod_boss_key = ds_map_find_next(global.class_registry, _mod_boss_key);
 +                    }
 +                    
++                    // GNX-LURE: mod items held that lure one of these special classes (gnx_tower_lures). GNX-FIX: only the
++                    // lures that bring a captive below are kept with the encounter (_gnx_used, the same list), so the raid
++                    // on it spends only those (gnx_tower_lure_spend); a lure without a place and without a hit is not spent
++                    var _gnx_lures = gnx_tower_lures(_spe_class, 1);  // GNX-FIX: level 1; an item level 0 holds stays there
++                    var _gnx_used = [];
++                    
++                    if (array_length(_gnx_lures) > 0)
++                        _data.gnx_lures = _gnx_used;
++                    
++                    // GNX-LURE: the places the lures hold for sure, their "guaranteed" (gnx_tower_lure_forced; -1: none)
++                    var _gnx_forced = gnx_tower_lure_forced(_gnx_lures, _num);
++                    
                      for (i = 0; i < _num; i++)
                      {
                          var _class, _lvl;
-@@ -608,11 +609,13 @@
++                        // GNX-LURE: a place a lure holds first, else a lure's own chance (-1: neither, so the enemy is
++                        // rolled as before); != -1 ? : = "when held, that lure, else roll the chances". The lure is its
++                        // place in _gnx_lures
++                        var _gnx_lured = (_gnx_forced[i] != -1) ? _gnx_forced[i] : gnx_tower_lure_pick(_gnx_lures);
+                         
+-                        if (irandom_range(1, 100) <= _spe_chnc)
++                        if (_gnx_lured != -1)
++                        {
++                            _class = _gnx_lures[_gnx_lured].cls;
++                            _lvl = 6;
++                            
++                            // GNX-FIX: this lure brought a captive: the raid on these enemies spends it (once; ! = not yet listed). Kept
++                            // by its item name, which stays the same when the mods change (its number may not)
++                            if (!array_contains(_gnx_used, _gnx_lures[_gnx_lured].full_name))
++                                array_push(_gnx_used, _gnx_lures[_gnx_lured].full_name);
++                            
++                            _data.gnx_lures = _gnx_used;
++                        }
++                        else if (irandom_range(1, 100) <= _spe_chnc)
+                         {
+                             _class = _spe_class[irandom_range(0, array_length(_spe_class) - 1)];
+                             _lvl = 6;
                          }
                          else
                          {
@@ -747,11 +818,16 @@
                          }
                          
                          _unit_list[i] = scr_create_unit_base(_class, _lvl);
++                        // GNX-FIX: a captive a lure brought keeps its name, so a lure put in later never takes her place
++                        // (gnx_tower_lure_apply); != -1: a lure brought her
++                        if (_gnx_lured != -1)
++                            _unit_list[i].gnx_lure_src = _gnx_lures[_gnx_lured].full_name;
++                        
 +                        array_push(_gnx_picked, _class);
                      }
                      
                      break;
-@@ -625,13 +628,13 @@
+@@ -625,13 +694,13 @@
      
      if (_coin_num > 0)
      {
@@ -767,7 +843,7 @@
          array_push(_item_pool, _item_data);
      }
      
-@@ -669,9 +672,10 @@
+@@ -669,9 +738,10 @@
  {
      var _stage = [];
      
@@ -780,7 +856,7 @@
              _stage[i] = min(2, global.val.stage_info[i].max_lvl);
          else
              _stage[i] = -1;
-@@ -692,55 +696,10 @@
+@@ -692,55 +762,10 @@
  
  function scr_stage_raid_reward()
  {
