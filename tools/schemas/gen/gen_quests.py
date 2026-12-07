@@ -45,6 +45,7 @@ d['condition'] = typed({
     "day_every": ({"value": {"type": "integer", "minimum": 1}, "offset": {"type": "integer"}}, [], "The day is a multiple of value (default 1: every day) (after subtracting offset). Meant for the day_start hook."),
     "has_item": ({"item": S, "value": N, "label": LABEL}, ["item"], "The inventory holds at least value (default 1) of that mod item."),
     "floor_gte": ({"value": N}, ["value"], "Floors >= value."),
+    "tower_floor_gte": ({"value": N}, ["value"], "The highest Tower floor reached >= value."),
     "cell_count": ({"h_type": CELLS, "category": CATEGORY, "value": N, "label": LABEL}, [], "Built cells of those types or tabs >= value (default 1). Needs h_type or category."),
     "build_count": ({"h_type": CELLS, "category": CATEGORY, "value": N, "label": LABEL}, [], "Cells of that type (any type without h_type) the player built >= value; in a quest's completion counted from when the quest appeared."),
     "cell_built": ({"h_type": CELLS, "category": CATEGORY}, [], "At least one cell of those types or tabs is built. Needs h_type or category."),
