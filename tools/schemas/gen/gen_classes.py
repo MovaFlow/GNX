@@ -9,6 +9,12 @@ SPR = {"$ref": "#/definitions/spr"}
 U_ = {"patternProperties": {"^_": {}}, "additionalProperties": False}
 
 
+def with_types(o, v):
+    """GNX-TYPES: an object keyed by the 4 game monster types that also takes custom type names (value schema v)."""
+    o["patternProperties"] = {"^_": {}, "^[a-z][a-z0-9_]*$": v}
+    return o
+
+
 def obj(props, desc=None, required=None):
     o = {"type": "object", "properties": props}
     o.update(U_)
@@ -69,6 +75,8 @@ cage_escape = obj({
     "on_survive_state": STATE_SET,
     "on_survive_event": {"type": "string"},
 }, "Captives of this class may escape from the cage after a raid (guide 15.1).")
+INFANT = with_types(obj(SPECIES, "Infant sprite per father type: the 4 game types or a custom type name; a custom type without its own entry uses its like's."),
+                    {"$ref": "#/definitions/spr"})
 
 cls = obj({
     "name": {"type": "string", "description": "Class name: used in refs (\"my_mod.Witch\"), for the hash ID and in game."},
@@ -92,7 +100,14 @@ cls = obj({
     "fap_mul": {"type": "number", "description": "Enemy HP the class adds to a raid encounter: fap_mul x unit level."},
     "bap_mul": {"type": "number", "description": "Enemy AP added: bap_mul x unit level."},
     "preg_c_override": {"type": "integer", "minimum": -1, "description": "How many times a unit can get pregnant; -1 = unlimited."},
-    "preg_mon_type_override": {"type": "integer", "minimum": 0, "maximum": 3, "description": "Species of every child: 0 goblin, 1 hobgoblin, 2 tentacle, 3 ogre."},
+    "preg_mon_type_override": {"oneOf": [{"type": "integer", "minimum": 0, "maximum": 3}, {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}],
+                               "description": "Species of every child: 0 goblin, 1 hobgoblin, 2 tentacle, 3 ogre, or a monster type name (\"wolf\"). A name no installed mod declares keeps the father's type (log warning)."},
+    "cell_bonus": {"type": "array", "description": "More or less gold and mood at the end of a scene in the listed cells (fractions of the payout: 0.5 = +50%, -1 = none).",
+                   "items": {"type": "object", "properties": {
+                       "cells": {"description": "A vanilla h_type, a cell of this mod by name, \"folder.NAME\", or a list of them.",
+                                 "oneOf": [{"type": ["integer", "string"]}, {"type": "array", "items": {"type": ["integer", "string"]}}]},
+                       "gold": {"type": "number"}, "mood": {"type": "number"}},
+                       "required": ["cells"], "patternProperties": {"^_": {}}, "additionalProperties": False}},
     "sprites": {"$ref": C + "sprites"},
     "clothing_standard": clothing_std,
     "clothing_big": clothing_big,
@@ -117,10 +132,11 @@ cls = obj({
         **{"if": {"properties": {"stage": {"type": "integer"}}, "required": ["stage"]},
            "then": {"properties": {"level": {"maximum": 2}}}})},
     "trade_stage": {"description": "The trader sells the class from that raid stage on (guide 13.5): 0-4, or a stage name (a mod stage adds no trader slot).", "oneOf": [{"type": "integer", "minimum": 0, "maximum": 4}, {"type": "string", "minLength": 1}]},
-    "birth_class": obj({k: {"type": "integer", "minimum": 0, "maximum": 3} for k in ("goblin", "hobgoblin", "tentacle", "ogre")},
-                       "Troop type (0-3) of children of each species (guide 14.2)."),
+    "birth_class": with_types(obj({k: {"type": "integer", "minimum": 0, "maximum": 3} for k in ("goblin", "hobgoblin", "tentacle", "ogre")},
+                                  "Troop type (0-3) of children of each species (guide 14.2); a custom monster type by its name (\"wolf\": 2), else it uses its like's entry."),
+                              {"type": "integer", "minimum": 0, "maximum": 3}),
     "birth_classes": {"type": "array", "items": {"type": "integer"}, "description": "Old format of birth_class: [goblin, hobgoblin, tentacle, ogre] (guide 14.3)."},
-    "birth_spr": obj({"birth_1": obj(SPECIES), "birth_2": obj(SPECIES), "bind_1": SPR, "bind_2": SPR,
+    "birth_spr": obj({"birth_1": INFANT, "birth_2": INFANT, "bind_1": SPR, "bind_2": SPR,
                       "t_wall_1": SPR, "t_wall_2": SPR, "t_wall_3": SPR, "giant": SPR}, "Birth animations (guide 14.4)."),
     "post_raid": obj({"cage_escape": cage_escape}),
     "tower_boss_condition": {"$ref": C + "condition", "description": "The class is a Tower boss only while this holds (guide 15.3)."},

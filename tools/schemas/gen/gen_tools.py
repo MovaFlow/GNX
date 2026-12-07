@@ -26,7 +26,7 @@ SPECIES = {"oneOf": [{"type": "integer", "minimum": 0, "maximum": 3}, {"type": "
            "description": "0 goblin, 1 hobgoblin, 2 tentacle, 3 ogre, or a monster type name from a monsters.json (\"wolf\"). A name that is not installed does nothing."}
 CLS = {"type": "integer", "minimum": 0, "maximum": 3, "description": "The troop class 0-3 of that species."}
 SET_VAL = ["mood", "food", "money", "orb_num", "day_timer", "day", "cart_spd", "add_range", "sfx_vol", "bgm_vol", "alpha_type", "crate_alpha_type", "mon_alpha", "crate_alpha", "show_head", "ui_place"]
-SET_VAR = ["w_spd", "gnx_perf_enabled", "gnx_debug_verbose", "gnx_debug_events", "gnx_force_capture_100", "gnx_free_floor_copy", "gnx_trace_entities", "gnx_perf_hud", "gnx_cull_step_off", "gnx_econ_on"]
+SET_VAR = ["w_spd", "gnx_perf_enabled", "gnx_debug_verbose", "gnx_debug_events", "gnx_force_capture_100", "gnx_free_floor_copy", "gnx_trace_entities", "gnx_perf_hud", "gnx_cull_step_off", "gnx_econ_on", "gnx_raid_routes"]
 
 action = typed({
     "add_gold": ({"amount": N}, ["amount"], "Adds gold; negative values subtract."),
@@ -59,6 +59,7 @@ action = typed({
     "set_val": ({"key": {"enum": SET_VAL}, "value": N}, ["key", "value"], "Sets one game value (guide 17.6)."),
     "set_var": ({"key": {"enum": SET_VAR}, "value": N}, ["key", "value"], "Sets one global setting (guide 17.6)."),
     "reload_mods": ({}, [], "Autosaves, reads every mod's files again and loads the autosave back (guide 17.3)."),
+    "reroll_voices": ({}, [], "Gives every captive (prison, cage, cells) a new moan voice, e.g. after a moan mod was installed or updated (guide 17.3)."),
     "reroll_shop": ({}, [], "Re-rolls the raid shop stock (raid screen open)."),
     "reroll_trade": ({}, [], "Re-rolls the trade stock (raid screen open)."),
     "reroll_encounters": ({}, [], "Re-rolls the encounters of the open stage (raid screen open)."),

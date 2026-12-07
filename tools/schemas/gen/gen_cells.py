@@ -31,7 +31,7 @@ def d(x, desc):
 
 
 CATS = ["breed", "utility", "pleasure", "b_breed", "b_utility", "b_other", "t_breed", "t_utility", "xl_breed", "ug_breed"]
-PHASE_KEYS = r"^phase_([0-5]|idle_start|start_loop|loop_ej|ej_birth)$"
+PHASE_KEYS = r"^phase_([0-5]|idle_start|start_loop|loop_ej|ej_birth|birth_ej)$"
 
 # underground class_map entries: own milk / newborn strips, written as the cell's own (guide 24)
 UG_ART = {"description": "Underground cells: this class's own strips, written as the cell's own.", "type": ["object", "string", "integer"]}
@@ -119,6 +119,11 @@ physical = obj({
     "visual": B, "slot_front": SPR, "sp_place_init": B, "set_timer": N, "slot_h": B,
     "scr_slot_step": S, "scr_slot_base": S,
     "candle_index": N, "clone_wait": N, "extra_spawn_part": B, "dirt_fix_inc": B, "death_fix_inc": B, "del_item_type": N,
+    "monsters_join": B,
+    "join_preg": {"enum": ["tentacle", "monsters", "both"]},
+    "remove_spent": B,
+    "scene_repeat": {"description": "Rounds of loop and ejaculation a monster stays for, each paid (guide 9.9): a number or [min, max], 1-20.", "type": ["integer", "array"]},
+    "remove_bosses": B,
 }, "How the cell behaves (guide 9).")
 
 # GNX-EVENT: the cell's triggers: "on_<action>" (core:<action>, from defaults to self), a hook or an event id
@@ -152,6 +157,13 @@ cell = obj({
     "human_spr": human_spr,
     "mon_spr": mon_spr, "mon_spr_hob": mon_spr, "mon_spr_ogr": mon_spr,
     "monster_art": monster_art,
+    "loop_variants": {"type": "array", "description": "Other loop poses, one picked at random at each loop start (guide 10.11).",
+                      "items": {"type": "object", "properties": {
+                          "weight": {"type": "number", "minimum": 0},
+                          "human_spr": {"type": "object", "description": "phase_2 / phase_3 tables, or default and classes entries holding them."},
+                          "monster_art": {"type": "object", "description": "Per monster type, loop and ej blocks."}},
+                          "patternProperties": {"^_": {}}, "additionalProperties": False}},
+    "loop_base_weight": {"type": "number", "minimum": 0, "description": "How often the cell's own loop art is picked against its loop_variants; 0 = always a variant."},
     "sfx_type": d(S, "Sound set (guide 18.5)."),
     "tent_spr": ART, "milk_spr": ART, "infant_spr": ART, "band_spr": ART,
     "sprites": {"$ref": C + "sprites"},
