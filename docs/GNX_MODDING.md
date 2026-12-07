@@ -1334,7 +1334,7 @@ The ogre's own walking sprite is the `patrol` key of `mon_spr_overrides` ([§16]
 
 > **When** the classes file is not a JSON list `[ ... ]` (even for one class), loading stops with `Mod '<folder>': <file> is not a JSON array`.
 
-> **When** a modded class has neither `clothing_standard` nor `clothing_giant`, the self-test reports `[GNX-TEST] FAIL  T16 mod class entries invalid: <ids>`. T16 does not check the phases, so treat `clothing_standard` with `phase_1` and `phase_2` as required for normal classes. A new class that is not special and has no clothing map at all wears the vanilla Peasant's. A new **special** class (`is_special`) with none of `clothing_standard`, `clothing_big` and `clothing_tent` gets a log warning (since 1.5.7): the Peasant's clothes do not fit a special class, and she stops the game in any vanilla cell. Keep such a class in your own cells.
+> **When** a modded class has neither `clothing_standard` nor `clothing_giant`, the self-test reports `[GNX-TEST] FAIL  T16 mod class entries invalid: <ids>`. T16 does not check the phases, so treat `clothing_standard` with `phase_1` and `phase_2` as required for normal classes. A new class that is not special and has no clothing map at all wears the vanilla Peasant's. A new **special** class (`is_special`) with none of `clothing_standard`, `clothing_big` and `clothing_tent` gets a log warning (since 1.6): the Peasant's clothes do not fit a special class, and she stops the game in any vanilla cell. Keep such a class in your own cells.
 
 ---
 
@@ -2222,7 +2222,7 @@ Starting values some vanilla cells need. Only the matching vanilla scripts read 
 | `scr_slot_base` | Extra script run every step next to `scr_idle`/`scr_h`, not replacing them. | text | L.SHRINE (`scr_slot_h_lilith_idle`) |
 | `candle_index` | Starting candle frame, used only by L.SHRINE scripts. | number | L.SHRINE (`0`) |
 | `clone_wait` | Starting clone timer. | number | CLONE (`0`) |
-| `extra_spawn_part` | `true` = one extra particle switch. A mod cell on the tentacle scripts no longer needs it to survive a load in its fast loop (since 1.5.7). | true/false | T.WALL 1–3, BIND 1–2 |
+| `extra_spawn_part` | `true` = one extra particle switch. A mod cell on the tentacle scripts no longer needs it to survive a load in its fast loop (since 1.6). | true/false | T.WALL 1–3, BIND 1–2 |
 | `dirt_fix_inc` | `true` = while the cell exists, dirt no longer lowers mood. | true/false | L.SHRINE |
 | `death_fix_inc` | `true` = turns on the death-protection counter once when built. | true/false | S.SHRINE |
 | `del_item_type` | When built, removes the first inventory item of this type. | number | DAIRY (`2`) |
@@ -5718,8 +5718,8 @@ Declare the file in `manifest.json` with `"items": "items.json"`. A file may hol
 |---|---|---|---|
 | `name` | The item's name: shown when the player points at it, and how quests, tools and loot refer to it (`"MOON SHARD"` in your own mod, `"my_mod.MOON SHARD"` from another). | text | required |
 | `sprite` | Its picture, 20 x 20 like the game's items: a `gnx:` key of the file's `sprites` ([5.1](#51-the-sprites-dict)). Only frame 0 is drawn. | text | required |
-| `tower_lure` | While the inventory holds it, each Tower fight surely has this captive, and its other enemies may be her too ([25.3](#253-tower-lures-and-the-raid-shop)). New in 1.5.7. | object | none |
-| `shop` | Sells it in the raid shop: a number of charges for a price ([25.3](#253-tower-lures-and-the-raid-shop)). New in 1.5.7. | object | not sold |
+| `tower_lure` | While the inventory holds it, each Tower fight surely has this captive, and its other enemies may be her too ([25.3](#253-tower-lures-and-the-raid-shop)). New in 1.6. | object | none |
+| `shop` | Sells it in the raid shop: a number of charges for a price ([25.3](#253-tower-lures-and-the-raid-shop)). New in 1.6. | object | not sold |
 
 - An item stacks: the inventory shows one slot with the count, like the game's own items. It is saved with the game and travels between maps with the rest of the inventory ([21](#21-multi-map-travel)).
 - An item does nothing by itself, except a Tower lure ([25.3](#253-tower-lures-and-the-raid-shop)). Quests give it, count it and take it ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md): reward `item`, condition `has_item`, side effects `give_item` and `take_item`); tools give it (`give_item` with `item`, [17.6](#176-action-reference)).
@@ -5750,7 +5750,7 @@ Each entry of `loot` adds **one find** to a raid stage, like the game's own find
 
 ### 25.3 Tower lures and the raid shop
 
-New in 1.5.7. An item with `tower_lure` makes the Tower bring one captive while the player holds it: surely, in every fight, and often more than once. With `shop` the raid shop sells it, a set number of charges for a set price. Each item can have either key, or both: one item per captive.
+New in 1.6. An item with `tower_lure` makes the Tower bring one captive while the player holds it: surely, in every fight, and often more than once. With `shop` the raid shop sells it, a set number of charges for a set price. Each item can have either key, or both: one item per captive.
 
 ```json
 {
@@ -5777,7 +5777,7 @@ New in 1.5.7. An item with `tower_lure` makes the Tower bring one captive while 
 | Key | What it means | Type |
 |---|---|---|
 | `tower_lure.class` | The captive: a class number (`8` Lilith, `10` Nyx), `"folder.Name"`, or a class of your own mod by its name. | number or text |
-| `tower_lure.guaranteed` | How many enemies of each Tower fight are surely that captive, whole, 0–5. Default 1. New in 1.5.7. | number |
+| `tower_lure.guaranteed` | How many enemies of each Tower fight are surely that captive, whole, 0–5. Default 1. New in 1.6. | number |
 | `tower_lure.chance` | The chance in 100 for each other enemy of a Tower fight to be that captive too, 0–100. Default 0. `chance` and `guaranteed` may not both be 0. | number |
 | `shop.condition` | A quest condition ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md)), checked in your mod at each restock; without it the item is always on offer. | object |
 | `shop.charges` | How many charges (items) one purchase gives: whole, 1 or more. | number |
@@ -5806,7 +5806,7 @@ New in 1.5.7. An item with `tower_lure` makes the Tower bring one captive while 
 - `chance` is compared with a whole roll from 1 to 100: `2.5` works as 2, and a chance below 1 never hits. With `guaranteed` 0 such a lure lures nothing, and the log says `[GNX-WARN] item '...': tower_lure "chance" 0.5 with "guaranteed" 0 never hits`.
 - GNX also reads these numbers written as text (`"25"`, `"5.0"`), as it does elsewhere; the schema ([26](#26-checking-your-mod-schemas-and-check_modpy)) accepts only numbers, so `check_mod.py` reports them. Write numbers.
 - The shop shows the item's name as written when the player points at it: unlike the inventory, it does not take your mod's translation.
-- Set `"min_gnx_version": "1.5.7"`: older GNX ignore both keys, so the item would do nothing and never be sold.
+- Set `"min_gnx_version": "1.6"`: older GNX ignore both keys, so the item would do nothing and never be sold.
 - The log says `[GNX] tower lure 'my_mod.LILITH LURE' put 1 captive(s) into Tower level 1` when a lure changes enemies already rolled.
 
 ---
