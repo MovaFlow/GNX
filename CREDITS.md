@@ -50,3 +50,7 @@ Go support the developer:
 ### @Sokarg
 
 - Goblin Ambience: goblins, hobgoblins and ogres speaking on their own (ambient and breeding chatter from monsters on screen, victory and defeat clips at raid results) with the balanced, three-lane and individual styles. Now part of GNX's sound system (`sounds.json` `ambience`).
+
+### @SoupGit
+
+- Cell triggers through the `gnx_emit` event bus: cells react to monsters arriving or leaving, scenes, phases, births and milking with conditions and side effects, plus the `chance`, `event_equals`, `and` and `or` quest conditions (PR 9).

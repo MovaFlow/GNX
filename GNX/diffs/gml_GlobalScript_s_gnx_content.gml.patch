@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,6194 @@
+@@ -0,0 +1,6258 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1525,6 +1525,8 @@
 +    if (ds_map_find_value(global.cell_registry, _h) != undefined)
 +    {
 +        scr_gnx_patch_cell(_h, arg0, arg1);
++        // GNX-EVENT: adds triggers to existing cells if patching...
++        gnx_cell_triggers_stash(arg0, arg1, _h);
 +        exit;
 +    }
 +    
@@ -1540,6 +1542,9 @@
 +
 +    if (variable_struct_exists(arg0, "name"))
 +        gnx_name_map_add(global.gnx_cell_name_to_id, arg1, arg0.name, _h);
++
++    // GNX-EVENT: the cell's triggers
++    gnx_cell_triggers_stash(arg0, arg1, _h);
 +
 +    var _phys = arg0.physical;
 +    var _sprites_dict = gnx_opt(arg0, "sprites", undefined);
@@ -3369,8 +3374,15 @@
 +/// GNX-PROP: cell arg0 tells the mod props on the two passages right next to it that event arg1 (a name
 +/// from gnx_react_events) happened; each prop decides itself whether it listens (gnx_prop_react_event).
 +/// Found when the event happens, not stored: a cell built, sold or rebuilt next to a prop counts at once.
++/// GNX-EVENT: also emitted as "core:<name>"
 +function gnx_cell_event(arg0, arg1)
 +{
++    // GNX-EVENT: emits core:<arg1> on the bus
++    // arg1: "milk"
++    // arg0: cell instance
++    // arg2: payload e.g. ({ mon: _unit, placement: _placement })
++    gnx_events_emit_core(arg0, arg1, (argument_count > 2) ? argument[2] : undefined);
++
 +    // no mod prop has a react block: nothing to tell, the game runs as before
 +    if (!variable_global_exists("gnx_react_props") || global.gnx_react_props <= 0)
 +        exit;
@@ -3429,7 +3441,13 @@
 +{
 +    // the script may have ended the scene for good (anim_struct = -1 without a captive)
 +    if (!is_struct(slot_data.anim_struct))
++    {
++        // GNX-EVENT: captive has been removed!
++        // end the scene and phase now
++        // and reset the state so the next scene's start is seen
++        gnx_cell_core_state_events(0, -1);
 +        exit;
++    }
 +    
 +    var _cs = slot_data.anim_struct.char_state;
 +    
@@ -3449,6 +3467,52 @@
 +        if (_ev != "")
 +            gnx_cell_event(id, _ev);
 +    }
++
++    gnx_cell_core_state_events(_cs, _ph);
++}
++
++
++// GNX-EVENT: runs in a cell and emits events
++// arg0: the current char_state: 0 idle, 1 running.
++// arg1: the current art phase: Check gnx_react_phase_event
++function gnx_cell_core_state_events(arg0, arg1)
++{
++    // GNX-EVENT: Cache the current state
++    // So the next time this rolls around, we can compare
++    // And emit the correct event
++    if (!variable_instance_exists(id, "gnx_ev_cs"))
++    {
++        gnx_ev_cs = arg0;
++        gnx_ev_ph = arg1;
++        exit;
++    }
++
++    var _cs0 = gnx_ev_cs;
++    var _ph0 = gnx_ev_ph;
++    gnx_ev_cs = arg0;
++    gnx_ev_ph = arg1;
++
++    if (_cs0 == 0 && arg0 == 1)
++        gnx_emit("core:scene_start", id);
++    else if (_cs0 == 1 && arg0 == 0)
++        gnx_emit("core:scene_end", id);
++
++    if (arg1 == _ph0)
++        exit;
++
++    // e.g. core:idle_end, core:loop_start (gnx_events_phase_names; "" for no phase)
++    var _old = (is_numeric(_ph0) && _ph0 >= 0 && _ph0 < global.gnx_phase_count) ? global.gnx_phase_ev_end[_ph0] : "";
++    var _new = (is_numeric(arg1) && arg1 >= 0 && arg1 < global.gnx_phase_count) ? global.gnx_phase_ev_start[arg1] : "";
++
++    if (_old != "")
++        gnx_emit(_old, id);
++
++    if (_new != "")
++        gnx_emit(_new, id);
++
++    // 3 = the ej phase (gnx_react_phase_event)
++    if (_new != "" && arg1 == 3)
++        gnx_emit("core:ej", id);
 +}
 +
 +

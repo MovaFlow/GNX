@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,2055 @@
+@@ -0,0 +1,2212 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -123,6 +123,9 @@
 +        
 +        _k = ds_map_find_next(global.gnx_quest_events, _k);
 +    }
++
++    // GNX-EVENT: cell trigger conditions may name the late map mod's cells too, so we need to resolve them again.
++    gnx_cell_triggers_reresolve();
 +}
 +
 +function scr_gnx_load_quests(arg0, arg1)
@@ -267,6 +270,9 @@
 +            }
 +            
 +            array_push(global.gnx_quest_triggers, _tdef);
++            // GNX-EVENT: a trigger on an event id listens on the event bus (e.g. a quest after milking 10 hathors)
++            gnx_events_quest_trigger_subscribe(_tdef);
++
 +            var _nconds = variable_struct_exists(_tdef, "conditions") ? array_length(_tdef.conditions) : 0;
 +            gnx_log_write(_log, "[GNX] trigger hook=" + _tdef.hook + " event=" + string(_tdef.event) + " conditions=" + string(_nconds) + "\n");
 +            _trigger_count++;
@@ -404,7 +410,7 @@
 +/// (scr_gnx_eval_condition), which test T28 checks. A new type goes in both lists and gets its function.
 +function gnx_cond_types()
 +{
-+    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "has_item", "floor_gte", "tower_floor_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count"];
++    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "has_item", "floor_gte", "tower_floor_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count", "chance", "event_equals", "and", "or"];
 +}
 +
 +
@@ -445,6 +451,13 @@
 +        case "unit_count":
 +        case "raid_won":
 +            return [];
++        case "event_equals":
++            return ["path", "value"];
++        case "chance":
++            return ["value"];
++        case "and":
++        case "or":
++            return ["conditions"];
 +    }
 +
 +    return undefined;
@@ -486,6 +499,9 @@
 +            }
 +        }
 +    }
++
++    // GNX-EVENT: and / or (their nested conditions), event_equals (its path)
++    gnx_events_resolve_condition(arg0, arg1);
 +
 +    // GNX-FIX: cell_built, cell_occupied and cell_count need the cell's h_type; without it the condition never
 +    // matches (is_struct: a condition is an object; && = and, || = or, ! = not)
@@ -641,11 +657,80 @@
 +        if (_cid != undefined)
 +            arg0.class = _cid;
 +    }
++
++    // GNX-EVENT: the event side effects (modify, emit, fire_event, mood, play_sound, one_of)
++    gnx_events_resolve_side_effect(arg0, arg1);
 +}
 +
 +
++// GNX-EVENT: emit and fire_event can set off each other
++// This prevents runaway
++// arg0 = the event
++// arg1 = mod folder
++function gnx_side_effect_depth_ok(arg0, arg1)
++{
++    if (global.gnx_se_depth < 8)
++        return true;
++
++    gnx_report_mod_error_once("se depth " + string(arg0), "Mod '" + string(arg1) + "': '" + string(arg0) + "' was set off 8 deep by emit / fire_event (a trigger that sets itself off?); the chain stops there");
++    return false;
++}
++
++
++// GNX-EVENT: one_of: the option picked at random by weight (default 1), or undefined (no option, all weights 0)
++function gnx_one_of_pick(arg0)
++{
++    if (!variable_struct_exists(arg0, "options") || !is_array(arg0.options))
++        return undefined;
++
++    var _total = 0;
++    var _w = array_create(array_length(arg0.options), 0);
++
++    for (var _i = 0; _i < array_length(arg0.options); _i++)
++    {
++        var _op = arg0.options[_i];
++
++        if (!is_struct(_op) || !variable_struct_exists(_op, "side_effects") || !is_array(_op.side_effects))
++            continue;
++
++        _w[_i] = 1;
++
++        if (variable_struct_exists(_op, "weight") && is_numeric(_op.weight) && _op.weight >= 0)
++            _w[_i] = _op.weight;
++
++        _total += _w[_i];
++    }
++
++    if (_total <= 0)
++        return undefined;
++
++    var _r = random(_total);
++    var _last = undefined;
++
++    for (var _i = 0; _i < array_length(_w); _i++)
++    {
++        if (_w[_i] <= 0)
++            continue;
++
++        _last = arg0.options[_i];
++
++        if (_r < _w[_i])
++            return _last;
++
++        _r -= _w[_i];
++    }
++
++    // rounding can leave _r at the very end
++    return _last;
++}
++
++
++// arg0 = hook name
++// GNX-EVENT: arg1 = ({ name, source, payload }) when the hook is an event id,
++// otherwise undefined for the legacy hooks (day_start, post_raid...)
 +function scr_gnx_check_triggers(arg0)
 +{
++    var arg1 = (argument_count > 1) ? argument[1] : undefined;
 +    var _n = array_length(global.gnx_quest_triggers);
 +    
 +    for (var _i = 0; _i < _n; _i++)
@@ -656,6 +741,9 @@
 +            continue;
 +        
 +        var _pass = true;
++        // GNX-EVENT: the conditions see the event (arg1, for event_equals); the quest event fired below does not
++        var _prev_ctx = global.gnx_event_ctx;
++        global.gnx_event_ctx = arg1;
 +        
 +        if (variable_struct_exists(_trig, "conditions"))
 +        {
@@ -671,15 +759,24 @@
 +            }
 +        }
 +        
++        global.gnx_event_ctx = undefined;
++
 +        if (_pass)
 +            scr_gnx_fire_event(_trig.event);
++
++        global.gnx_event_ctx = _prev_ctx;
 +    }
++
++    // GNX-EVENT: cell triggers on a legacy hook (event ids reach them through their own listener)
++    if (arg1 == undefined)
++        gnx_cell_triggers_run(arg0, undefined);
 +}
 +
 +
 +/// arg0 = the condition, arg1 = the mod's folder; GNX-BUILD: arg2 = the quest whose completion it is (its
 +/// build_count starts when the quest appeared), undefined elsewhere (triggers, raids, tools: the whole save)
 +/// GNX-MULTI: arg3 = the objective's place in a completion list (-1: a single completion)
++/// GNX-EVENT: the event a trigger runs for is global.gnx_event_ctx (undefined elsewhere: event_equals doesn't match)
 +function scr_gnx_eval_condition(arg0, arg1, arg2 = undefined, arg3 = -1)
 +{
 +    // GNX-FIX: a condition that is no object, or has no type, matches nothing (reading .type of it stopped the
@@ -711,6 +808,30 @@
 +        return false;
 +
 +    return script_execute(_fn, arg0, arg1, arg2, arg3);
++}
++
++// condition "chance" (scr_gnx_eval_condition; GNX-EVENT: read in gnx_events_eval_condition)
++function gnx_condition_chance(arg0, arg1, arg2, arg3)
++{
++    return gnx_events_eval_condition(arg0, arg1, arg2, arg3);
++}
++
++// condition "event_equals" (scr_gnx_eval_condition; GNX-EVENT: read in gnx_events_eval_condition)
++function gnx_condition_event_equals(arg0, arg1, arg2, arg3)
++{
++    return gnx_events_eval_condition(arg0, arg1, arg2, arg3);
++}
++
++// condition "and" (scr_gnx_eval_condition; GNX-EVENT: read in gnx_events_eval_condition)
++function gnx_condition_and(arg0, arg1, arg2, arg3)
++{
++    return gnx_events_eval_condition(arg0, arg1, arg2, arg3);
++}
++
++// condition "or" (scr_gnx_eval_condition; GNX-EVENT: read in gnx_events_eval_condition)
++function gnx_condition_or(arg0, arg1, arg2, arg3)
++{
++    return gnx_events_eval_condition(arg0, arg1, arg2, arg3);
 +}
 +
 +// condition "state_equals" (scr_gnx_eval_condition)
@@ -1095,6 +1216,7 @@
 +}
 +
 +
++// GNX-EVENT: a cell trigger's context ({ name, source, payload, observer }) is global.gnx_event_ctx
 +function scr_gnx_apply_side_effects(arg0, arg1)
 +{
 +    for (var _i = 0; _i < array_length(arg0); _i++)
@@ -1205,7 +1327,42 @@
 +                }
 +
 +                break;
++
++            // GNX-EVENT: pop_up, modify, emit, fire_event, mood, play_sound, one_of (gnx_events_apply_side_effect);
++            // other types do nothing
++            default:
++                gnx_events_apply_side_effect(_se, arg1);
++                break;
 +        }
++    }
++}
++
++
++// GNX-EVENT:
++// the vanilla one compares the amount with 0 where we're using text...
++// arg0, arg1 = position,
++// arg2 = text
++// arg3 = spr_icon frame after it (-1 = none)
++function gnx_text_pop_up_create(arg0, arg1, arg2)
++{
++    var arg3 = (argument_count > 3) ? argument[3] : -1;
++    var _text = gnx_tr(string(arg2));
++    var _icon = arg3;
++
++    with (instance_create_depth(arg0, arg1, -2000, obj_empty))
++    {
++        text_info = _text;
++        y_spd = 1;
++        gui = false;
++        spr_pop = spr_icon;
++        image_speed = 0;
++        image_index = _icon;
++        var _text_length = string_width(text_info) + 1;
++        icon_x = _text_length + ((_icon != -1) ? (sprite_get_width(spr_icon) * 0.5) : 0);
++        shift_x = floor(_text_length * 0.5);
++        scr_empty_step = scr_icon_pop_up_step;
++        scr_empty_draw = scr_icon_pop_up_draw;
++        wait = 60;
 +    }
 +}
 +

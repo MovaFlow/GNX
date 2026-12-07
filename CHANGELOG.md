@@ -4,6 +4,8 @@
 
 ### New Features
 
+- **Cell triggers:** a cell's `triggers` reacts to what happens in the nest (a monster arriving or leaving, a scene or phase starting or ending, births, milking, the quest hooks, events other mods emit) with conditions and side effects. See GNX_MODDING.md section 29 and QUESTS_SCHEMA.md.
+
 ### Bug Fixes
 
 ## v1.5.6

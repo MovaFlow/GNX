@@ -115,7 +115,7 @@
      global.base_raid_time = [2760, 3240, 4000, 5100, 4800];
      var _goblin_alpha_c = make_color_rgb(35, 101, 0);
      var _hobgoblin_alpha_c = make_color_rgb(11, 105, 183);
-@@ -167,12 +192,3269 @@
+@@ -167,12 +192,3288 @@
      scr_set_mon_range();
      scr_stage_raid_reward();
      scr_set_trade_list();
@@ -126,6 +126,7 @@
 +    {
 +        perf: 0,
 +        verbose: 0,
++        events: 0,
 +        capture100: 0,
 +        free_floor_copy: 0,
 +        raid_routes: 0,
@@ -3239,11 +3240,29 @@
 +    global.gnx_free_floor_copy = false;
 +    global.gnx_reload_pending = false;  // GNX-RELOAD: a reload asked for and not done yet
 +global.gnx_debug_verbose = false;
++    global.gnx_debug_events = false;  // GNX-EVENT: Sends event logs
++    global.gnx_state_listeners = false;  // GNX-EVENT: Is something listening to scene / phase events?
++    gnx_events_phase_names();
++    // GNX-EVENT: cell cache so that we're not constantly iterating
++    if (!variable_global_exists("gnx_cell_cache") || !ds_exists(global.gnx_cell_cache, ds_type_map))
++        global.gnx_cell_cache = ds_map_create();
++
++    global.gnx_cell_cache_frame = -1;
++    global.gnx_cell_cache_n = -1;
++    global.gnx_cell_triggers_by_hook = {};
++    global.gnx_se_depth = 0;  // GNX-EVENT: how deep emit / fire_event side effects have set each other off
++    global.gnx_event_ctx = undefined;  // GNX-EVENT: the event a cell trigger runs for (gnx_cell_triggers_run)
 +    global.gnx_trace_entities = false;
 +    global.gnx_perf_hud = false;
 +    global.gnx_perf_slots_drawn = 0;
 +    global.gnx_perf_mons_drawn = 0;
 +    global.gnx_perf_frame = 0;
++    // GNX-EVENT: per 120 frames, in the [GNX-PERF] line: events emitted, cell trigger runs and their time (us),
++    // time spent working out cell state changes (us)
++    global.gnx_perf_ev_n = 0;
++    global.gnx_perf_trig_n = 0;
++    global.gnx_perf_trig_us = 0;
++    global.gnx_perf_state_us = 0;
 +    global.gnx_scrollbar_dragging = false;
 +    global.gnx_scrollbar_drag_offset = 0;
 +    global.gnx_scrollbar_rect = -1;
@@ -3387,7 +3406,7 @@
  }
  
  enum UnknownEnum
-@@ -183,42 +3465,9 @@
+@@ -183,42 +3484,9 @@
      Value_3,
      Value_4,
      Value_5,

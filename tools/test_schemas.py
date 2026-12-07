@@ -66,6 +66,12 @@ EXPECTED = {
     ("harness_type_bad", "monsters.json", "badart.heads"),
     ("harness_type_bad", "monsters.json", "badart.infant_head"),
     ("harness_type_bad", "cells.json", "[0].mon_types[0]"),  # a mon_types number 4: custom types are named, on purpose
+    # harness_cell_triggers_bad: one break per bad trigger key / side effect, each a mod error on purpose
+    ("harness_cell_triggers_bad", "cells.json", "[0].triggers"),  # on_nope
+    ("harness_cell_triggers_bad", "cells.json", "[0].triggers.on_mon_enter"),
+    ("harness_cell_triggers_bad", "cells.json", "[0].triggers.harness_cell_triggers_bad:never[0].from"),
+    ("harness_cell_triggers_bad", "cells.json", "[0].triggers.core:mon_exit[0].side_effects[0].event"),
+    ("harness_cell_triggers_bad", "cells.json", "[0].triggers.core:mon_exit[0].side_effects[2].op"),
 }
 # real problems found in community mods, reported and waiting for their authors: exact paths, so a new
 # problem in the same files still fails the test

@@ -10565,7 +10565,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,6194 @@
+@@ -0,0 +1,6258 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -12090,6 +12090,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    if (ds_map_find_value(global.cell_registry, _h) != undefined)
 +    {
 +        scr_gnx_patch_cell(_h, arg0, arg1);
++        // GNX-EVENT: adds triggers to existing cells if patching...
++        gnx_cell_triggers_stash(arg0, arg1, _h);
 +        exit;
 +    }
 +    
@@ -12105,6 +12107,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +
 +    if (variable_struct_exists(arg0, "name"))
 +        gnx_name_map_add(global.gnx_cell_name_to_id, arg1, arg0.name, _h);
++
++    // GNX-EVENT: the cell's triggers
++    gnx_cell_triggers_stash(arg0, arg1, _h);
 +
 +    var _phys = arg0.physical;
 +    var _sprites_dict = gnx_opt(arg0, "sprites", undefined);
@@ -13934,8 +13939,15 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +/// GNX-PROP: cell arg0 tells the mod props on the two passages right next to it that event arg1 (a name
 +/// from gnx_react_events) happened; each prop decides itself whether it listens (gnx_prop_react_event).
 +/// Found when the event happens, not stored: a cell built, sold or rebuilt next to a prop counts at once.
++/// GNX-EVENT: also emitted as "core:<name>"
 +function gnx_cell_event(arg0, arg1)
 +{
++    // GNX-EVENT: emits core:<arg1> on the bus
++    // arg1: "milk"
++    // arg0: cell instance
++    // arg2: payload e.g. ({ mon: _unit, placement: _placement })
++    gnx_events_emit_core(arg0, arg1, (argument_count > 2) ? argument[2] : undefined);
++
 +    // no mod prop has a react block: nothing to tell, the game runs as before
 +    if (!variable_global_exists("gnx_react_props") || global.gnx_react_props <= 0)
 +        exit;
@@ -13994,7 +14006,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +{
 +    // the script may have ended the scene for good (anim_struct = -1 without a captive)
 +    if (!is_struct(slot_data.anim_struct))
++    {
++        // GNX-EVENT: captive has been removed!
++        // end the scene and phase now
++        // and reset the state so the next scene's start is seen
++        gnx_cell_core_state_events(0, -1);
 +        exit;
++    }
 +    
 +    var _cs = slot_data.anim_struct.char_state;
 +    
@@ -14014,6 +14032,52 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        if (_ev != "")
 +            gnx_cell_event(id, _ev);
 +    }
++
++    gnx_cell_core_state_events(_cs, _ph);
++}
++
++
++// GNX-EVENT: runs in a cell and emits events
++// arg0: the current char_state: 0 idle, 1 running.
++// arg1: the current art phase: Check gnx_react_phase_event
++function gnx_cell_core_state_events(arg0, arg1)
++{
++    // GNX-EVENT: Cache the current state
++    // So the next time this rolls around, we can compare
++    // And emit the correct event
++    if (!variable_instance_exists(id, "gnx_ev_cs"))
++    {
++        gnx_ev_cs = arg0;
++        gnx_ev_ph = arg1;
++        exit;
++    }
++
++    var _cs0 = gnx_ev_cs;
++    var _ph0 = gnx_ev_ph;
++    gnx_ev_cs = arg0;
++    gnx_ev_ph = arg1;
++
++    if (_cs0 == 0 && arg0 == 1)
++        gnx_emit("core:scene_start", id);
++    else if (_cs0 == 1 && arg0 == 0)
++        gnx_emit("core:scene_end", id);
++
++    if (arg1 == _ph0)
++        exit;
++
++    // e.g. core:idle_end, core:loop_start (gnx_events_phase_names; "" for no phase)
++    var _old = (is_numeric(_ph0) && _ph0 >= 0 && _ph0 < global.gnx_phase_count) ? global.gnx_phase_ev_end[_ph0] : "";
++    var _new = (is_numeric(arg1) && arg1 >= 0 && arg1 < global.gnx_phase_count) ? global.gnx_phase_ev_start[arg1] : "";
++
++    if (_old != "")
++        gnx_emit(_old, id);
++
++    if (_new != "")
++        gnx_emit(_new, id);
++
++    // 3 = the ej phase (gnx_react_phase_event)
++    if (_new != "" && arg1 == 3)
++        gnx_emit("core:ej", id);
 +}
 +
 +
@@ -18750,6 +18814,1421 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    return [0, 0];
 +}
 +
++
++enum UnknownEnum
++{
++    Value_0,
++    Value_1,
++    Value_2,
++    Value_3,
++    Value_4,
++    Value_5,
++    Value_7 = 7,
++    Value_12 = 12,
++    Value_33 = 33,
++    Value_40 = 40,
++    Value_56 = 56
++}
+diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_events.gml
+--- gml_138/gml_GlobalScript_s_gnx_events.gml
++++ gml/gml_GlobalScript_s_gnx_events.gml
+@@ -0,0 +1,1411 @@
++// GNX: event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify
++// Emit an event with gnx_emit(name, source, payload)
++// Listeners subscribed to that name run in order (priority, then subscription order).
++
++// Clear the listeners. Called on load
++function gnx_events_reset()
++{
++    global.gnx_event_listeners = {};
++    global.gnx_state_listeners = false;
++    global.gnx_se_depth = 0;
++    global.gnx_event_ctx = undefined;
++}
++
++
++// Build lookup tables, once at game start (scr_create_initials)
++// spr_type 1 (idle) in, core:idle_start / core:idle_end out
++// Also the actions a cell's triggers can have an "on_<action>" list for (gnx_cell_on_fields)
++function gnx_events_phase_names()
++{
++    // spr_type values gnx_react_phase_event can name: the highest + 1 (now 10: 0-9). Scan past the gaps
++    // (there is no 5), so a phase added to it later is picked up here too
++    global.gnx_phase_count = 0;
++
++    for (var _p = 0; _p < 64; _p++)
++    {
++        if (gnx_react_phase_event(_p) != "")
++            global.gnx_phase_count = _p + 1;
++    }
++
++    global.gnx_phase_ev_start = array_create(global.gnx_phase_count, "");
++    global.gnx_phase_ev_end = array_create(global.gnx_phase_count, "");
++
++    // emitted as core:<action>; the phase actions are added below
++    global.gnx_cell_on_fields = ["scene_start", "scene_end", "mon_enter", "mon_exit", "ej", "birth", "milk"];
++
++    for (var _i = 0; _i < global.gnx_phase_count; _i++)
++    {
++        var _n = gnx_react_phase_event(_i);
++
++        if (_n == "")
++            continue;
++
++        // phase_idle -> idle
++        _n = string_delete(_n, 1, 6);
++        global.gnx_phase_ev_start[_i] = "core:" + _n + "_start";
++        global.gnx_phase_ev_end[_i] = "core:" + _n + "_end";
++        array_push(global.gnx_cell_on_fields, _n + "_start");
++        array_push(global.gnx_cell_on_fields, _n + "_end");
++    }
++}
++
++
++// Is this a state event? Do we need a continuous poll to id it?
++function gnx_events_is_state_event(arg0)
++{
++    if (arg0 == "core:scene_start" || arg0 == "core:scene_end" || arg0 == "core:ej")
++        return true;
++
++    for (var _i = 0; _i < global.gnx_phase_count; _i++)
++    {
++        if (global.gnx_phase_ev_start[_i] != "" && (arg0 == global.gnx_phase_ev_start[_i] || arg0 == global.gnx_phase_ev_end[_i]))
++            return true;
++    }
++
++    return false;
++}
++
++
++// arg0 = event id
++// arg1 = function(event)
++// arg2 = owner (mod/"gnx:..."),
++// arg3 = priority (lower runs first, default 0).
++function gnx_event_subscribe(arg0, arg1, arg2)
++{
++    var arg3 = (argument_count > 3) ? argument[3] : 0;
++    var _old = variable_struct_get(global.gnx_event_listeners, arg0);
++    var _n = (_old == undefined) ? 0 : array_length(_old);
++    var _new = array_create(_n + 1);
++    var _at = _n;
++
++    for (var _i = 0; _i < _n; _i++)
++    {
++        var _l = _old[_i];
++        // double subscribe guard
++        if (_l.fn == arg1 && _l.owner == arg2)
++            return;
++
++        // priority order
++        if (_at == _n && _l.priority > arg3)
++            _at = _i;
++    }
++
++    if (_at > 0)
++        array_copy(_new, 0, _old, 0, _at);
++
++    _new[_at] = { fn: arg1, owner: arg2, priority: arg3 };
++
++    if (_at < _n)
++        array_copy(_new, _at + 1, _old, _at, _n - _at);
++
++    variable_struct_set(global.gnx_event_listeners, arg0, _new);
++
++    // scr_slot_state only works out cell state changes (scene / phase) while this is set
++    if (gnx_events_is_state_event(arg0))
++        global.gnx_state_listeners = true;
++}
++
++
++// Unsubscribe from all
++function gnx_event_unsubscribe_owner(arg0)
++{
++    var _ids = variable_struct_get_names(global.gnx_event_listeners);
++
++    for (var _i = 0; _i < array_length(_ids); _i++)
++    {
++        var _old = variable_struct_get(global.gnx_event_listeners, _ids[_i]);
++        var _new = [];
++
++        for (var _j = 0; _j < array_length(_old); _j++)
++        {
++            if (_old[_j].owner != arg0)
++                array_push(_new, _old[_j]);
++        }
++
++        if (array_length(_new) == 0)
++            variable_struct_remove(global.gnx_event_listeners, _ids[_i]);
++        else if (array_length(_new) != array_length(_old))
++            variable_struct_set(global.gnx_event_listeners, _ids[_i], _new);
++    }
++}
++
++
++// Check for listeners before emitting.
++// Not sure if necessary
++function gnx_event_has_listeners(arg0)
++{
++    return variable_struct_exists(global.gnx_event_listeners, arg0);
++}
++
++
++// arg0 = event name
++// arg1 = the source  (optional)
++// arg2 = payload struct (optional)
++// Listeners get { name, source, payload }
++function gnx_emit(arg0)
++{
++    var arg1 = (argument_count > 1) ? argument[1] : undefined;
++    var arg2 = (argument_count > 2) ? argument[2] : undefined;
++    if (global.gnx_perf_enabled)
++        global.gnx_perf_ev_n++;
++
++    var _subs = variable_struct_get(global.gnx_event_listeners, arg0);
++    var _log = global.gnx_debug_events;
++
++    // event unemployment :(((
++    if (_subs == undefined && !_log)
++        return;
++
++    var _event = { name: arg0, source: (arg1 == undefined) ? id : arg1, payload: (arg2 == undefined) ? {} : arg2 };
++
++    // print everything
++    if (_log)
++        gnx_events_debug_log(_event, (_subs == undefined) ? 0 : array_length(_subs));
++
++    if (_subs == undefined)
++        return;
++
++    for (var _i = 0; _i < array_length(_subs); _i++)
++        script_execute(_subs[_i].fn, _event);  // as the game runs scr_slot_step (UTMT: no calls on fields)
++}
++
++
++// Quest triggers whose "hook" is an event id run when it is emitted
++// Req quest loader subscription
++function gnx_events_quest_trigger_listener(arg0)
++{
++    scr_gnx_check_triggers(arg0.name, arg0);
++}
++
++
++// arg0 = the condition ({ type, path, value })
++// arg1 = the event context ({ name, source, payload }, plus observer for a cell trigger) or undefined
++// Returns true when the value at path equals value.
++// path starts at source, observer, payload or mon ("source.unit_data.class_name");
++// a gone instance, a missing field or a bad index never matches
++function gnx_cond_event_equals(arg0, arg1)
++{
++    if (!is_struct(arg1) || !is_string(arg0.path))
++        return false;
++
++    // split at load (scr_gnx_resolve_condition_refs), else now
++    var _keys = (variable_struct_exists(arg0, "gnx_path") && is_array(arg0.gnx_path)) ? arg0.gnx_path : gnx_events_split_path(arg0.path);
++    var _root = _keys[0];
++
++    // observer is missing on a quest trigger's event
++    // mon is read from the source
++    if (!gnx_events_path_root_ok(_root) || !variable_struct_exists(arg1, (_root == "mon") ? "source" : _root))
++        return false;
++
++    // mon = the monster the event is about (gnx_events_mon)
++    var _cur = (_root == "mon") ? gnx_events_mon(arg1.source, variable_struct_exists(arg1, "payload") ? arg1.payload : undefined) : variable_struct_get(arg1, _root);
++    // source, observer and mon are instances
++    // their first step is an instance variable
++    var _inst = (_root != "payload") && !is_struct(_cur);
++
++    for (var _ki = 1; _ki < array_length(_keys); _ki++)
++    {
++        var _key = _keys[_ki];
++
++        if (_inst)
++        {
++            _inst = false;
++
++            if (is_string(_cur) || is_array(_cur) || is_undefined(_cur))
++                return false;
++
++            _cur = gnx_events_source_var(_cur, _key);
++
++            if (is_undefined(_cur))
++                return false;
++        }
++        else if (is_struct(_cur))
++        {
++            if (!variable_struct_exists(_cur, _key))
++                return false;
++
++            _cur = variable_struct_get(_cur, _key);
++        }
++        else if (is_array(_cur))
++        {
++            var _ix = gnx_json_num(_key, -1);
++
++            if (_ix < 0 || _ix != floor(_ix) || _ix >= array_length(_cur))
++                return false;
++
++            _cur = _cur[_ix];
++        }
++        else
++        {
++            return false;
++        }
++    }
++
++    // same kind only
++    // maybe replace with atoi/sprintf if we want to support non conforming code...
++    var _want = arg0.value;
++
++    if (is_string(_cur) || is_string(_want))
++        return is_string(_cur) && is_string(_want) && _cur == _want;
++
++    if (is_numeric(_cur) && is_numeric(_want))
++        return _cur == _want;
++
++    return false;
++}
++
++
++// Turns paths into keys so we can see object properties
++// e.g. "source.slot_data.h_type" -> ["source", "slot_data", "h_type"], read as source[slot_data][h_type]
++// or whatever your favourite lang equivalent is
++function gnx_events_split_path(arg0)
++{
++    var _keys = [];
++    var _rest = arg0;
++
++    while (true)
++    {
++        var _dot = string_pos(".", _rest);
++
++        if (_dot == 0)
++        {
++            array_push(_keys, _rest);
++            break;
++        }
++
++        array_push(_keys, string_copy(_rest, 1, _dot - 1));
++        _rest = string_delete(_rest, 1, _dot);
++
++        if (_rest == "")
++            break;
++    }
++
++    return _keys;
++}
++
++
++// The roots an event_equals path can start at
++function gnx_events_path_root_ok(arg0)
++{
++    return arg0 == "source" || arg0 == "observer" || arg0 == "payload" || arg0 == "mon";
++}
++
++
++// cell triggers: a cells.json entry's "triggers" object. i.e.
++//	"triggers": {
++//		"on_mon_enter": [ { "side_effects": [{ "type": "pop_up", "text": "Hello", "target": "mon" }] } ],
++//		"on_mon_exit":  [ { "from": "any", "side_effects": [{ "type": "pop_up", "text": "Bye!", "target": "mon" }] } ],
++//		"on_scene_start": [ { "side_effects": [{ "type": "pop_up", "text": "Scene!", "target": "slot" }] } ],
++//		"on_ej": [ { "side_effects": [{ "type": "pop_up", "text": "Ej", "target": "slot" }] } ]
++//	},
++// Each built cell runs the trigger once (broadcast), narrowed by "from":
++//	"self" = this cell triggered it
++//	"other" = another cell triggered it
++//	"any" = any cell triggered it
++// arg0 = the cell entry
++// arg1 = mod folder
++// arg2 = the cell's h_type.
++function gnx_cell_triggers_stash(arg0, arg1, arg2)
++{
++    if (!variable_struct_exists(arg0, "triggers"))
++        exit;
++
++    var _cn = variable_struct_exists(arg0, "name") ? string(arg0.name) : ("h_type " + string(arg2));
++    var _who = "Mod '" + arg1 + "': cell '" + _cn + "'";
++
++    if (!is_struct(arg0.triggers))
++    {
++        gnx_report_mod_error(_who + ": triggers must be an object ({ \"on_mon_enter\": [...] }), not " + string(arg0.triggers) + "; ignored");
++        exit;
++    }
++
++    if (!variable_global_exists("gnx_cell_triggers") || !is_array(global.gnx_cell_triggers))
++        global.gnx_cell_triggers = [];
++
++    var _on = gnx_cell_on_fields();
++    var _keys = variable_struct_get_names(arg0.triggers);
++
++    for (var _k = 0; _k < array_length(_keys); _k++)
++    {
++        var _key = _keys[_k];
++
++        // "_comment" and other "_" keys are notes, as everywhere in GNX JSON
++        if (string_char_at(_key, 1) == "_")
++            continue;
++
++        var _list = variable_struct_get(arg0.triggers, _key);
++        var _hook = _key;
++        var _from = "any";
++
++        if (string_pos("on_", _key) == 1)
++        {
++            var _act = string_delete(_key, 1, 3);
++            var _known = false;
++
++            for (var _a = 0; _a < array_length(_on); _a++)
++            {
++                if (_on[_a] == _act)
++                {
++                    _known = true;
++                    break;
++                }
++            }
++
++            // no hook starts with "on_", so this is a misspelt action rather than a hook
++            if (!_known)
++            {
++                gnx_report_mod_error(_who + ": triggers." + _key + " is not a known action (e.g. on_mon_enter, on_scene_start); ignored");
++                continue;
++            }
++
++            _hook = "core:" + _act;
++            _from = "self";
++        }
++
++        if (!is_array(_list))
++        {
++            gnx_report_mod_error(_who + ": triggers." + _key + " must be a list, not " + string(_list) + "; ignored");
++            continue;
++        }
++
++        for (var _i = 0; _i < array_length(_list); _i++)
++            gnx_cell_trigger_add(_list[_i], _who + ": triggers." + _key + " entry " + string(_i + 1), _hook, _from, arg1, arg2, _cn);
++    }
++}
++
++
++// The actions a cell's triggers can have an "on_<action>" list for, emitted as core:<action>
++// Built once with the phase tables (gnx_events_phase_names); read only, do not change the array
++function gnx_cell_on_fields()
++{
++    return global.gnx_cell_on_fields;
++}
++
++
++// arg0 (from a list in "triggers").
++// arg1 = where (for errors)
++// arg2 = hook
++// arg3 = default "from"
++// arg4 = mod folder,
++// arg5 = h_type
++// arg6 = cell name
++function gnx_cell_trigger_add(arg0, arg1, arg2, arg3, arg4, arg5, arg6)
++{
++    if (!is_struct(arg0))
++    {
++        gnx_report_mod_error(arg1 + " is " + string(arg0) + ", not an object; skipped");
++        exit;
++    }
++
++    // seam for "claim"
++    // Do we send it to everyone, or can one observer claim it?
++    var _mode = variable_struct_exists(arg0, "mode") ? arg0.mode : "broadcast";
++
++    if (!is_string(_mode) || _mode != "broadcast")
++    {
++        gnx_report_mod_error(arg1 + ": mode " + string(_mode) + " is not supported (only \"broadcast\"); skipped");
++        exit;
++    }
++
++    // an unknown "from" is skipped
++    var _from = variable_struct_exists(arg0, "from") ? arg0.from : arg3;
++
++    if (!is_string(_from) || (_from != "self" && _from != "any" && _from != "other"))
++    {
++        gnx_report_mod_error(arg1 + ": from " + string(_from) + " is not \"self\", \"any\" or \"other\"; skipped");
++        exit;
++    }
++
++    if (variable_struct_exists(arg0, "conditions") && !is_array(arg0.conditions))
++    {
++        gnx_report_mod_error(arg1 + ": conditions must be a list; skipped");
++        exit;
++    }
++
++    if (!variable_struct_exists(arg0, "side_effects") || !is_array(arg0.side_effects))
++    {
++        gnx_report_mod_error(arg1 + " has no \"side_effects\" list, so it does nothing; skipped");
++        exit;
++    }
++
++    array_push(global.gnx_cell_triggers, {
++        hook: arg2,
++        from: _from,
++        conditions: variable_struct_exists(arg0, "conditions") ? arg0.conditions : [],
++        side_effects: arg0.side_effects,
++        mod_name: arg4,
++        h_type: arg5,
++        cell: arg6,
++        ready: false
++    });
++}
++
++
++// subscribe triggers
++function gnx_cell_triggers_load(arg0)
++{
++    if (!variable_global_exists("gnx_cell_triggers") || !is_array(global.gnx_cell_triggers))
++        exit;
++
++    var _log = gnx_log_open();
++
++    for (var _i = 0; _i < array_length(global.gnx_cell_triggers); _i++)
++    {
++        var _t = global.gnx_cell_triggers[_i];
++
++        if (_t.ready || _t.mod_name != arg0)
++            continue;
++
++        for (var _c = 0; _c < array_length(_t.conditions); _c++)
++            scr_gnx_resolve_condition_refs(_t.conditions[_c], arg0);
++
++        // drop non objects
++        var _se = [];
++
++        for (var _s = 0; _s < array_length(_t.side_effects); _s++)
++        {
++            var _e = _t.side_effects[_s];
++
++            if (!is_struct(_e))
++            {
++                gnx_report_mod_error("Mod '" + arg0 + "': cell '" + _t.cell + "': a trigger side effect is " + string(_e) + ", not an object; skipped");
++                continue;
++            }
++
++            // where do we want the side effect?
++            if (variable_struct_exists(_e, "target") && !(is_string(_e.target) && (_e.target == "slot" || _e.target == "source" || _e.target == "mon")))
++                gnx_report_mod_error("Mod '" + arg0 + "': cell '" + _t.cell + "': side effect target " + string(_e.target) + " is not \"slot\", \"source\" or \"mon\"; the trigger's own cell is used");
++
++            // modify a target property
++            if (variable_struct_exists(_e, "type") && is_string(_e.type) && _e.type == "modify")
++            {
++                var _mop = variable_struct_exists(_e, "op") ? _e.op : undefined;
++                var _mok = is_string(_mop) && (_mop == "add" || _mop == "subtract" || _mop == "multiply" || _mop == "set");
++                var _mv = variable_struct_exists(_e, "value") ? _e.value : undefined;
++
++                if (!variable_struct_exists(_e, "path") || !is_string(_e.path) || _e.path == "" || !_mok || !(is_numeric(_mv) || (is_string(_mv) && _mop == "set")))
++                {
++                    gnx_report_mod_error("Mod '" + arg0 + "': cell '" + _t.cell + "': modify needs \"path\" (e.g. \"mon_data.spd\"), \"op\" (add, subtract, multiply or set) and a number \"value\" (text only with set); skipped");
++                    continue;
++                }
++            }
++
++            scr_gnx_resolve_side_effect_refs(_e, arg0);
++            array_push(_se, _e);
++        }
++
++        _t.side_effects = _se;
++        _t.ready = true;
++        gnx_event_subscribe(_t.hook, gnx_events_cell_trigger_listener, "gnx:cell_triggers");
++        gnx_log_write(_log, "[GNX] cell trigger cell=" + _t.cell + " hook=" + _t.hook + " from=" + _t.from + " conditions=" + string(array_length(_t.conditions)) + " side_effects=" + string(array_length(_se)) + "\n");
++    }
++
++    gnx_log_close(_log);
++    gnx_cell_triggers_index();
++}
++
++
++// Dictionary of triggers, each list in the order the triggers always ran (global.gnx_cell_triggers);
++// rebuilt after each mod's stage 3
++// e.g.
++//	{
++// 		"core:mon_exit": [
++//    		{ hook: "core:mon_exit", from: "any", conditions: [...], side_effects: [...],
++//      	mod_name: "mod_a", h_type: 4127, cell: "MILK BAR", ready: true },
++//    		{ hook: "core:mon_exit", from: "self", conditions: [], side_effects: [...],
++//      	mod_name: "mod_b", h_type: 2210, cell: "Watch Tower", ready: true }
++//  	]
++//	}
++function gnx_cell_triggers_index()
++{
++    var _idx = {};
++
++    for (var _i = 0; _i < array_length(global.gnx_cell_triggers); _i++)
++    {
++        var _t = global.gnx_cell_triggers[_i];
++
++        if (!_t.ready)
++            continue;
++
++        var _l = variable_struct_get(_idx, _t.hook);
++
++        if (_l == undefined)
++            variable_struct_set(_idx, _t.hook, [_t]);
++        else
++            array_push(_l, _t);
++    }
++
++    global.gnx_cell_triggers_by_hook = _idx;
++}
++
++
++// Cell type to array of slots dictionary
++// Refilled on the first use each frame, or when the slot count changes (a cell built mid-frame)
++// Do not modify the returned array: it is shared until the next refill
++function gnx_cells_of_type(arg0)
++{
++    var _n = instance_number(obj_slot);
++
++    if (global.gnx_cell_cache_frame != global.gnx_map_unlock_tick || global.gnx_cell_cache_n != _n)
++    {
++        ds_map_clear(global.gnx_cell_cache);
++
++        with (obj_slot)
++        {
++            // gnx_slot_h_type: passages and stairs have no h_type (-1)
++            var _h = gnx_slot_h_type(id);
++
++            if (_h != -1)
++            {
++                var _l = ds_map_find_value(global.gnx_cell_cache, _h);
++
++                if (_l == undefined)
++                    ds_map_add(global.gnx_cell_cache, _h, [id]);
++                else
++                    array_push(_l, id);
++            }
++        }
++
++        global.gnx_cell_cache_frame = global.gnx_map_unlock_tick;
++        global.gnx_cell_cache_n = _n;
++    }
++
++    var _r = ds_map_find_value(global.gnx_cell_cache, arg0);
++    return (_r == undefined) ? [] : _r;
++}
++
++
++// Names in cell trigger conditions and side effects again
++// once a map mod's cells exist (gnx_reresolve_quest_refs)
++function gnx_cell_triggers_reresolve()
++{
++    if (!variable_global_exists("gnx_cell_triggers") || !is_array(global.gnx_cell_triggers))
++        exit;
++
++    for (var _i = 0; _i < array_length(global.gnx_cell_triggers); _i++)
++    {
++        var _t = global.gnx_cell_triggers[_i];
++
++        if (!_t.ready)
++            continue;
++
++        for (var _c = 0; _c < array_length(_t.conditions); _c++)
++        {
++            if (is_struct(_t.conditions[_c]))
++                scr_gnx_resolve_condition_refs(_t.conditions[_c], _t.mod_name);
++        }
++
++        // side effects name cells too (h_type); one_of options are resolved inside, as at load
++        for (var _s = 0; _s < array_length(_t.side_effects); _s++)
++        {
++            if (is_struct(_t.side_effects[_s]))
++                scr_gnx_resolve_side_effect_refs(_t.side_effects[_s], _t.mod_name);
++        }
++    }
++}
++
++
++// Cell triggers whose hook is an event id run when it is emitted
++function gnx_events_cell_trigger_listener(arg0)
++{
++    // timed for the [GNX-PERF] line (an emit side effect inside is counted in both)
++    if (!global.gnx_perf_enabled)
++    {
++        gnx_cell_triggers_run(arg0.name, arg0);
++        exit;
++    }
++
++    var _t0 = get_timer();
++    gnx_cell_triggers_run(arg0.name, arg0);
++    global.gnx_perf_trig_us += get_timer() - _t0;
++    global.gnx_perf_trig_n++;
++}
++
++
++// arg0 = hook
++// arg1 = the emitted event. undefined for a legacy hook (post_raid, day_start...)
++// Each ready trigger of that hook runs once per built Observer, in instance order
++function gnx_cell_triggers_run(arg0, arg1)
++{
++    // only this hook's triggers (gnx_cell_triggers_index)
++    if (!variable_global_exists("gnx_cell_triggers_by_hook"))
++        exit;
++
++    var _list = variable_struct_get(global.gnx_cell_triggers_by_hook, arg0);
++
++    if (!is_array(_list))
++        exit;
++
++    var _src = is_struct(arg1) ? arg1.source : noone;
++    var _payload = is_struct(arg1) ? arg1.payload : {};
++    var _prev_ctx = global.gnx_event_ctx;
++
++    for (var _i = 0; _i < array_length(_list); _i++)
++    {
++        var _t = _list[_i];
++
++        if (!_t.ready)
++            continue;
++
++        // collect observers first, in case anyone blows up/builds a cell with a side effect
++        var _obs = [];
++        var _h = _t.h_type;
++
++        // "self": only the source can be the Observer
++        // so we skip others
++        if (_t.from == "self")
++        {
++            if (gnx_is_live_inst(_src) && gnx_slot_h_type(_src) == _h)
++                array_push(_obs, _src);
++        }
++        else
++        {
++            // the cells of this type, as they are now (gnx_cells_of_type)
++            var _skip = (_t.from == "other") ? _src : noone;
++            var _cells = gnx_cells_of_type(_h);
++
++            for (var _k = 0; _k < array_length(_cells); _k++)
++            {
++                if (_cells[_k] != _skip && gnx_is_live_inst(_cells[_k]))
++                    array_push(_obs, _cells[_k]);
++            }
++        }
++
++        for (var _o = 0; _o < array_length(_obs); _o++)
++        {
++            if (!instance_exists(_obs[_o]))
++                continue;
++
++            // the trigger's conditions and side effects read the context from global.gnx_event_ctx; the previous
++            // one comes back after (an emit side effect runs triggers inside triggers)
++            global.gnx_event_ctx = { name: arg0, source: _src, payload: _payload, observer: _obs[_o] };
++            var _pass = true;
++
++            for (var _c = 0; _c < array_length(_t.conditions); _c++)
++            {
++                if (!scr_gnx_eval_condition(_t.conditions[_c], _t.mod_name))
++                {
++                    _pass = false;
++                    break;
++                }
++            }
++
++            if (_pass)
++                scr_gnx_apply_side_effects(_t.side_effects, _t.mod_name);
++
++            global.gnx_event_ctx = _prev_ctx;
++        }
++    }
++}
++
++
++// writes event arg0 to the log
++// arg1 = how many listeners it has.
++function gnx_events_debug_log(arg0, arg1)
++{
++    var _src = arg0.source;
++    var _where = gnx_is_live_inst(_src) ? (object_get_name(_src.object_index) + " " + string(_src) + " at " + string(_src.x) + "," + string(_src.y)) : "no source";
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-EVENT] " + arg0.name + " from " + _where + " listeners=" + string(arg1) + "\n");
++    var _p = arg0.payload;
++    var _keys = variable_struct_get_names(_p);
++    array_sort(_keys, true);
++
++    for (var _i = 0; _i < array_length(_keys); _i++)
++        gnx_log_write(_log, "[GNX-EVENT]   " + _keys[_i] + " = " + gnx_events_describe(variable_struct_get(_p, _keys[_i]), 1) + "\n");
++
++    // the important stuff
++    var _src_vars = ["slot_data", "unit_data"];
++
++    for (var _i = 0; _i < array_length(_src_vars); _i++)
++    {
++        var _v = gnx_events_source_var(_src, _src_vars[_i]);
++
++        if (_v != undefined)
++            gnx_log_write(_log, "[GNX-EVENT]   source." + _src_vars[_i] + " = " + gnx_events_describe(_v, 1) + "\n");
++    }
++
++    // cell mon (target "mon", event_equals path "mon.")
++    var _mon = gnx_events_mon(_src, _p);
++
++    if (_mon != noone)
++        gnx_log_write(_log, "[GNX-EVENT]   mon = " + object_get_name(_mon.object_index) + " " + string(_mon) + " mon_data = " + gnx_events_describe(_mon.mon_data, 1) + "\n");
++
++    gnx_log_close(_log);
++}
++
++
++// Safely read
++function gnx_events_source_var(arg0, arg1)
++{
++    if (!gnx_is_live_inst(arg0) || !variable_instance_exists(arg0, arg1))
++        return undefined;
++
++    return variable_instance_get(arg0, arg1);
++}
++
++
++// Mon position
++// In regards to cells, don't even bother
++// They all exit through the centre, so that's where popups appear
++// Unless we can get the offset somehow? :/
++// This would only really be useful if you're using ej instead of exit.
++function gnx_events_mon_anchor(arg0)
++{
++    // Commented out until I wanna give it another shot
++    // var _box = gnx_events_mon_box(arg0);
++
++    // if (is_array(_box))
++    //  return [(_box[0] + _box[2]) * 0.5, _box[1]];
++
++    var _d = arg0.mon_data;
++    var _sx = variable_struct_exists(_d, "mood_slot_shift_x") ? _d.mood_slot_shift_x : 0;
++    var _sy = variable_struct_exists(_d, "mood_slot_shift_y") ? _d.mood_slot_shift_y : 0;
++    var _mx = variable_struct_exists(_d, "mood_shift_x") ? _d.mood_shift_x : 0;
++    var _my = variable_struct_exists(_d, "mood_shift_y") ? _d.mood_shift_y : 0;
++    var _in = variable_struct_exists(_d, "mon_state") && _d.mon_state == 1;
++
++    return [_in ? (arg0.x + _sx) : (arg0.x + (_mx * arg0.image_xscale)), arg0.y + _my + _sy];
++}
++
++
++// derive position?
++function gnx_events_mon_box(arg0)
++{
++    var _d = arg0.mon_data;
++
++    if (!variable_struct_exists(_d, "mon_state") || _d.mon_state != 1 || !variable_instance_exists(arg0, "mon_spr") || !is_struct(arg0.mon_spr))
++        return undefined;
++
++    var _sd = variable_struct_exists(_d, "spr_data") ? _d.spr_data : -1;
++
++    if (!is_struct(_sd) || !variable_struct_exists(_sd, "h_type") || !variable_struct_exists(_sd, "slot_width") || !variable_struct_exists(_sd, "base_frame_c"))
++        return undefined;
++
++    // scr_draw_mon_slot row
++    var _row = 0;
++
++    if (_sd.h_type == 18 || _sd.h_type == 19 || _sd.h_type == 38)
++        _row = _d.placement_num;
++    else if (_sd.h_type >= 100 && ds_map_exists(global.cell_registry, _sd.h_type) && variable_struct_exists(ds_map_find_value(global.cell_registry, _sd.h_type), "gnx_mon_positions"))
++        _row = _d.placement_num;
++    else if (variable_struct_exists(_sd, "spr_row_pos"))
++        _row = _sd.h_type - _sd.spr_row_pos - 1;
++
++    var _idx = ((_row * _sd.base_frame_c) + _d.index) - (variable_struct_exists(_sd, "start_frame") ? _sd.start_frame : 0);
++    var _xs = arg0.image_xscale;
++    var _dx0 = arg0.x + abs(sign(_xs - 1) * _sd.slot_width);
++    var _layers = [];
++
++    if (variable_struct_exists(arg0.mon_spr, "body_b"))
++        array_push(_layers, arg0.mon_spr.body_b);
++
++    if (variable_struct_exists(arg0.mon_spr, "head_b"))
++        array_push(_layers, arg0.mon_spr.head_b);
++
++    var _l = undefined;
++    var _t = 0;
++    var _r = 0;
++    var _b = 0;
++
++    for (var _i = 0; _i < array_length(_layers); _i++)
++    {
++        var _s = _layers[_i];
++
++        // an atlas sprite
++        if (!is_sprref(_s) || _s.kind != "atlas" || !variable_struct_exists(_s, "frames") || array_length(_s.frames) == 0)
++            continue;
++
++        var _n = array_length(_s.frames);
++        var _fi = floor(_idx) % _n;
++
++        if (_fi < 0)
++            _fi += _n;
++
++        var _f = _s.frames[_fi];
++
++        if (_f.w <= 0 || _f.h <= 0)
++            continue;
++
++        // as gnx_draw_sprite_ext places it
++        var _fx0 = _dx0 - ((_s.xo - _f.ox) * _xs);
++        var _fx1 = _fx0 + (_f.w * _xs);
++        var _fy0 = arg0.y - (_s.yo - _f.oy);
++        var _fy1 = _fy0 + _f.h;
++
++        if (_l == undefined)
++        {
++            _l = min(_fx0, _fx1);
++            _r = max(_fx0, _fx1);
++            _t = _fy0;
++            _b = _fy1;
++        }
++        else
++        {
++            _l = min(_l, _fx0, _fx1);
++            _r = max(_r, _fx0, _fx1);
++            _t = min(_t, _fy0);
++            _b = max(_b, _fy1);
++        }
++    }
++
++    if (_l == undefined)
++        return undefined;
++
++    return [_l, _t, _r, _b];
++}
++
++
++// The instance side effect arg0 acts on, from cell trigger context arg1 ({ source, payload, observer })
++function gnx_events_target(arg0, arg1)
++{
++    if (!is_struct(arg1))
++        return noone;
++
++    var _tg = variable_struct_exists(arg0, "target") ? arg0.target : "slot";
++
++    if (is_string(_tg) && _tg == "mon")
++        return gnx_events_mon(arg1.source, arg1.payload);
++
++    if (is_string(_tg) && _tg == "source")
++        return arg1.source;
++
++    return arg1.observer;
++}
++
++
++// Side effect "modify" arg0 { path, op, value } on instance arg1.
++function gnx_events_modify(arg0, arg1)
++{
++    if (!gnx_is_live_inst(arg1) || !variable_struct_exists(arg0, "path") || !is_string(arg0.path) || !variable_struct_exists(arg0, "op") || !is_string(arg0.op) || !variable_struct_exists(arg0, "value"))
++        return false;
++
++    // split at load (scr_gnx_resolve_side_effect_refs), else now
++    var _keys = (variable_struct_exists(arg0, "gnx_path") && is_array(arg0.gnx_path)) ? arg0.gnx_path : gnx_events_split_path(arg0.path);
++    var _parent = arg1;
++    var _inst = true;
++    var _key = "";
++
++    for (var _ki = 0; _ki < array_length(_keys); _ki++)
++    {
++        _key = _keys[_ki];
++
++        if (_key == "")
++            return false;
++
++        if (_inst ? !variable_instance_exists(_parent, _key) : !variable_struct_exists(_parent, _key))
++            return false;
++
++        if (_ki == array_length(_keys) - 1)
++            break;
++
++        var _next = _inst ? variable_instance_get(_parent, _key) : variable_struct_get(_parent, _key);
++
++        if (!is_struct(_next))
++            return false;
++
++        _parent = _next;
++        _inst = false;
++    }
++
++    var _cur = _inst ? variable_instance_get(_parent, _key) : variable_struct_get(_parent, _key);
++    var _op = arg0.op;
++    var _v = arg0.value;
++    var _new = undefined;
++
++    if (is_string(_cur))
++    {
++        if (_op == "set" && is_string(_v))
++            _new = _v;
++    }
++    else if (is_numeric(_cur) && is_numeric(_v))
++    {
++        // Top of my head stuff
++        // divide is easier as multiply
++        // can't think of any other arithmetic
++        switch (_op)
++        {
++            case "add":
++                _new = _cur + _v;
++                break;
++
++            case "subtract":
++                _new = _cur - _v;
++                break;
++
++            case "multiply":
++                _new = _cur * _v;
++                break;
++
++            case "set":
++                _new = _v;
++                break;
++        }
++    }
++
++    if (_new == undefined)
++        return false;
++
++    if (_inst)
++        variable_instance_set(_parent, _key, _new);
++    else
++        variable_struct_set(_parent, _key, _new);
++
++    if (global.gnx_debug_events)
++    {
++        var _log = gnx_log_open();
++        gnx_log_write(_log, "[GNX-EVENT] modify " + string(arg1) + " " + arg0.path + " " + string(_op) + " " + string(_v) + ": " + string(_cur) + " -> " + string(_new) + "\n");
++        gnx_log_close(_log);
++    }
++
++    return true;
++}
++
++
++// The monster an event is about
++// arg0 = the source cell (unused, kept for callers)
++// arg1 = the payload (optional)
++function gnx_events_mon(arg0)
++{
++    var arg1 = (argument_count > 1) ? argument[1] : undefined;
++    if (is_struct(arg1) && variable_struct_exists(arg1, "mon") && gnx_events_is_mon(arg1.mon))
++        return arg1.mon;
++
++    return noone;
++}
++
++
++// arg0 is a live monster instance (has mon_data)
++function gnx_events_is_mon(arg0)
++{
++    return gnx_is_live_inst(arg0) && variable_instance_exists(arg0, "mon_data") && is_struct(arg0.mon_data);
++}
++
++
++// Printer
++function gnx_events_describe(arg0, arg1)
++{
++    if (is_struct(arg0))
++    {
++        var _names = variable_struct_get_names(arg0);
++
++        if (arg1 <= 0)
++            return "{" + string(array_length(_names)) + " fields}";
++
++        array_sort(_names, true);
++        var _s = "{ ";
++
++        for (var _i = 0; _i < array_length(_names); _i++)
++            _s += (_i > 0 ? ", " : "") + _names[_i] + ": " + gnx_events_describe(variable_struct_get(arg0, _names[_i]), arg1 - 1);
++
++        return _s + " }";
++    }
++
++    if (is_array(arg0))
++        return "[" + string(array_length(arg0)) + " items]";
++
++    if (is_string(arg0))
++        return "\"" + arg0 + "\"";
++
++    return string(arg0);
++}
++
++
++// ---- GNX-EVENT condition and side effect types. The switches in s_gnx_quests.gml hand the types they don't
++// know to these (scr_gnx_eval_condition, scr_gnx_apply_side_effects: their default:; the two resolvers: their
++// last line). While a cell trigger runs, its context ({ name, source, payload, observer }) is
++// global.gnx_event_ctx (gnx_cell_triggers_run; a quest trigger's conditions get { name, source, payload }
++// from scr_gnx_check_triggers); undefined everywhere else.
++
++
++// scr_gnx_load_quests: a trigger whose hook is a text listens on the event bus for it (an event id reaches the
++// quest triggers through gnx_events_quest_trigger_listener)
++function gnx_events_quest_trigger_subscribe(arg0)
++{
++    if (is_string(arg0.hook))
++        gnx_event_subscribe(arg0.hook, gnx_events_quest_trigger_listener, "gnx:quest_triggers");
++}
++
++
++// gnx_cell_event (s_gnx_content.gml): emits "core:<arg1>" from cell arg0, payload arg2 (e.g. { mon, placement }).
++// scene_ / phase_ names are left out: gnx_cell_core_state_events emits those
++function gnx_events_emit_core(arg0, arg1, arg2)
++{
++    if (string_pos("phase_", arg1) != 1 && string_pos("scene_", arg1) != 1 && gnx_is_live_inst(arg0))
++        gnx_emit("core:" + arg1, arg0, arg2);
++}
++
++
++// scr_gnx_eval_condition's default: chance, event_equals, and, or; any other type matches nothing
++// arg0 = the condition (its required keys checked), arg1 = the mod's folder, arg2 / arg3 = scr_gnx_eval_condition's
++// (the quest, the objective's place), passed on to nested conditions
++function gnx_events_eval_condition(arg0, arg1, arg2, arg3)
++{
++    var _type = arg0.type;
++
++    switch (_type)
++    {
++        // {"type": "chance", "value": 25}: holds 25 % of the times it is checked
++        case "chance":
++            return is_numeric(arg0.value) && random(100) < arg0.value;
++
++        // {"type": "event_equals", "path": "source.slot_data.h_type", "value": 39}
++        // against the event a trigger runs for; outside event hooks the context is undefined: no match
++        case "event_equals":
++            return gnx_cond_event_equals(arg0, global.gnx_event_ctx);
++
++        // Boolean operators
++        // {"type": "and", "conditions": [...]}: all of them need to be true to fire
++        // {"type": "or", "conditions": [...]}: one of them need to be true to fire
++        case "and":
++        case "or":
++            if (!is_array(arg0.conditions))
++                return false;
++
++            var _any = (_type == "or");
++
++            for (var _ci = 0; _ci < array_length(arg0.conditions); _ci++)
++            {
++                // or: the first that holds decides; and: the first that fails decides
++                // ? : a condition may give a number for true: compare as true / false
++                if ((scr_gnx_eval_condition(arg0.conditions[_ci], arg1, arg2, arg3) ? true : false) == _any)
++                    return _any;
++            }
++
++            return !_any;
++    }
++
++    return false;
++}
++
++
++// scr_gnx_resolve_condition_refs: the GNX-EVENT condition types, at load (arg0 = the condition, an object;
++// arg1 = the mod's folder)
++function gnx_events_resolve_condition(arg0, arg1)
++{
++    if (!variable_struct_exists(arg0, "type") || !is_string(arg0.type))
++        exit;
++
++    switch (arg0.type)
++    {
++        case "and":
++        case "or":
++            gnx_events_resolve_bool_condition(arg0, arg1);
++            break;
++
++        case "event_equals":
++            gnx_events_resolve_event_equals(arg0, arg1);
++            break;
++    }
++}
++
++
++// and / or arg0 of mod arg1: each nested condition is resolved as any other
++function gnx_events_resolve_bool_condition(arg0, arg1)
++{
++    if (!variable_struct_exists(arg0, "conditions"))
++        exit;
++
++    if (is_array(arg0.conditions))
++    {
++        for (var _ni = 0; _ni < array_length(arg0.conditions); _ni++)
++            scr_gnx_resolve_condition_refs(arg0.conditions[_ni], arg1);
++    }
++    else
++    {
++        gnx_report_mod_error("Mod '" + string(arg1) + "': condition " + string(arg0.type) + ": conditions must be a list of conditions; it never matches");
++    }
++}
++
++
++// event_equals arg0 of mod arg1: its path split once, its root checked, a cell name for h_type made an id
++function gnx_events_resolve_event_equals(arg0, arg1)
++{
++    if (!variable_struct_exists(arg0, "path"))
++        exit;
++
++    var _p = arg0.path;
++    var _pr = is_string(_p) ? ((string_pos(".", _p) == 0) ? _p : string_copy(_p, 1, string_pos(".", _p) - 1)) : "";
++
++    // its keys, once (gnx_cond_event_equals reads them)
++    if (is_string(_p))
++        arg0.gnx_path = gnx_events_split_path(_p);
++
++    if (!gnx_events_path_root_ok(_pr))
++        gnx_report_mod_error_once("cond path " + string(arg1) + " " + string(_p), "Mod '" + string(arg1) + "': event_equals path \"" + string(_p) + "\" must start with source., observer., payload. or mon.; it never matches");
++
++    // a path ending in h_type compared with a cell name
++    // ("py_more_cells_mod.MILK BAR", or "MILK BAR" if inside py_more_cells_mod)
++    var _pl = is_string(_p) ? string_length(_p) : 0;
++
++    if (variable_struct_exists(arg0, "value") && is_string(arg0.value) && _pl >= 6 && string_copy(_p, _pl - 5, 6) == "h_type" && (_pl == 6 || string_char_at(_p, _pl - 6) == "."))
++    {
++        var _vref = arg0.value;
++
++        if (string_pos(".", _vref) == 0)
++            _vref = arg1 + "." + _vref;
++
++        var _vid = ds_map_find_value(global.gnx_cell_name_to_id, _vref);
++
++        if (_vid != undefined)
++            arg0.value = _vid;
++        else if (!global.gnx_loading_classes)
++            gnx_ref_missing("cell", _vref, arg1);
++    }
++}
++
++
++// scr_gnx_resolve_side_effect_refs: the GNX-EVENT side effects, at load (arg0 = the side effect, arg1 = the
++// mod's folder)
++function gnx_events_resolve_side_effect(arg0, arg1)
++{
++    // Early exit if lacking type (or a type that is not text)
++    // results go in gnx_* fields, the mod's keys stay untouched: this runs again for every
++    // side effect when a map mod loads late (gnx_reresolve_quest_refs), resolved or not
++    if (!variable_struct_exists(arg0, "type") || !is_string(arg0.type))
++        exit;
++
++    var _who = "Mod '" + string(arg1) + "': side effect " + arg0.type;
++
++    switch (arg0.type)
++    {
++        // its path's keys, once (gnx_events_modify reads them)
++        case "modify":
++            if (variable_struct_exists(arg0, "path") && is_string(arg0.path))
++                arg0.gnx_path = gnx_events_split_path(arg0.path);
++
++            break;
++
++        // an event id with a colon; core: is GNX's own
++        case "emit":
++            var _ev = variable_struct_exists(arg0, "event") ? arg0.event : undefined;
++
++            if (!is_string(_ev) || string_pos(":", _ev) < 2 || string_pos("core:", _ev) == 1)
++            {
++                gnx_report_mod_error_once("emit " + string(arg1) + " " + string(_ev), _who + ": \"event\" must be an event id with a colon, e.g. \"" + string(arg1) + ":alarm\" (core: is GNX's own); skipped");
++                arg0.gnx_event = undefined;
++            }
++            else
++                arg0.gnx_event = _ev;
++
++            break;
++
++        // a quests.json event: "id" of this mod or "other_mod.id"
++        case "fire_event":
++            var _fe = variable_struct_exists(arg0, "event") ? arg0.event : undefined;
++
++            if (!is_string(_fe) || _fe == "")
++            {
++                gnx_report_mod_error_once("fire_event " + string(arg1) + " " + string(_fe), _who + ": \"event\" must name a quests.json event; skipped");
++                arg0.gnx_event = undefined;
++            }
++            else
++                arg0.gnx_event = (string_pos(".", _fe) == 0) ? (string(arg1) + "." + _fe) : _fe;
++
++            break;
++
++        case "mood":
++            if (!variable_struct_exists(arg0, "value") || !is_numeric(arg0.value))
++                gnx_report_mod_error_once("mood " + string(arg1), _who + ": \"value\" must be a number (the game's scale: a dirty cell costs -0.18 to -0.54); skipped");
++
++            break;
++
++        // a file in the mod's sounds/ folder, loaded now
++        // maybe add volume...
++        case "play_sound":
++            var _sf = variable_struct_exists(arg0, "sound") ? arg0.sound : undefined;
++            arg0.gnx_snd = is_string(_sf) ? gnx_resolve_sound(global.gnx_mods_root + string(arg1) + "/", _sf) : -1;
++
++            if (arg0.gnx_snd == -1)
++                gnx_report_mod_error_once("play_sound " + string(arg1) + " " + string(_sf), _who + ": sound '" + string(_sf) + "' not found in sounds/ (an .ogg file name); skipped");
++
++            break;
++
++        // options [{ weight, side_effects }] (gnx_events_resolve_one_of)
++        case "one_of":
++            gnx_events_resolve_one_of(arg0, arg1, _who);
++            break;
++    }
++}
++
++
++// one_of arg0 of mod arg1 (arg2 = "Mod '<mod>': side effect one_of", for its errors): each option's side
++// effects are resolved as any others
++function gnx_events_resolve_one_of(arg0, arg1, arg2)
++{
++    var _opts = variable_struct_exists(arg0, "options") ? arg0.options : undefined;
++    var _okn = 0;
++
++    if (is_array(_opts))
++    {
++        for (var _o = 0; _o < array_length(_opts); _o++)
++        {
++            var _op = _opts[_o];
++
++            if (!is_struct(_op) || !variable_struct_exists(_op, "side_effects") || !is_array(_op.side_effects))
++            {
++                gnx_report_mod_error_once("one_of " + string(arg1) + " " + string(_o), arg2 + ": option " + string(_o + 1) + " needs a \"side_effects\" list; it does nothing");
++                continue;
++            }
++
++            if (variable_struct_exists(_op, "weight") && !(is_numeric(_op.weight) && _op.weight >= 0))
++                gnx_report_mod_error_once("one_of weight " + string(arg1) + " " + string(_o), arg2 + ": option " + string(_o + 1) + ": weight must be a number of 0 or more; 1 is used");
++
++            for (var _s = 0; _s < array_length(_op.side_effects); _s++)
++            {
++                if (is_struct(_op.side_effects[_s]))
++                    scr_gnx_resolve_side_effect_refs(_op.side_effects[_s], arg1);
++            }
++
++            _okn++;
++        }
++    }
++
++    if (_okn == 0)
++        gnx_report_mod_error_once("one_of " + string(arg1), arg2 + ": \"options\" must be a list of { \"weight\", \"side_effects\" }; it does nothing");
++}
++
++
++// scr_gnx_apply_side_effects' default: the GNX-EVENT side effects; other types do nothing
++// arg0 = the side effect, arg1 = the mod's folder
++function gnx_events_apply_side_effect(arg0, arg1)
++{
++    var _se = arg0;
++    var _ctx = global.gnx_event_ctx;
++
++    switch (_se.type)
++    {
++        // {"type": "pop_up", "text": "Spotted!", "icon": 4, "target": "source"} (gnx_events_se_pop_up)
++        case "pop_up":
++            gnx_events_se_pop_up(_se, arg1, _ctx);
++            break;
++
++        // {"type": "modify", "target": "mon", "path": "mon_data.spd", "op": "multiply", "value": 2}
++        // add, subtract, multiply, set. Only for cell triggers (it needs an event's target)
++        case "modify":
++            gnx_events_modify(_se, gnx_events_target(_se, _ctx));
++            break;
++
++        // {"type": "emit", "event": "my_mod:alarm"}: other triggers can listen to it. The source is
++        // the cell running the trigger; the event's payload goes along (its mon stays the mon)
++        case "emit":
++            if (!variable_struct_exists(_se, "gnx_event") || !is_string(_se.gnx_event) || !gnx_side_effect_depth_ok(_se.gnx_event, arg1))
++                break;
++
++            global.gnx_se_depth++;
++            gnx_emit(_se.gnx_event, is_struct(_ctx) ? _ctx.observer : noone, is_struct(_ctx) ? _ctx.payload : {});
++            global.gnx_se_depth--;
++            break;
++
++        // {"type": "fire_event", "event": "first_visitor"}: a quests.json event, as a trigger fires it. Its side
++        // effects run without this trigger's context, as they do anywhere else
++        case "fire_event":
++            if (!variable_struct_exists(_se, "gnx_event") || !is_string(_se.gnx_event))
++                break;
++
++            if (!ds_map_exists(global.gnx_quest_events, _se.gnx_event))
++            {
++                gnx_report_mod_error_once("fire_event missing " + _se.gnx_event, "Mod '" + string(arg1) + "': fire_event: no quests.json event '" + _se.gnx_event + "'; skipped");
++                break;
++            }
++
++            if (!gnx_side_effect_depth_ok(_se.gnx_event, arg1))
++                break;
++
++            global.gnx_se_depth++;
++            global.gnx_event_ctx = undefined;
++            scr_gnx_fire_event(_se.gnx_event);
++            global.gnx_event_ctx = _ctx;
++            global.gnx_se_depth--;
++            break;
++
++        // {"type": "mood", "value": 0.5, "target": "mon"} (gnx_events_se_mood)
++        case "mood":
++            gnx_events_se_mood(_se, _ctx);
++            break;
++
++        // {"type": "play_sound", "sound": "ding.ogg"}: a file of the mod's sounds/, at the sound volume
++        case "play_sound":
++            if (variable_struct_exists(_se, "gnx_snd") && _se.gnx_snd != -1 && audio_exists(_se.gnx_snd))
++                audio_play_sound(_se.gnx_snd, 1, false, global.val.sfx_vol);
++
++            break;
++
++        // {"type": "one_of", "options": [{"weight": 2, "side_effects": [...]}, ...]}: one option's
++        // side effects, picked at random by weight (default 1)
++        case "one_of":
++            var _pick = gnx_one_of_pick(_se);
++
++            if (_pick != undefined)
++                scr_gnx_apply_side_effects(_pick.side_effects, arg1);
++
++            break;
++    }
++}
++
++
++// Side effect pop_up arg0 of mod arg1, cell trigger context arg2 (undefined: the top banner)
++// Similar to food shrine popup, or milk
++// Note that mons leave via the centre of the cell, so for all cells, the popup appears at the centre :(
++function gnx_events_se_pop_up(arg0, arg1, arg2)
++{
++    if (!variable_struct_exists(arg0, "text"))
++        exit;
++
++    var _pk = string(arg0.text);
++    var _ptext = ds_map_find_value(global.gnx_popups, (string_pos(".", _pk) == 0) ? (string(arg1) + "." + _pk) : _pk);
++
++    if (_ptext == undefined)
++        _ptext = _pk;
++
++    var _at = gnx_events_target(arg0, arg2);
++    var _on_mon = variable_struct_exists(arg0, "target") && is_string(arg0.target) && arg0.target == "mon";
++    var _icon = variable_struct_exists(arg0, "icon") ? floor(gnx_json_num(arg0.icon, -1)) : -1;
++
++    // is the cell still there?
++    if (!gnx_is_live_inst(_at))
++        scr_gnx_pop_up_create(_ptext);
++    else if (_on_mon)
++    {
++        // the top centre of its drawn art, else its mood bubble (gnx_events_mon_anchor)
++        var _ma = gnx_events_mon_anchor(_at);
++        gnx_text_pop_up_create(_ma[0], _ma[1], _ptext, _icon);
++    }
++    else
++        gnx_text_pop_up_create(_at.x + (_at.image_xscale * 0.5), _at.y - 50, _ptext, _icon);
++}
++
++
++// Side effect mood arg0, cell trigger context arg1
++// changes the nest's mood (game scale); there is no per-monster mood
++// a monster target also shows its mood bubble (spr_unit_mood: 3 happy, 2 / 1 / 0 less and less happy)
++// couldn't actually tell if this was working or not
++function gnx_events_se_mood(arg0, arg1)
++{
++    if (!variable_struct_exists(arg0, "value") || !is_numeric(arg0.value))
++        exit;
++
++    scr_mood_value_set(arg0.value);
++    var _mm = gnx_events_target(arg0, arg1);
++
++    if (gnx_events_is_mon(_mm))
++    {
++        _mm.mon_data.mood_type = (arg0.value > 0) ? 3 : ((arg0.value <= -0.5) ? 0 : ((arg0.value <= -0.2) ? 1 : 2));
++        _mm.mon_data.mood_timer = 180;
++    }
++}
 +
 +enum UnknownEnum
 +{
@@ -30077,7 +31556,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3262 @@
+@@ -0,0 +1,3293 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -31949,8 +33428,14 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    
 +    global.gnx_quest_events = ds_map_create();
 +    global.gnx_quest_triggers = [];
++    global.gnx_cell_triggers = [];
++    global.gnx_cell_triggers_by_hook = {};  // GNX-EVENT: Hook to triggers dictionary
++    global.gnx_cell_cache_frame = -1;  // GNX-EVENT: Last frame cell to slot dictionary was populated
 +    global.gnx_active_quests = [];
 +    global.gnx_active_notis = [];
++
++    // GNX-EVT: Clear the listeners
++    gnx_events_reset();
 +    
 +    if (variable_global_exists("gnx_portraits") && ds_exists(global.gnx_portraits, ds_type_map))
 +        ds_map_destroy(global.gnx_portraits);
@@ -32181,6 +33666,26 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +                }],
 +                popup: "Verbose debug logging ON",
 +                undo_popup: "Verbose debug logging OFF",
++                guard: -1,
++                guard_fail_popup: ""
++            },
++            {
++                label: "EVENTS",
++                toggle: "events",
++                actions: [
++                {
++                    type: "set_var",
++                    key: "gnx_debug_events",
++                    value: 1
++                }],
++                undo_actions: [
++                {
++                    type: "set_var",
++                    key: "gnx_debug_events",
++                    value: 0
++                }],
++                popup: "Event logging ON",
++                undo_popup: "Event logging OFF",
 +                guard: -1,
 +                guard_fail_popup: ""
 +            }, 
@@ -33040,6 +34545,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    
 +        exit;
 +    }
++
++    // GNX-EVENT: by now, all the cells should have loaded
++    // so we can get to adding triggers
++    gnx_cell_triggers_load(arg0);
++
 +    if (variable_struct_exists(_manifest, "quests"))
 +        scr_gnx_load_quests(arg0, _manifest.quests);
 +
@@ -37343,7 +38853,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_quests.gml
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,2055 @@
+@@ -0,0 +1,2212 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -37466,6 +38976,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +        
 +        _k = ds_map_find_next(global.gnx_quest_events, _k);
 +    }
++
++    // GNX-EVENT: cell trigger conditions may name the late map mod's cells too, so we need to resolve them again.
++    gnx_cell_triggers_reresolve();
 +}
 +
 +function scr_gnx_load_quests(arg0, arg1)
@@ -37610,6 +39123,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +            }
 +            
 +            array_push(global.gnx_quest_triggers, _tdef);
++            // GNX-EVENT: a trigger on an event id listens on the event bus (e.g. a quest after milking 10 hathors)
++            gnx_events_quest_trigger_subscribe(_tdef);
++
 +            var _nconds = variable_struct_exists(_tdef, "conditions") ? array_length(_tdef.conditions) : 0;
 +            gnx_log_write(_log, "[GNX] trigger hook=" + _tdef.hook + " event=" + string(_tdef.event) + " conditions=" + string(_nconds) + "\n");
 +            _trigger_count++;
@@ -37747,7 +39263,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +/// (scr_gnx_eval_condition), which test T28 checks. A new type goes in both lists and gets its function.
 +function gnx_cond_types()
 +{
-+    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "has_item", "floor_gte", "tower_floor_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count"];
++    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "has_item", "floor_gte", "tower_floor_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count", "chance", "event_equals", "and", "or"];
 +}
 +
 +
@@ -37788,6 +39304,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +        case "unit_count":
 +        case "raid_won":
 +            return [];
++        case "event_equals":
++            return ["path", "value"];
++        case "chance":
++            return ["value"];
++        case "and":
++        case "or":
++            return ["conditions"];
 +    }
 +
 +    return undefined;
@@ -37829,6 +39352,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +            }
 +        }
 +    }
++
++    // GNX-EVENT: and / or (their nested conditions), event_equals (its path)
++    gnx_events_resolve_condition(arg0, arg1);
 +
 +    // GNX-FIX: cell_built, cell_occupied and cell_count need the cell's h_type; without it the condition never
 +    // matches (is_struct: a condition is an object; && = and, || = or, ! = not)
@@ -37984,11 +39510,80 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +        if (_cid != undefined)
 +            arg0.class = _cid;
 +    }
++
++    // GNX-EVENT: the event side effects (modify, emit, fire_event, mood, play_sound, one_of)
++    gnx_events_resolve_side_effect(arg0, arg1);
 +}
 +
 +
++// GNX-EVENT: emit and fire_event can set off each other
++// This prevents runaway
++// arg0 = the event
++// arg1 = mod folder
++function gnx_side_effect_depth_ok(arg0, arg1)
++{
++    if (global.gnx_se_depth < 8)
++        return true;
++
++    gnx_report_mod_error_once("se depth " + string(arg0), "Mod '" + string(arg1) + "': '" + string(arg0) + "' was set off 8 deep by emit / fire_event (a trigger that sets itself off?); the chain stops there");
++    return false;
++}
++
++
++// GNX-EVENT: one_of: the option picked at random by weight (default 1), or undefined (no option, all weights 0)
++function gnx_one_of_pick(arg0)
++{
++    if (!variable_struct_exists(arg0, "options") || !is_array(arg0.options))
++        return undefined;
++
++    var _total = 0;
++    var _w = array_create(array_length(arg0.options), 0);
++
++    for (var _i = 0; _i < array_length(arg0.options); _i++)
++    {
++        var _op = arg0.options[_i];
++
++        if (!is_struct(_op) || !variable_struct_exists(_op, "side_effects") || !is_array(_op.side_effects))
++            continue;
++
++        _w[_i] = 1;
++
++        if (variable_struct_exists(_op, "weight") && is_numeric(_op.weight) && _op.weight >= 0)
++            _w[_i] = _op.weight;
++
++        _total += _w[_i];
++    }
++
++    if (_total <= 0)
++        return undefined;
++
++    var _r = random(_total);
++    var _last = undefined;
++
++    for (var _i = 0; _i < array_length(_w); _i++)
++    {
++        if (_w[_i] <= 0)
++            continue;
++
++        _last = arg0.options[_i];
++
++        if (_r < _w[_i])
++            return _last;
++
++        _r -= _w[_i];
++    }
++
++    // rounding can leave _r at the very end
++    return _last;
++}
++
++
++// arg0 = hook name
++// GNX-EVENT: arg1 = ({ name, source, payload }) when the hook is an event id,
++// otherwise undefined for the legacy hooks (day_start, post_raid...)
 +function scr_gnx_check_triggers(arg0)
 +{
++    var arg1 = (argument_count > 1) ? argument[1] : undefined;
 +    var _n = array_length(global.gnx_quest_triggers);
 +    
 +    for (var _i = 0; _i < _n; _i++)
@@ -37999,6 +39594,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +            continue;
 +        
 +        var _pass = true;
++        // GNX-EVENT: the conditions see the event (arg1, for event_equals); the quest event fired below does not
++        var _prev_ctx = global.gnx_event_ctx;
++        global.gnx_event_ctx = arg1;
 +        
 +        if (variable_struct_exists(_trig, "conditions"))
 +        {
@@ -38014,15 +39612,24 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +            }
 +        }
 +        
++        global.gnx_event_ctx = undefined;
++
 +        if (_pass)
 +            scr_gnx_fire_event(_trig.event);
++
++        global.gnx_event_ctx = _prev_ctx;
 +    }
++
++    // GNX-EVENT: cell triggers on a legacy hook (event ids reach them through their own listener)
++    if (arg1 == undefined)
++        gnx_cell_triggers_run(arg0, undefined);
 +}
 +
 +
 +/// arg0 = the condition, arg1 = the mod's folder; GNX-BUILD: arg2 = the quest whose completion it is (its
 +/// build_count starts when the quest appeared), undefined elsewhere (triggers, raids, tools: the whole save)
 +/// GNX-MULTI: arg3 = the objective's place in a completion list (-1: a single completion)
++/// GNX-EVENT: the event a trigger runs for is global.gnx_event_ctx (undefined elsewhere: event_equals doesn't match)
 +function scr_gnx_eval_condition(arg0, arg1, arg2 = undefined, arg3 = -1)
 +{
 +    // GNX-FIX: a condition that is no object, or has no type, matches nothing (reading .type of it stopped the
@@ -38054,6 +39661,30 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +        return false;
 +
 +    return script_execute(_fn, arg0, arg1, arg2, arg3);
++}
++
++// condition "chance" (scr_gnx_eval_condition; GNX-EVENT: read in gnx_events_eval_condition)
++function gnx_condition_chance(arg0, arg1, arg2, arg3)
++{
++    return gnx_events_eval_condition(arg0, arg1, arg2, arg3);
++}
++
++// condition "event_equals" (scr_gnx_eval_condition; GNX-EVENT: read in gnx_events_eval_condition)
++function gnx_condition_event_equals(arg0, arg1, arg2, arg3)
++{
++    return gnx_events_eval_condition(arg0, arg1, arg2, arg3);
++}
++
++// condition "and" (scr_gnx_eval_condition; GNX-EVENT: read in gnx_events_eval_condition)
++function gnx_condition_and(arg0, arg1, arg2, arg3)
++{
++    return gnx_events_eval_condition(arg0, arg1, arg2, arg3);
++}
++
++// condition "or" (scr_gnx_eval_condition; GNX-EVENT: read in gnx_events_eval_condition)
++function gnx_condition_or(arg0, arg1, arg2, arg3)
++{
++    return gnx_events_eval_condition(arg0, arg1, arg2, arg3);
 +}
 +
 +// condition "state_equals" (scr_gnx_eval_condition)
@@ -38438,6 +40069,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +}
 +
 +
++// GNX-EVENT: a cell trigger's context ({ name, source, payload, observer }) is global.gnx_event_ctx
 +function scr_gnx_apply_side_effects(arg0, arg1)
 +{
 +    for (var _i = 0; _i < array_length(arg0); _i++)
@@ -38548,7 +40180,42 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +                }
 +
 +                break;
++
++            // GNX-EVENT: pop_up, modify, emit, fire_event, mood, play_sound, one_of (gnx_events_apply_side_effect);
++            // other types do nothing
++            default:
++                gnx_events_apply_side_effect(_se, arg1);
++                break;
 +        }
++    }
++}
++
++
++// GNX-EVENT:
++// the vanilla one compares the amount with 0 where we're using text...
++// arg0, arg1 = position,
++// arg2 = text
++// arg3 = spr_icon frame after it (-1 = none)
++function gnx_text_pop_up_create(arg0, arg1, arg2)
++{
++    var arg3 = (argument_count > 3) ? argument[3] : -1;
++    var _text = gnx_tr(string(arg2));
++    var _icon = arg3;
++
++    with (instance_create_depth(arg0, arg1, -2000, obj_empty))
++    {
++        text_info = _text;
++        y_spd = 1;
++        gui = false;
++        spr_pop = spr_icon;
++        image_speed = 0;
++        image_index = _icon;
++        var _text_length = string_width(text_info) + 1;
++        icon_x = _text_length + ((_icon != -1) ? (sprite_get_width(spr_icon) * 0.5) : 0);
++        shift_x = floor(_text_length * 0.5);
++        scr_empty_step = scr_icon_pop_up_step;
++        scr_empty_draw = scr_icon_pop_up_draw;
++        wait = 60;
 +    }
 +}
 +
@@ -44795,7 +46462,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tests.gml gml/gml_GlobalScript_s_gnx_tes
 diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_tools.gml
 --- gml_138/gml_GlobalScript_s_gnx_tools.gml
 +++ gml/gml_GlobalScript_s_gnx_tools.gml
-@@ -0,0 +1,1875 @@
+@@ -0,0 +1,1892 @@
 +// GNX: tools.json menus, actions, keybinds, continuous effects, GNX DEBUG
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -46006,9 +47673,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 +            break;
 +        
 +        default:
-+            var _log = gnx_log_open();
-+            gnx_log_write(_log, "[GNX-TOOL] unknown set_var key: " + _key + "\n");
-+            gnx_log_close(_log);
++            gnx_tool_set_var_other(_key, _v);
 +            break;
 +    }
 +    
@@ -46149,6 +47814,25 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 +    _loc.target = arg0.target;
 +    _loc.label = variable_struct_exists(arg0, "label") ? arg0.label : arg0.target;
 +    scr_gnx_create_travel_selector(_loc);
++}
++
++
++// GNX-EVENT: set_var keys that scr_gnx_exec_tool_action's own list doesn't have; an unknown key is logged
++// arg0 = the key, arg1 = the value
++function gnx_tool_set_var_other(arg0, arg1)
++{
++    switch (arg0)
++    {
++        case "gnx_debug_events":
++            global.gnx_debug_events = arg1 != 0;
++            break;
++
++        default:
++            var _log = gnx_log_open();
++            gnx_log_write(_log, "[GNX-TOOL] unknown set_var key: " + arg0 + "\n");
++            gnx_log_close(_log);
++            break;
++    }
 +}
 +
 +
@@ -49990,7 +51674,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
      global.base_raid_time = [2760, 3240, 4000, 5100, 4800];
      var _goblin_alpha_c = make_color_rgb(35, 101, 0);
      var _hobgoblin_alpha_c = make_color_rgb(11, 105, 183);
-@@ -167,12 +192,3269 @@
+@@ -167,12 +192,3288 @@
      scr_set_mon_range();
      scr_stage_raid_reward();
      scr_set_trade_list();
@@ -50001,6 +51685,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
 +    {
 +        perf: 0,
 +        verbose: 0,
++        events: 0,
 +        capture100: 0,
 +        free_floor_copy: 0,
 +        raid_routes: 0,
@@ -53114,11 +54799,29 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
 +    global.gnx_free_floor_copy = false;
 +    global.gnx_reload_pending = false;  // GNX-RELOAD: a reload asked for and not done yet
 +global.gnx_debug_verbose = false;
++    global.gnx_debug_events = false;  // GNX-EVENT: Sends event logs
++    global.gnx_state_listeners = false;  // GNX-EVENT: Is something listening to scene / phase events?
++    gnx_events_phase_names();
++    // GNX-EVENT: cell cache so that we're not constantly iterating
++    if (!variable_global_exists("gnx_cell_cache") || !ds_exists(global.gnx_cell_cache, ds_type_map))
++        global.gnx_cell_cache = ds_map_create();
++
++    global.gnx_cell_cache_frame = -1;
++    global.gnx_cell_cache_n = -1;
++    global.gnx_cell_triggers_by_hook = {};
++    global.gnx_se_depth = 0;  // GNX-EVENT: how deep emit / fire_event side effects have set each other off
++    global.gnx_event_ctx = undefined;  // GNX-EVENT: the event a cell trigger runs for (gnx_cell_triggers_run)
 +    global.gnx_trace_entities = false;
 +    global.gnx_perf_hud = false;
 +    global.gnx_perf_slots_drawn = 0;
 +    global.gnx_perf_mons_drawn = 0;
 +    global.gnx_perf_frame = 0;
++    // GNX-EVENT: per 120 frames, in the [GNX-PERF] line: events emitted, cell trigger runs and their time (us),
++    // time spent working out cell state changes (us)
++    global.gnx_perf_ev_n = 0;
++    global.gnx_perf_trig_n = 0;
++    global.gnx_perf_trig_us = 0;
++    global.gnx_perf_state_us = 0;
 +    global.gnx_scrollbar_dragging = false;
 +    global.gnx_scrollbar_drag_offset = 0;
 +    global.gnx_scrollbar_rect = -1;
@@ -53262,7 +54965,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
  }
  
  enum UnknownEnum
-@@ -183,42 +3465,9 @@
+@@ -183,42 +3484,9 @@
      Value_3,
      Value_4,
      Value_5,
@@ -57804,7 +59507,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
                          var _set_move = true;
                          
                          for (var i = 0; i < slot_data.max_mon_num; i++)
-@@ -553,6 +620,8 @@
+@@ -553,8 +620,14 @@
          }
      }
      
@@ -57812,8 +59515,14 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
 +    
      if (_set_spr)
          scr_set_mon_spr_data(mon_data.slot_id, -1);
++
++    // GNX-EVENT: gobbo takes a slot
++    if (_slot_width != -1 && gnx_is_live_inst(mon_data.slot_id))
++        gnx_emit("core:mon_enter", mon_data.slot_id, { mon: id, placement: mon_data.placement_num });
  }
-@@ -627,7 +696,35 @@
+ 
+ function scr_mon_num_edit(arg0, arg1, arg2, arg3)
+@@ -627,7 +700,35 @@
                  if (global.val.ogre.num[i] != -1)
                      _num += global.val.ogre.num[i];
              }
@@ -57850,7 +59559,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
              break;
      }
      
-@@ -687,7 +784,7 @@
+@@ -687,7 +788,7 @@
          {
              spd_b = 0.75;
              
@@ -58290,7 +59999,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
 +                        
 +                        // GNX-PROP: one event per monster that left (-1 = none was in that place)
 +                        if (_unit != -1 && _gnx_in)
-+                            gnx_cell_event(id, "mon_exit");
++                            gnx_cell_event(id, "mon_exit", { mon: _unit, placement: _placement });
 +                        
 +                        // POPRAWKA: jesli nic nie usunieto (np. zly numer miejsca), zdejmij wpis recznie - inaczej petla bez konca
 +                        if (array_length(h_unit_list) == _gnx_len)
@@ -58325,7 +60034,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
 +                
 +                // GNX-PROP: the props next to the cell can react to the monster leaving
 +                if (_unit != -1 && _gnx_in1)
-+                    gnx_cell_event(id, "mon_exit");
++                    gnx_cell_event(id, "mon_exit", { mon: _unit, placement: _placement });
              }
          }
          else
@@ -71198,8 +72907,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      {
 -        var _del = true;
 +        var _dbg_line = "[SHRINE-LAYERS] class=" + string(unit_data.class) + " phase=" + string(arg0) + " warstw=" + string(array_length(spr_slot));
-         
--        if ((arg0 == UnknownEnum.Value_0 || arg0 == UnknownEnum.Value_2 || arg0 == UnknownEnum.Value_3) && slot_data.h_step <= 2)
++        
 +        for (var _d = 0; _d < array_length(spr_slot); _d++)
 +        {
 +            if (!is_array(spr_slot[_d]))
@@ -71210,7 +72918,8 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +            _dbg_line += (" | typ" + string(spr_slot[_d][0]) + ": " + ((!is_struct(_ds) && sprite_exists(_ds)) ? sprite_get_name(_ds) : string(_ds)));
 +            _dbg_line += (" / c: " + ((!is_struct(_dc) && sprite_exists(_dc)) ? sprite_get_name(_dc) : string(_dc)));
 +        }
-+        
+         
+-        if ((arg0 == UnknownEnum.Value_0 || arg0 == UnknownEnum.Value_2 || arg0 == UnknownEnum.Value_3) && slot_data.h_step <= 2)
 +        var _dbg_f = gnx_log_open();
 +        gnx_log_write(_dbg_f, _dbg_line + "\n");
 +        gnx_log_close(_dbg_f);
@@ -71270,7 +72979,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  with (h_unit_list[0])
                      spr_type = spr_h_tent_ej_mon;
-@@ -602,25 +767,92 @@
+@@ -602,25 +767,100 @@
  
  function scr_slot_state()
  {
@@ -71292,7 +73001,8 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +    
 +    // GNX-PROP: scene state and art phase before the script, so what it changes can be told to the props
 +    // next to the cell (gnx_cell_state_events); only while some mod prop has reactions (&& = and)
-+    var _gnx_ev = variable_global_exists("gnx_react_props") && global.gnx_react_props > 0;
++    // GNX-EVENT: or something listens to scene / phase events (gnx_events_is_state_event), or event logging is on
++    var _gnx_ev = (variable_global_exists("gnx_react_props") && global.gnx_react_props > 0) || global.gnx_state_listeners || global.gnx_debug_events;
 +    var _gnx_cs0 = _gnx_ev ? slot_data.anim_struct.char_state : -1;
 +    var _gnx_ph0 = (_gnx_ev && variable_struct_exists(slot_data.anim_struct, "spr_type")) ? slot_data.anim_struct.spr_type : -1;
      
@@ -71365,11 +73075,18 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +    gnx_join_post();  // F58: the monsters of a tentacle cell they join
 +
 +    if (_gnx_ev)
++    {
++        // GNX-EVENT: timed for the [GNX-PERF] line
++        var _gnx_t0 = global.gnx_perf_enabled ? get_timer() : 0;
 +        gnx_cell_state_events(_gnx_cs0, _gnx_ph0);
++
++        if (global.gnx_perf_enabled)
++            global.gnx_perf_state_us += get_timer() - _gnx_t0;
++    }
  }
  
  function scr_shift_slot(arg0, arg1, arg2)
-@@ -654,7 +886,7 @@
+@@ -654,7 +894,7 @@
              {
                  array_push(global.unlock.breed, arg0);
                  _base_array = global.unlock.breed;
@@ -71378,7 +73095,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -670,7 +902,7 @@
+@@ -670,7 +910,7 @@
              {
                  array_push(global.unlock.utility, arg0);
                  _base_array = global.unlock.utility;
@@ -71387,7 +73104,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -686,7 +918,7 @@
+@@ -686,7 +926,7 @@
              {
                  array_push(global.unlock.pleasure, arg0);
                  _base_array = global.unlock.pleasure;
@@ -71396,7 +73113,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -702,7 +934,7 @@
+@@ -702,7 +942,7 @@
              {
                  array_push(global.unlock.b_breed, arg0);
                  _base_array = global.unlock.b_breed;
@@ -71405,7 +73122,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -718,7 +950,7 @@
+@@ -718,7 +958,7 @@
              {
                  array_push(global.unlock.b_utility, arg0);
                  _base_array = global.unlock.b_utility;
@@ -71414,7 +73131,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -734,7 +966,7 @@
+@@ -734,7 +974,7 @@
              {
                  array_push(global.unlock.b_other, arg0);
                  _base_array = global.unlock.b_other;
@@ -71423,7 +73140,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -750,7 +982,7 @@
+@@ -750,7 +990,7 @@
              {
                  array_push(global.unlock.t_breed, arg0);
                  _base_array = global.unlock.t_breed;
@@ -71432,7 +73149,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _set = true;
              }
          }
-@@ -766,14 +998,60 @@
+@@ -766,14 +1006,60 @@
              {
                  array_push(global.unlock.t_utility, arg0);
                  _base_array = global.unlock.t_utility;
@@ -71495,7 +73212,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      {
          slot_type: arg0,
          prop_type: -1,
-@@ -783,9 +1061,10 @@
+@@ -783,9 +1069,10 @@
      scr_check_add_guide(arg0);
      
      if (arg1)
@@ -71509,7 +73226,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  }
  
  function scr_add_new_prop_type(arg0, arg1)
-@@ -803,7 +1082,7 @@
+@@ -803,7 +1090,7 @@
              _set = true;
              array_push(global.unlock.edit_top, arg0);
              _base_array = global.unlock.edit_top;
@@ -71518,7 +73235,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
      
-@@ -820,7 +1099,7 @@
+@@ -820,7 +1107,7 @@
              _set = true;
              array_push(global.unlock.edit_mid, arg0);
              _base_array = global.unlock.edit_mid;
@@ -71527,7 +73244,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
      
-@@ -837,7 +1116,7 @@
+@@ -837,7 +1124,7 @@
              _set = true;
              array_push(global.unlock.edit_bot, arg0);
              _base_array = global.unlock.edit_bot;
@@ -71536,7 +73253,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
      
-@@ -853,9 +1132,9 @@
+@@ -853,9 +1140,9 @@
      ds_list_add(global.new_button_list, _data);
      
      if (arg1)
@@ -71548,7 +73265,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  }
  
  function scr_add_new_between_type(arg0, arg1)
-@@ -868,12 +1147,12 @@
+@@ -868,12 +1155,12 @@
      {
          if (arg0 == _order_array[i])
          {
@@ -71564,7 +73281,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _set = true;
          }
      }
-@@ -888,9 +1167,9 @@
+@@ -888,9 +1175,9 @@
      ds_list_add(global.new_button_list, _data);
      
      if (arg1)
@@ -71576,7 +73293,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  }
  
  function scr_rearrange_buttons(arg0, arg1, arg2)
-@@ -915,51 +1194,61 @@
+@@ -915,51 +1202,61 @@
      
      switch (arg0)
      {
@@ -71650,7 +73367,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              global.unlock.edit_bot = _array;
              break;
      }
-@@ -986,179 +1275,263 @@
+@@ -986,179 +1283,263 @@
      {
          switch (slot_data.slot_type)
          {
@@ -71841,11 +73558,13 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 -                            
 +                        case 38:
 +                            _gnx_hardcoded_req = 12;
-+                            break;
-+                        
+                             break;
+                         
+-                        case UnknownEnum.Value_39:
+-                            if (_unit_data.class != UnknownEnum.Value_8)
 +                        case 39:
 +                            _gnx_hardcoded_req = 8;
-                             break;
++                            break;
 +                    }
 +                    
 +                    var _gnx_req = _gnx_hardcoded_req;
@@ -71861,9 +73580,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +                    if (_gnx_req != -1)
 +                    {
 +                        var _class_ok = false;
-                         
--                        case UnknownEnum.Value_39:
--                            if (_unit_data.class != UnknownEnum.Value_8)
++                        
 +                        if (is_array(_gnx_req))
 +                        {
 +                            for (var _ri = 0; _ri < array_length(_gnx_req); _ri++)
@@ -71978,7 +73695,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _start_pos = max(0, arg0 - (arg1 * 2));
      var _end_pos = arg0 + (arg1 * 2);
      var _dist = (_end_pos - _start_pos) + 1;
-@@ -1170,7 +1543,7 @@
+@@ -1170,7 +1551,7 @@
          var _c_pos = _start_pos + i;
          var _slot_id = ds_list_find_value(global.slot_list[arg2], _c_pos);
          
@@ -71987,7 +73704,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          {
              if (abs(arg0 - _c_pos) < _slot_dist)
              {
-@@ -1187,7 +1560,7 @@
+@@ -1187,7 +1568,7 @@
  {
      var _start_id = -1;
      var _flip = -1;
@@ -71996,7 +73713,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _set_mon = false;
      var _carry_exe = -1;
      var _floor = slot_data.slot_floor;
-@@ -1203,6 +1576,13 @@
+@@ -1203,6 +1584,13 @@
          {
              var _c_slot_id = id;
              
@@ -72010,7 +73727,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              if (unit_data.preg != -1)
              {
                  for (var i = 0; i < _count; i++)
-@@ -1211,7 +1591,7 @@
+@@ -1211,7 +1599,7 @@
                      _flip *= -1;
                      var _t_slot_id = ds_list_find_value(global.slot_list[_floor], _t_pos);
                      
@@ -72019,7 +73736,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                      {
                          i = _count;
                          _set_mon = true;
-@@ -1229,7 +1609,7 @@
+@@ -1229,7 +1617,7 @@
                          _flip *= -1;
                          var _t_slot_id = ds_list_find_value(global.slot_list[_floor], _t_pos);
                          
@@ -72028,7 +73745,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          {
                              i = _count;
                              _set_mon = true;
-@@ -1246,7 +1626,7 @@
+@@ -1246,7 +1634,7 @@
                          _flip *= -1;
                          var _t_slot_id = ds_list_find_value(global.slot_list[_floor], _t_pos);
                          
@@ -72037,7 +73754,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          {
                              i = _count;
                              _set_mon = true;
-@@ -1259,19 +1639,23 @@
+@@ -1259,19 +1647,23 @@
                  {
                      switch (unit_data.class)
                      {
@@ -72067,7 +73784,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                      if (_cell_spe != -1)
                      {
                          for (var i = 0; i < _count; i++)
-@@ -1280,7 +1664,7 @@
+@@ -1280,7 +1672,7 @@
                              _flip *= -1;
                              var _t_slot_id = ds_list_find_value(global.slot_list[_floor], _t_pos);
                              
@@ -72076,7 +73793,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                              {
                                  i = _count;
                                  _set_mon = true;
-@@ -1297,7 +1681,7 @@
+@@ -1297,7 +1689,7 @@
                              _flip *= -1;
                              var _t_slot_id = ds_list_find_value(global.slot_list[_floor], _t_pos);
                              
@@ -72085,7 +73802,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                              {
                                  i = _count;
                                  _set_mon = true;
-@@ -1332,7 +1716,8 @@
+@@ -1332,7 +1724,8 @@
                  _flip *= -1;
                  var _c_slot_id = ds_list_find_value(global.slot_list[_floor], _c_pos);
                  
@@ -72095,7 +73812,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  {
                      if (_c_slot_id.slot_data.allow_preg)
                      {
-@@ -1359,7 +1744,7 @@
+@@ -1359,7 +1752,7 @@
                                          }
                                      }
                                      
@@ -72104,7 +73821,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                      {
                                          _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                          
-@@ -1387,22 +1772,25 @@
+@@ -1387,22 +1780,25 @@
                          
                          switch (_c_slot_id.unit_data.class)
                          {
@@ -72137,7 +73854,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                  if (!_c_slot_id.unit_data.milk)
                                  {
                                      if (_cell_spe != -1)
-@@ -1428,7 +1816,7 @@
+@@ -1428,7 +1824,7 @@
                                                      }
                                                  }
                                                  
@@ -72146,7 +73863,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1465,7 +1853,7 @@
+@@ -1465,7 +1861,7 @@
                                                      }
                                                  }
                                                  
@@ -72155,7 +73872,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1489,7 +1877,7 @@
+@@ -1489,7 +1885,7 @@
                                  
                                  break;
                              
@@ -72164,7 +73881,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                  if (!_c_slot_id.unit_data.milk)
                                  {
                                      if (_cell_spe != -1)
-@@ -1515,7 +1903,7 @@
+@@ -1515,7 +1911,7 @@
                                                      }
                                                  }
                                                  
@@ -72173,7 +73890,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1552,7 +1940,7 @@
+@@ -1552,7 +1948,7 @@
                                                      }
                                                  }
                                                  
@@ -72182,7 +73899,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1576,8 +1964,8 @@
+@@ -1576,8 +1972,8 @@
                                  
                                  break;
                              
@@ -72193,7 +73910,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                  {
                                      if (_c_slot_id.unit_data.milk)
                                      {
-@@ -1602,7 +1990,7 @@
+@@ -1602,7 +1998,7 @@
                                                      }
                                                  }
                                                  
@@ -72202,7 +73919,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1646,7 +2034,7 @@
+@@ -1646,7 +2042,7 @@
                                                      }
                                                  }
                                                  
@@ -72211,7 +73928,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1692,7 +2080,7 @@
+@@ -1692,7 +2088,7 @@
                                                          }
                                                      }
                                                      
@@ -72220,7 +73937,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                      {
                                                          _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                          
-@@ -1729,7 +2117,7 @@
+@@ -1729,7 +2125,7 @@
                                                          }
                                                      }
                                                      
@@ -72229,7 +73946,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                      {
                                                          _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                          
-@@ -1753,8 +2141,8 @@
+@@ -1753,8 +2149,8 @@
                                  
                                  break;
                              
@@ -72240,7 +73957,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                  {
                                      if (_c_slot_id.unit_data.milk)
                                      {
-@@ -1779,7 +2167,7 @@
+@@ -1779,7 +2175,7 @@
                                                      }
                                                  }
                                                  
@@ -72249,7 +73966,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1823,7 +2211,7 @@
+@@ -1823,7 +2219,7 @@
                                                      }
                                                  }
                                                  
@@ -72258,7 +73975,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1869,7 +2257,7 @@
+@@ -1869,7 +2265,7 @@
                                                          }
                                                      }
                                                      
@@ -72267,7 +73984,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                      {
                                                          _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                          
-@@ -1906,7 +2294,7 @@
+@@ -1906,7 +2302,7 @@
                                                          }
                                                      }
                                                      
@@ -72276,7 +73993,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                      {
                                                          _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                          
-@@ -1930,7 +2318,7 @@
+@@ -1930,7 +2326,7 @@
                                  
                                  break;
                              
@@ -72285,7 +74002,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                  if (!_c_slot_id.unit_data.milk)
                                  {
                                      if (_cell_spe != -1)
-@@ -1956,7 +2344,7 @@
+@@ -1956,7 +2352,7 @@
                                                      }
                                                  }
                                                  
@@ -72294,7 +74011,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -1993,7 +2381,7 @@
+@@ -1993,7 +2389,7 @@
                                                      }
                                                  }
                                                  
@@ -72303,7 +74020,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                                                  {
                                                      _slot_pos_dist = abs(x - _c_slot_id.x) + abs(_c_slot_id.x - _t_slot_id.x);
                                                      
-@@ -2022,12 +2410,43 @@
+@@ -2022,12 +2418,43 @@
              }
          }
      }
@@ -72316,11 +74033,11 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +        if (_gnx_home != -1)
 +            _slot_pos[1] = _gnx_home;
 +    }
-+    
+     
 +    // POPRAWKA (GNX): klasa z "only_listed_cells" zostaje w miejscu, jesli cel jej nie wymienia
 +    if (_set_mon && !gnx_class_cell_listed_ok(_slot_pos[1].slot_data.h_type, _slot_pos[0].unit_data.class))
 +        _set_mon = false;
-     
++    
 +    // GNX-UG: last guard: neither end of a transfer may be a cell the hobgoblins leave alone
 +    // F58: except a monster's child to be born out of a cell monsters join (gnx_join_carry_out)
 +    if (_set_mon && ((gnx_cell_no_transfer(_slot_pos[0].slot_data.h_type) && !gnx_join_carry_out(_slot_pos[0])) || gnx_cell_no_transfer(_slot_pos[1].slot_data.h_type)))
@@ -72347,7 +74064,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      }
      
      return _carry_exe;
-@@ -2037,13 +2456,27 @@
+@@ -2037,13 +2464,27 @@
  {
      var _carry = scr_check_carry_slot_range(arg0);
      
@@ -72376,7 +74093,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          if (_door != -1)
          {
              _x = _door.x + floor(_door.image_xscale * 0.5);
-@@ -2051,15 +2484,24 @@
+@@ -2051,15 +2492,24 @@
              var _slot_pos = ds_list_find_index(global.slot_list[_floor], id);
              var _c_slot_id = _carry[0];
              var _t_slot_id = _carry[1];
@@ -72403,7 +74120,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  mon_data.mood_timer = 180;
                  scr_mood_value_set(-0.25);
              }
-@@ -2081,7 +2523,7 @@
+@@ -2081,7 +2531,7 @@
                  scr_create_slot_head(false, id);
              }
              
@@ -72412,7 +74129,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              slot_data.anim_struct.ff = true;
          }
      }
-@@ -2089,7 +2531,7 @@
+@@ -2089,7 +2539,7 @@
  
  function scr_check_clean_range(arg0)
  {
@@ -72421,7 +74138,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _floor = slot_data.slot_floor;
      var _pos = ds_list_find_index(global.slot_list[_floor], id);
      var _start_pos = max(0, _pos - (arg0 * 2));
-@@ -2102,14 +2544,17 @@
+@@ -2102,14 +2552,17 @@
          var _c_pos = _start_pos + i;
          var _slot_id = ds_list_find_value(global.slot_list[_floor], _c_pos);
          
@@ -72441,7 +74158,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  
                  clean_id = instance_create_depth(x + _shift_x, y, -761, obj_clean);
                  
-@@ -2119,8 +2564,10 @@
+@@ -2119,8 +2572,10 @@
                      shift_x = _shift_x;
                      var _width;
                      
@@ -72453,7 +74170,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                      else
                          _width = 77;
                      
-@@ -2156,37 +2603,39 @@
+@@ -2156,37 +2611,39 @@
      }
  }
  
@@ -72505,7 +74222,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              var _hob = true;
              var _slot_ar = [false, false, false];
              var _ar = [];
-@@ -2206,12 +2655,12 @@
+@@ -2206,12 +2663,12 @@
                  _place = choose(0, 1);
              
              if (_place != 0)
@@ -72521,7 +74238,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              var _slot_ar = [false, false];
              var _ar = [];
              
-@@ -2227,8 +2676,8 @@
+@@ -2227,8 +2684,8 @@
              _place = _ar[irandom_range(0, array_length(_ar) - 1)];
              break;
          
@@ -72532,7 +74249,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              var _slot_ar = [false, false];
              var _ar = [];
              
-@@ -2244,13 +2693,13 @@
+@@ -2244,13 +2701,13 @@
              _place = _ar[irandom_range(0, array_length(_ar) - 1)];
              break;
          
@@ -72548,7 +74265,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _place = 0;
              }
              else if (slot_data.mon_placement[0] == -1)
-@@ -2264,27 +2713,127 @@
+@@ -2264,27 +2721,127 @@
              
              break;
          
@@ -72686,7 +74403,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      if (_exists)
      {
          var _a = irandom_range(0, array_length(_type_ar) - 1);
-@@ -2297,8 +2846,164 @@
+@@ -2297,8 +2854,164 @@
      }
  }
  
@@ -72851,7 +74568,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _num = array_length(h_unit_list);
      
      if (_num < slot_data.max_mon_num && !slot_data.carry)
-@@ -2308,7 +3013,9 @@
+@@ -2308,7 +3021,9 @@
          if (slot_data.h_wait <= 0)
          {
              slot_data.h_wait = irandom_range(240, 360);
@@ -72862,7 +74579,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              
              if (_ar != -1)
              {
-@@ -2322,13 +3029,22 @@
+@@ -2322,13 +3037,22 @@
                  {
                      with (obj_mon)
                      {
@@ -72887,7 +74604,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                              break;
                          }
                      }
-@@ -2340,7 +3056,7 @@
+@@ -2340,7 +3064,7 @@
                      var _y = y;
                      var _door = -1;
                      
@@ -72896,7 +74613,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                      {
                          _door = scr_find_nearest_door(_x, _y, _floor);
                      }
-@@ -2420,17 +3136,21 @@
+@@ -2420,17 +3144,21 @@
          
          if (unit_data.scr_wait >= 240)
          {
@@ -72922,7 +74639,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _floor = arg0.slot_data.slot_floor;
      var _pos = ds_list_find_index(global.slot_list[_floor], arg0);
      var _start_pos = max(0, _pos - (arg1 * 2));
-@@ -2446,8 +3166,21 @@
+@@ -2446,8 +3174,21 @@
          var _c_pos = _start_pos + i;
          var _slot_id = ds_list_find_value(global.slot_list[_floor], _c_pos);
          
@@ -72946,7 +74663,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              var _num = array_length(_slot_id.h_unit_list);
              
              if (abs(_pos - _c_pos) < _slot_dist)
-@@ -2456,7 +3189,7 @@
+@@ -2456,7 +3197,7 @@
                  
                  switch (_slot_id.slot_data.h_type)
                  {
@@ -72955,7 +74672,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          _check = true;
                          
                          if (_num == 1)
-@@ -2467,10 +3200,10 @@
+@@ -2467,10 +3208,10 @@
                          
                          break;
                      
@@ -72968,7 +74685,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          {
                              _slot_dist = abs(_pos - _c_pos);
                              _target_id = _slot_id;
-@@ -2478,10 +3211,10 @@
+@@ -2478,10 +3219,10 @@
                          
                          break;
                      
@@ -72981,7 +74698,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          {
                              _slot_dist = abs(_pos - _c_pos);
                              _target_id = _slot_id;
-@@ -2509,7 +3242,7 @@
+@@ -2509,7 +3250,7 @@
  {
      var _exists = false;
      
@@ -72990,7 +74707,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          _exists = true;
      
      if (_exists)
-@@ -2521,13 +3254,19 @@
+@@ -2521,13 +3262,19 @@
  
  function scr_check_frog_unit_swap(arg0)
  {
@@ -73011,7 +74728,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0 && _unit_data.preg == -1 && !_unit_data.milk)
-@@ -2535,7 +3274,7 @@
+@@ -2535,7 +3282,7 @@
              
              break;
          
@@ -73020,7 +74737,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0 && _unit_data.preg == -1 && !_unit_data.milk)
-@@ -2543,7 +3282,7 @@
+@@ -2543,7 +3290,7 @@
              
              break;
          
@@ -73029,7 +74746,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0)
-@@ -2558,7 +3297,7 @@
+@@ -2558,7 +3305,7 @@
              
              break;
          
@@ -73038,7 +74755,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0)
-@@ -2573,12 +3312,28 @@
+@@ -2573,12 +3320,28 @@
              
              break;
          
@@ -73068,7 +74785,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      if (!_slot && slot_data.allow_preg)
      {
          if (floor(_unit_data.preg_c) == 0 && _unit_data.preg == -1)
-@@ -2587,7 +3342,7 @@
+@@ -2587,7 +3350,7 @@
      
      if (_scr_check != -1)
      {
@@ -73077,7 +74794,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          var _floor = slot_data.slot_floor;
          var _h_type = slot_data.h_type;
          var _pos = ds_list_find_index(global.slot_list[_floor], id);
-@@ -2602,7 +3357,7 @@
+@@ -2602,7 +3365,7 @@
              var _c_pos = _start_pos + i;
              var _slot_id = ds_list_find_value(global.slot_list[_floor], _c_pos);
              
@@ -73086,7 +74803,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  i = _dist;
                  _frog = true;
-@@ -2623,8 +3378,8 @@
+@@ -2623,8 +3386,8 @@
                  ds_list_set(global.unit_list, _swap_pos, -1);
                  scr_insert_unit_to_list(_unit_data, _swap_pos, -1);
                  var _button = scr_reset_single_unit_window(_swap_pos);
@@ -73097,7 +74814,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  scr_create_slot_head(true, id);
                  scr_swap_emitter(x + round(image_xscale * 0.5), y - 30, false);
                  scr_swap_emitter(_button.x, _button.y, true);
-@@ -2641,7 +3396,7 @@
+@@ -2641,7 +3404,7 @@
      var _class = arg0.class;
      var _same_check = false;
      
@@ -73106,7 +74823,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          _hold_pos = obj_control.hold_id.button_num;
      
      for (var i = 0; i < _num; i++)
-@@ -2662,14 +3417,14 @@
+@@ -2662,14 +3425,14 @@
          {
              var _pris_unit = ds_list_find_value(global.unit_list, i);
              
@@ -73123,7 +74840,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      return _swap_pos;
  }
  
-@@ -2681,18 +3436,27 @@
+@@ -2681,18 +3444,27 @@
      var _class = arg0.class;
      var _same_check = false;
      var _tent = false;
@@ -73154,7 +74871,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          {
              _swap_pos = i;
              i = _num;
-@@ -2700,13 +3464,13 @@
+@@ -2700,13 +3472,13 @@
          }
      }
      
@@ -73170,7 +74887,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  _swap_pos = i;
                  i = _num;
-@@ -2725,7 +3489,7 @@
+@@ -2725,7 +3497,7 @@
      var _class = arg0.class;
      var _same_check = false;
      
@@ -73179,7 +74896,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          _hold_pos = obj_control.hold_id.button_num;
      
      for (var i = 0; i < _num; i++)
-@@ -2746,7 +3510,7 @@
+@@ -2746,7 +3518,7 @@
          {
              var _pris_unit = ds_list_find_value(global.unit_list, i);
              
@@ -73188,7 +74905,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  _swap_pos = i;
                  i = _num;
-@@ -2773,23 +3537,30 @@
+@@ -2773,23 +3545,30 @@
          }
          else
          {
@@ -73225,7 +74942,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
      
-@@ -2804,23 +3575,30 @@
+@@ -2804,23 +3583,30 @@
          }
          else
          {
@@ -73262,7 +74979,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
  }
-@@ -2832,67 +3610,94 @@
+@@ -2832,67 +3618,94 @@
      
      switch (arg0.slot_data.slot_type)
      {
@@ -73339,9 +75056,8 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 -        case UnknownEnum.Value_2:
 +        // POPRAWKA: sciany celi XL
 +        case 6:
-             switch (arg1)
-             {
--                case UnknownEnum.Value_4:
++            switch (arg1)
++            {
 +                case 0:
 +                    _spr = spr_xl_slot_back;
 +                    _base_type = 0;
@@ -73366,8 +75082,9 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +            break;
 +
 +        case 2:
-+            switch (arg1)
-+            {
+             switch (arg1)
+             {
+-                case UnknownEnum.Value_4:
 +                case 4:
                      _spr = spr_tent_back_full;
 -                    _base_type = UnknownEnum.Value_5;
@@ -73379,7 +75096,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              break;
      }
      
-@@ -2929,35 +3734,167 @@
+@@ -2929,35 +3742,167 @@
      ds_list_destroy(_new_list_1);
      ds_list_destroy(_new_list_2);
      
@@ -73389,8 +75106,9 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +    gnx_ug_swap_extra(arg0, arg1);
 +    var _ynew = gnx_ug_floor_offsets();
 +    
-+    with (obj_slot)
-+    {
+     with (obj_slot)
+     {
+-        if (slot_data.slot_floor == arg0)
 +        var _of = clamp(slot_data.slot_floor, 0, array_length(_yold) - 1);
 +        // ? : picks the floor this slot ends up on (arg0 <-> arg1, others stay)
 +        var _nf = (_of == arg0) ? arg1 : ((_of == arg1) ? arg0 : _of);
@@ -73407,13 +75125,16 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +        
 +        // only monsters standing on a floor (the index must exist in the offset arrays)
 +        if (_of >= 0 && _of < array_length(_yold))
-+        {
+         {
+-            slot_data.slot_floor = arg1;
+-            y += (140 * (arg1 - arg0));
 +            var _nf = (_of == arg0) ? arg1 : ((_of == arg1) ? arg0 : _of);
 +            var _dy = _ynew[_nf] - _yold[_of];
 +            mon_data.mon_floor = _nf;
 +            y += _dy;
 +            mon_data.yto += _dy;
-+        }
+         }
+-        else if (slot_data.slot_floor == arg1)
 +    }
 +}
 +
@@ -73476,38 +75197,39 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +    var _n = global.val.floor + 1;
 +    var _need = array_create(_n, 0);
 +    
-     with (obj_slot)
-     {
--        if (slot_data.slot_floor == arg0)
++    with (obj_slot)
++    {
 +        var _f = slot_data.slot_floor;
 +        
 +        // && = and: GameMaker stops at the first false part, so h_type is only read where it exists
 +        if (_f >= 0 && _f < _n && variable_struct_exists(slot_data, "h_type") && slot_data.h_type != -1)
          {
--            slot_data.slot_floor = arg1;
--            y += (140 * (arg1 - arg0));
+-            slot_data.slot_floor = arg0;
+-            y += (-140 * (arg1 - arg0));
 +            var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
 +            
 +            if (_c != undefined && variable_struct_exists(_c.physical, "gnx_ug_extra"))
 +                _need[_f] = max(_need[_f], _c.physical.gnx_ug_extra);
          }
--        else if (slot_data.slot_floor == arg1)
-+    }
-+    
-+    var _same = true;
-+    
-+    for (var i = 0; i < _n; i++)
-+    {
-+        if (_need[i] != gnx_floor_extra(i))
-         {
--            slot_data.slot_floor = arg0;
--            y += (-140 * (arg1 - arg0));
-+            _same = false;
-+            break;
-         }
      }
      
 -    with (obj_mon)
++    var _same = true;
++    
++    for (var i = 0; i < _n; i++)
+     {
+-        if (mon_data.mon_floor == arg0)
++        if (_need[i] != gnx_floor_extra(i))
+         {
+-            mon_data.mon_floor = arg1;
+-            y += (140 * (arg1 - arg0));
+-            mon_data.yto += 140 * (arg1 - arg0);
++            _same = false;
++            break;
+         }
+-        else if (mon_data.mon_floor == arg1)
++    }
++    
 +    if (_same)
 +        exit;
 +    
@@ -73516,15 +75238,14 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +    var _ynew = gnx_ug_floor_offsets();
 +    
 +    with (obj_slot)
-     {
--        if (mon_data.mon_floor == arg0)
++    {
 +        var _f = slot_data.slot_floor;
 +        
 +        if (_f >= 0 && _f < _n)
          {
--            mon_data.mon_floor = arg1;
--            y += (140 * (arg1 - arg0));
--            mon_data.yto += 140 * (arg1 - arg0);
+-            mon_data.mon_floor = arg0;
+-            y += (-140 * (arg1 - arg0));
+-            mon_data.yto += -140 * (arg1 - arg0);
 +            var _dy = _ynew[_f] - _yold[_f];
 +            
 +            if (_dy != 0)
@@ -73533,16 +75254,12 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +                gnx_ug_move_attached(_dy);
 +            }
          }
--        else if (mon_data.mon_floor == arg1)
-+    }
+     }
 +    
 +    with (obj_mon)
 +    {
 +        if (variable_instance_exists(id, "mon_data") && is_struct(mon_data))
-         {
--            mon_data.mon_floor = arg0;
--            y += (-140 * (arg1 - arg0));
--            mon_data.yto += -140 * (arg1 - arg0);
++        {
 +            var _f = mon_data.mon_floor;
 +            
 +            if (_f >= 0 && _f < _n)
@@ -73553,8 +75270,8 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +                if (variable_struct_exists(mon_data, "yto"))
 +                    mon_data.yto += _dy;
 +            }
-         }
-     }
++        }
++    }
 +    
 +    var _l = gnx_log_open();
 +    gnx_log_write(_l, "[GNX-UG] floor bands now: " + string(_need) + "\n");
@@ -73562,7 +75279,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  }
  
  function scr_slot_anim_base()
-@@ -2978,49 +3915,3 @@
+@@ -2978,49 +3923,3 @@
              bar_glow_rep = 0;
      }
  }
@@ -82856,7 +84573,7 @@ diff -uN gml_138/gml_Object_obj_bg_Draw_0.gml gml/gml_Object_obj_bg_Draw_0.gml
 diff -uN gml_138/gml_Object_obj_control_Step_0.gml gml/gml_Object_obj_control_Step_0.gml
 --- gml_138/gml_Object_obj_control_Step_0.gml
 +++ gml/gml_Object_obj_control_Step_0.gml
-@@ -1 +1,137 @@
+@@ -1 +1,141 @@
 +if (global.gnx_multimap_enabled && variable_global_exists("gnx_trigger_load") && global.gnx_trigger_load)
 +{
 +    global.gnx_trigger_load = false;
@@ -82981,12 +84698,16 @@ diff -uN gml_138/gml_Object_obj_control_Step_0.gml gml/gml_Object_obj_control_St
 +        var _mt = instance_number(obj_mon) * 120;
 +        var _pct = (_st > 0) ? string(round(((_st - _sd) / _st) * 100)) : "0";
 +        var _f = gnx_log_open();
-+        gnx_log_write(_f, "[GNX-PERF] slots=" + string(_sd) + "/" + string(_st) + " culled=" + _pct + "% mons=" + string(_md) + "/" + string(_mt) + " fps=" + string(fps) + " fps_real=" + string(fps_real) + " inst=" + string(instance_count) + " slot=" + string(instance_number(obj_slot)) + " mon=" + string(instance_number(obj_mon)) + " btn=" + string(instance_number(obj_button)) + " empty=" + string(instance_number(obj_empty)));
++        gnx_log_write(_f, "[GNX-PERF] slots=" + string(_sd) + "/" + string(_st) + " culled=" + _pct + "% mons=" + string(_md) + "/" + string(_mt) + " fps=" + string(fps) + " fps_real=" + string(fps_real) + " inst=" + string(instance_count) + " slot=" + string(instance_number(obj_slot)) + " mon=" + string(instance_number(obj_mon)) + " btn=" + string(instance_number(obj_button)) + " empty=" + string(instance_number(obj_empty)) + " ev=" + string(global.gnx_perf_ev_n) + " trig=" + string(global.gnx_perf_trig_n) + " trig_ms=" + string_format(global.gnx_perf_trig_us / 1000, 1, 2) + " state_ms=" + string_format(global.gnx_perf_state_us / 1000, 1, 2));
 +        gnx_log_writeln(_f);
 +        gnx_log_close(_f);
 +        global.gnx_perf_slots_drawn = 0;
 +        global.gnx_perf_mons_drawn = 0;
 +        global.gnx_perf_frame = 0;
++        global.gnx_perf_ev_n = 0;
++        global.gnx_perf_trig_n = 0;
++        global.gnx_perf_trig_us = 0;
++        global.gnx_perf_state_us = 0;
 +    }
 +}
 +

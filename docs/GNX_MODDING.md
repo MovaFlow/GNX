@@ -36,6 +36,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.5.x
 - [26. Checking your mod: schemas and check_mod.py](#26-checking-your-mod-schemas-and-check_modpy)
 - [27. Raid stages (raids.json)](#27-raid-stages-raidsjson)
 - [28. Custom monster types (monsters.json)](#28-custom-monster-types-monstersjson)
+- [29. Cell triggers: reacting to events](#29-cell-triggers-reacting-to-events)
 - [Appendix A. Vanilla IDs and cell list](#appendix-a-vanilla-ids-and-cell-list)
 - [Appendix B. Troubleshooting](#appendix-b-troubleshooting)
 - [Appendix C. Old monster keys](#appendix-c-old-monster-keys)
@@ -1765,6 +1766,7 @@ A standard-size breeding cell that reuses the vanilla WALL 1 body pose, with its
 | `sfx_type` | Sound set ([§18](#18-sounds-soundsjson)). | text | none |
 | `tent_spr`, `milk_spr`, `infant_spr`, `band_spr` | Tentacle, milk overlay, newborn and floor band of an underground cell ([§24](#24-underground-cells), new in 1.5). | object or sprite | GNX parts |
 | `sprites` | The cell's sprite list ([§5](#5-sprites)). `wall` and `wall_2` are drawn automatically ([8.7](#87-sprites-and-the-wall-key)). | object | none |
+| `triggers` | What the cell does when something happens: a scene starts, a monster leaves ([§29](#29-cell-triggers-reacting-to-events)). New in 1.5.6. | object | none |
 
 ### 8.3 h_type: the cell's ID
 
@@ -4062,6 +4064,7 @@ A button list whose buttons include one starting with `create_unit` (also in you
 |---|---|
 | PERF LOG | `Perf logging ON (gnx_debug.txt)`: a performance line every 120 frames (about 2 seconds). |
 | VERBOSE | `Verbose debug logging ON`: many extra trace lines; use it when a cell or class draws wrong. |
+| EVENTS | `Event logging ON (gnx_debug.txt)`: one `[GNX-EVENT] <name> from <source> listeners=<N>` line per event GNX emits (`core:mon_enter`, `core:scene_start` ...), then its payload and the source cell's `slot_data` / `unit_data`. Use it to see which events fire and what a trigger on them can read. |
 | RELOAD MODS | A button, not a switch. Saves the game to the autosave slot, reads every mod's files again (JSON, sprites, sounds) and loads the autosave back, without the menu: edit a mod, press it, see the change. Refused while a raid is out or during a trip. The autosave it replaces is kept as `save_file_a.json.bak_reload`. The previous load's images and sounds stay in memory (a cell loaded back mid-scene can still show one until its next phase), so restart the game after many reloads. |
 | NEW VOICES | A button, not a switch. Gives every captive (prison, cage, cells) a new moan voice, picked as when she first got one: her class's `voice_map` / `voice_bank` when it has one, otherwise a random voice; bosses always random. Use it after installing or updating a moan mod: captives keep the voice they got, so new voices are otherwise heard only from new captives. A captive whose voice belongs to a removed mod gets a new one by herself. Needs at least one sound mod. |
 | FREE COPY | `Floor copies are free`: COPY DOWN in a floor's FLOOR menu (on its starting pillar) costs nothing. |
@@ -4212,7 +4215,7 @@ An action is an object with a `type` and the fields it needs. GNX knows **40** a
 | `set_var` key | Meaning |
 |---|---|
 | `w_spd` | Game speed, clamped to 0–10 |
-| `gnx_perf_enabled`, `gnx_debug_verbose`, `gnx_force_capture_100`, `gnx_free_floor_copy`, `gnx_raid_routes`, `gnx_trace_entities`, `gnx_perf_hud`, `gnx_cull_step_off`, `gnx_econ_on` | The GNX DEBUG switches ([§17.3](#173-built-in-menus-spawn-and-gnx-debug)): `0` = off, any other number = on. |
+| `gnx_perf_enabled`, `gnx_debug_verbose`, `gnx_debug_events`, `gnx_force_capture_100`, `gnx_free_floor_copy`, `gnx_raid_routes`, `gnx_trace_entities`, `gnx_perf_hud`, `gnx_cull_step_off`, `gnx_econ_on` | The GNX DEBUG switches ([§17.3](#173-built-in-menus-spawn-and-gnx-debug)): `0` = off, any other number = on. |
 
 **Raid screen (3):** `reroll_shop`, `reroll_trade` and `reroll_encounters` (no fields) re-roll the raid shop stock, the trade stock, or the encounters of the open stage. They work only while the raid screen is open, whichever page (map, shop or trade) shows.
 
@@ -6165,6 +6168,166 @@ The cells.json entry above is a patch of the game's T.WALL 1 ([§12](#12-patchin
 > **When** a cell lists a tentacle type in `mon_types` or `mon_placements`, it is a mod error (`… a tentacle type, which does not walk to cells …`) and that entry is left out.
 
 ---
+
+## 29. Cell triggers: reacting to events
+
+**In short:** a cell's `triggers` lets it react when something happens: a scene starts, a monster arrives or leaves, the captive reaches a phase. Each trigger checks its conditions, then runs its side effects. Older GNX ignores `triggers` and loads the cell without them.
+
+```json
+{
+	"name": "MILK BAR",
+	"triggers": {
+		"on_mon_enter": [ { "from": "any", "side_effects": [{ "type": "pop_up", "text": "Hello", "target": "mon" }] } ],
+		"on_mon_exit": [ 
+			{
+			  "from": "self",
+			  "conditions": [
+				{ "type": "and", "conditions": [
+				  { "type": "event_equals", "path": "source.unit_data.class_name", "value": "Ophelia" },
+				  { "type": "event_equals", "path": "source.slot_data.h_type", "value": "py_more_cells_mod.MILK BAR" }
+				] },
+			  ],
+			  "side_effects": [
+				{ "type": "pop_up", "text": "Bye!", "target": "mon" },
+				{ "type": "modify", "path": "mon_data.spd", "op": "set", "value": 5, "target": "mon" }
+			  ]
+			} 
+		],
+		"on_scene_start": [ { "side_effects": [{ "type": "pop_up", "text": "Scene!", "target": "slot" }] } ],
+		"on_ej": [ { "side_effects": [{ "type": "pop_up", "text": "Ej", "target": "slot" }] } ]
+	},
+}
+```
+
+### 29.1 How a trigger runs
+
+`triggers` is an object. Each key names what fires it, and holds a **list** of triggers (`[ ]` even for one):
+
+| Key | Fires on | `from` default |
+|-----|----------|----------------|
+| `on_<action>` ([29.2](#292-actions)) | that action in a cell | `"self"` |
+| `post_raid_win`, `post_raid`, `post_raid_loss`, `cell_built`, `day_start`, `map_arrive` | the quest hook of that name (QUESTS_SCHEMA.md, Hook points) | `"any"` |
+| an event id with a colon, e.g. `core:mon_exit`, or one your mod sends with `emit` ([29.5](#295-chains-random-picks-and-sound)) | that event | `"any"` |
+
+A trigger is `{ "from", "conditions", "side_effects" }`:
+
+| Key | What it means | Default |
+|-----|---------------|---------|
+| `from` | Whose events count. `"self"`: only this cell's own. `"other"`: any cell but this one. `"any"`: every cell's. | see the table above |
+| `conditions` | A list of conditions (QUESTS_SCHEMA.md, Condition types); all must hold. | none (always runs) |
+| `side_effects` | A list of side effects (QUESTS_SCHEMA.md, Side effect types). | required |
+
+**Every built cell of this type runs the trigger once.** With three MILK BARs built, an `"any"` trigger runs three times for one event, once per MILK BAR. That is what you want for a text over each cell, but a side effect on the event's monster then also happens three times: `"multiply"` speed by 2 makes it 8 times faster. Use `"self"` (a monster leaves exactly one cell), or `"set"` instead of `"multiply"`.
+
+Mistakes are mod errors when the mod loads (log, [3.5](#35-the-log-file)), and the entry is skipped: an `on_` key that is no action (`on_scene_begin`), a `from` other than the three words, a trigger without `side_effects`, `triggers` that is not an object.
+
+### 29.2 Actions
+
+| Key | When |
+|-----|------|
+| `on_scene_start`, `on_scene_end` | the cell's scene starts (a monster arrived) / ends |
+| `on_mon_enter` | a monster takes its place in the cell |
+| `on_mon_exit` | a monster that was inside leaves the cell (one event per monster) |
+| `on_ej` | the captive reaches the ejaculation phase |
+| `on_birth` | a monster is born in the cell |
+| `on_milk` | the cell is milked |
+| `on_<phase>_start`, `on_<phase>_end` | the captive's art phase changes: the old phase ends, the new one starts. Phases: `start`, `idle`, `loop`, `ej`, `birth`, `idle_start`, `start_loop`, `loop_ej`, `ej_birth` (e.g. `on_loop_start`, `on_idle_end`) |
+
+Only `on_mon_enter` and `on_mon_exit` know their monster (`mon` below). A phase ends when the next one starts, so the last phase of a scene ends when the next scene's first phase starts, or when the captive leaves the cell.
+
+### 29.3 Conditions on the event
+
+Besides every quest condition, a trigger can test the event itself:
+
+```json
+{ "type": "event_equals", "path": "source.slot_data.h_type", "value": "MILK BAR" }
+```
+
+`path` starts at:
+
+| Start | What it is |
+|-------|------------|
+| `source` | the cell the event came from |
+| `observer` | the cell running the trigger |
+| `mon` | the event's monster (`on_mon_enter`, `on_mon_exit`; never matches elsewhere) |
+| `payload` | the event's data: `payload.placement` (the monster's place) on `on_mon_enter` / `on_mon_exit` |
+
+After the start come the game's own fields, e.g. `source.slot_data.h_type`, `mon.mon_data.mon_type`, `source.unit_data.class_name`. `value` is compared as it is: a number only matches a number, text only text (`"0"` never matches `0`). A path ending in `h_type` takes a cell name: `"Watch Tower"` for a cell of your mod, `"other_mod.Watch Tower"` for another mod's. A missing field or a gone cell never matches.
+
+`and` / `or` group conditions, and nest:
+
+```json
+"conditions": [
+  { "type": "or", "conditions": [
+    { "type": "event_equals", "path": "source.slot_data.h_type", "value": "MILK BAR" },
+    { "type": "event_equals", "path": "source.slot_data.h_type", "value": "MILK BAR 2" }
+  ] },
+  { "type": "event_equals", "path": "mon.mon_data.mon_type", "value": 0 }
+]
+```
+
+The list itself is an `and`: all of its conditions must hold.
+
+> The paths read the game's internal fields; they can change with a game update.
+
+`chance` holds a share of the times it is checked: `{ "type": "chance", "value": 25 }` holds 25 % of the time. Each built cell rolls on its own, so with three cells an `"any"` trigger can run 0 to 3 times. It works in quests too (it is rolled each time the condition is checked).
+
+### 29.4 Side effects at a target
+
+Two side effects act on a `target`: `"slot"` (default, the cell running the trigger), `"source"` (the cell the event came from) or `"mon"` (the event's monster).
+
+```json
+{ "type": "pop_up", "text": "Spotted!", "icon": 4, "target": "mon" }
+```
+
+`pop_up` floats `text` over the target, like the food shrine's numbers. `text` is a key of your mod's `popups` (quests.json) or the text itself; `icon` is a frame of the game's icon sprite shown after it. Without a target (a monster on another event, a quest), the text shows in the top banner.
+
+```json
+{ "type": "modify", "target": "mon", "path": "mon_data.spd", "op": "multiply", "value": 2 }
+```
+
+`modify` changes a number on the target: `op` is `"add"`, `"subtract"`, `"multiply"` or `"set"`. Text fields take only `"set"` with a text `value`. `path` starts at a variable of the target (`mon_data`, `slot_data`, `unit_data`) and goes into its fields. Only a field that exists and holds the same kind of value changes: a misspelt path does nothing, so it never adds a field to the save. The change is saved with the target and adds up: `"multiply"` on every `on_mon_exit` doubles the speed again on each visit. `modify` only works in cell triggers.
+
+```json
+{ "type": "mood", "value": 0.5, "target": "mon" }
+```
+
+`mood` changes the nest's mood, on the game's own scale: a dirty cell costs a monster -0.18 to -0.54, a monster sent away -0.7. With a monster `target`, that monster also shows its mood bubble: happy for a positive `value`, less and less happy below 0. The mood itself is the nest's, whatever the target.
+
+### 29.5 Chains, random picks and sound
+
+```json
+{ "type": "emit", "event": "my_mod:alarm" }
+```
+
+`emit` sends an event of your own: every trigger keyed by it runs, in any cell (`"triggers": { "my_mod:alarm": [...] }`), and quest triggers can hook it too. The event id needs a colon; `core:` is GNX's own and is refused. Its source is the cell running the trigger, so `"from": "other"` there means "sent by another cell", and the first event's monster goes along (`mon`, `payload`).
+
+```json
+{ "type": "fire_event", "event": "first_visitor" }
+```
+
+`fire_event` fires a quests.json event as a trigger would: its dialog, side effects and `next_event`. `"first_visitor"` is an event of your mod, `"other_mod.first_visitor"` one of another mod. An event that does not exist is a mod error when it is fired.
+
+`emit` and `fire_event` can set each other off; a chain that goes 8 deep (a trigger that sets itself off) stops there, with a mod error.
+
+```json
+{ "type": "play_sound", "sound": "ding.ogg" }
+```
+
+`play_sound` plays a file of your mod's `sounds/` folder at the game's sound volume. A missing file is a mod error when the mod loads.
+
+```json
+{ "type": "one_of", "options": [
+  { "weight": 3, "side_effects": [{ "type": "pop_up", "text": "Nice!" }] },
+  { "side_effects": [{ "type": "add_gold", "amount": 10 }, { "type": "play_sound", "sound": "coin.ogg" }] }
+] }
+```
+
+`one_of` runs the side effects of one option, picked at random: an option with `"weight": 3` comes three times as often as one with the default 1, and `0` turns it off. Together with `chance` it makes a cell less predictable.
+
+### 29.6 Seeing events
+
+GNX DEBUG > EVENTS writes every event to the log ([3.5](#35-the-log-file)) as `[GNX-EVENT]` lines: its name, the source cell, its monster and how many triggers listen. Each `modify` logs the old and new value. When a mod loads, each of its triggers is logged as `[GNX] cell trigger cell=<name> hook=<event> from=<from> ...`.
 
 ## Appendix A. Vanilla IDs and cell list
 
