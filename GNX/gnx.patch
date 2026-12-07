@@ -6356,7 +6356,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,4205 @@
+@@ -0,0 +1,4234 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -10548,6 +10548,35 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    slot_data.gnx_loop_var = _pick;
 +}
 +
++/// GNX-UG (Mav 1.5.4.5): the cell whose underground part holds point arg0, arg1 (room coordinates), or -1 when none.
++/// The game's hitbox of a cell ends at the floor line (image_yscale -74 goes up from y), so the part below
++/// it (physical.underground px) took no drops or clicks. arg2 = the held object, skipped as the game does.
++/// Called from scr_mouse_least_depth_obj only when nothing else is under the cursor.
++function gnx_ug_slot_at(arg0, arg1, arg2)
++{
++    var _list = ds_list_create();
++    
++    with (obj_slot)
++    {
++        // cheap check first: within the cell's width and at most 140 px (the deepest underground) below y
++        // && = and; GameMaker stops at the first false part, so h_type is read only where it exists
++        if (arg0 >= x && arg0 < (x + image_xscale) && arg1 >= y && arg1 <= (y + 140) && variable_struct_exists(slot_data, "h_type") && slot_data.h_type != -1)
++        {
++            var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
++            
++            // != undefined: a mod cell; gnx_ug_depth: it has an underground part; <= its depth: inside it
++            if (_c != undefined && variable_struct_exists(_c.physical, "gnx_ug_depth") && arg1 <= (y + _c.physical.gnx_ug_depth))
++                ds_list_add(_list, id);
++        }
++    }
++    
++    // the game's own rules: only active, non-GUI objects and not the held one; the least depth wins
++    _list = scr_filter_inst_list(_list, false, arg2);
++    var _inst = scr_check_least_depth(_list);
++    ds_list_destroy(_list);
++    return _inst;
++}
++
 +enum UnknownEnum
 +{
 +    Value_0,
@@ -10565,7 +10594,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,6258 @@
+@@ -0,0 +1,6277 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -11444,6 +11473,14 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        {
 +            var _sk = _spr_keys[_s];
 +
++            // GNX-FIX (Mav 1.5.4.5): tent / tent_ej belong to a tentacle type (like 2): for another one they would be
++            // loaded and never drawn, so they are left out before their art is made, with a warning (the type loads)
++            if ((_sk == "tent" || _sk == "tent_ej") && variable_struct_exists(_d, _sk) && _like_ids[_lk] != 2)
++            {
++                gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": only a type with \"like\": \"tentacle\" has a moving tentacle; left out\n");
++                continue;
++            }
++
 +            if (!variable_struct_exists(_d, _sk))
 +                continue;
 +
@@ -11501,7 +11538,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +
 +    if (!variable_struct_exists(_d, "like"))
 +    {
-+        gnx_report_mod_error(_p + "'" + _k + "': needs \"like\": \"goblin\", \"hobgoblin\" or \"ogre\"; left out");
++        gnx_report_mod_error(_p + "'" + _k + "': needs \"like\": \"goblin\", \"hobgoblin\", \"ogre\" or \"tentacle\"; left out");  // GNX-FIX (Mav 1.5.4.5): tentacle named too
 +        return -1;
 +    }
 +
@@ -12859,6 +12896,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +// physical.frames of an underground-scene cell (part of scr_gnx_register_cell)
 +function gnx_cell_parse_ug_frames(arg0, _cn, _cp, _gnx_ug_scene, _hspr_body, _phys, _sprites_dict)
 +{
++    // GNX-FIX (Mav 1.5.4.5): an underground cell's births follow the class's preg_mon_type_override, else the
++    // tentacle (gnx_ug_child_type), and its tentacle is tent_spr: tentacle_type does nothing there, the log says so
++    if (_gnx_ug_scene && variable_struct_exists(arg0, "tentacle_type"))
++        gnx_log_once("ug tent " + string(_cn), "[GNX-WARN] cell '" + string(_cn) + "': tentacle_type does nothing in an underground cell (its births follow the class's preg_mon_type_override, its tentacle is tent_spr)\n");
++
 +    if (variable_struct_exists(_phys, "frames") && is_struct(_phys.frames) && _gnx_ug_scene)
 +    {
 +        var _ugf = _phys.frames;
@@ -15859,7 +15901,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        }
 +    }
 +
-+    return (arg0.slot_data.slot_type == 2) ? 2 : -1;
++    // GNX-FIX (Mav 1.5.4.5): a tentacle cell plays its own tentacle type (tentacle_type), so its sounds are that
++    // type's (gnx_cell_tent_type: 2, the game's tentacle, when it has none)
++    return (arg0.slot_data.slot_type == 2) ? gnx_cell_tent_type(arg0.slot_data.h_type) : -1;
 +}
 +
 +
@@ -15918,6 +15962,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +
 +        if (_n != "" && variable_struct_exists(arg0, _n))
 +            return variable_struct_get(arg0, _n);
++
++        // GNX-FIX (Mav 1.5.4.5): no entry under its name: the entry of its like ("0", "1", "3"), as
++        // gnx_birth_spr_lookup does; string(4+) names no entry, so the type got none
++        return variable_struct_get(arg0, string(gnx_mon_like(arg1)));
 +    }
 +
 +    return variable_struct_get(arg0, string(arg1));
@@ -16827,7 +16875,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw.gml
 --- gml_138/gml_GlobalScript_s_gnx_draw.gml
 +++ gml/gml_GlobalScript_s_gnx_draw.gml
-@@ -0,0 +1,2001 @@
+@@ -0,0 +1,2022 @@
 +// GNX: draw wrappers (atlas-aware SprRefs), sprite helpers
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -18815,6 +18863,27 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +}
 +
 +
++/// GNX-FIX (Mav 1.5.4.5): true when both dates of a well-formed "active_dates" arg0 (gnx_dates_valid) are days of the year:
++/// month 01-12 and a day that month has (02-29 is one). The window itself is read as before; this only feeds a warning
++function gnx_dates_real(arg0)
++{
++    var _len = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
++
++    for (var _i = 0; _i < 2; _i++)
++    {
++        // MMDD as a number: div 100 = the month, mod 100 = the day
++        var _v = real(string_digits(arg0[_i]));
++        var _mo = _v div 100;
++        var _dy = _v mod 100;
++
++        // || = or: no such month, or no such day in it
++        if (_mo < 1 || _mo > 12 || _dy < 1 || _dy > _len[_mo - 1])
++            return false;
++    }
++
++    return true;
++}
++
 +enum UnknownEnum
 +{
 +    Value_0,
@@ -20247,7 +20316,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10986 @@
+@@ -0,0 +1,11122 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -31234,10 +31303,146 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    var _x = _e.fx;
 +    return "pulse=" + string_format(_x.pulse_scale, 1, 2) + "," + string_format(_x.pulse_alpha, 1, 2) + "," + string(_x.pulse_period) + " float=" + string(_x.float_height) + "," + string(_x.float_period) + " rot=" + string(_x.rot_speed) + "," + string(_x.rot_swing) + "," + string(_x.rot_period) + " colors=" + string(array_length(_x.colors)) + "," + string(_x.color_period);
 +}
++
++
++// F6 (Mav 1.5.4.5) for {"assert": "fn"}: every occupied GIANT cell with a monster in place 0 is drawn once with that
++// monster's type set to custom type arg0 (a name), then put back; returns how many were drawn (a crash fails the run)
++function gnx_scn_giant_custom_draw(arg0)
++{
++    var _t = gnx_mon_type_id(arg0);
++    var _n = 0;
++
++    with (obj_slot)
++    {
++        if (variable_struct_exists(slot_data, "h_type") && slot_data.h_type == 37 && unit_data != -1 && is_array(slot_data.mon_placement))
++        {
++            var _mp = slot_data.mon_placement[0];
++
++            if (_mp != -1 && instance_exists(_mp))
++            {
++                var _old = _mp.mon_data.mon_type;
++                _mp.mon_data.mon_type = _t;
++                scr_draw_slot_giant();
++                _mp.mon_data.mon_type = _old;
++                _n++;
++            }
++        }
++    }
++
++    return _n;
++}
++
++
++// F6 (Mav 1.5.4.5) for {"assert": "fn"}: gnx_ug_slot_at on the first built cell of type arg0, halfway down its
++// underground part ("pit cell" when it finds that cell) and 10 px above the cell's line ("above none" when nothing)
++function gnx_scn_ug_pit_hit(arg0)
++{
++    var _r = "no cell";
++
++    with (obj_slot)
++    {
++        if (_r == "no cell" && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == arg0)
++        {
++            var _c = ds_map_find_value(global.cell_registry, arg0);
++            var _d = (_c != undefined && variable_struct_exists(_c.physical, "gnx_ug_depth")) ? _c.physical.gnx_ug_depth : 0;
++            var _mx = x + floor(image_xscale * 0.5);
++            var _in = gnx_ug_slot_at(_mx, y + floor(_d * 0.5), -1);
++            var _up = gnx_ug_slot_at(_mx, y - 10, -1);
++            _r = ((_in == id) ? "pit cell" : ("pit " + string(_in))) + ", " + ((_up == -1) ? "above none" : ("above " + string(_up)));
++        }
++    }
++
++    return _r;
++}
++
++
++// F6 (Mav 1.5.4.5) for {"assert": "fn"}: the origin of mod item arg0 ("folder.NAME") against spr_item's
++function gnx_scn_item_origin(arg0)
++{
++    if (!variable_struct_exists(global.gnx_item_name_to_id, arg0))
++        return "no item";
++
++    var _e = gnx_item_entry(variable_struct_get(global.gnx_item_name_to_id, arg0));
++
++    if (_e == undefined || !sprite_exists(_e.sprite))
++        return "no sprite";
++
++    var _x = sprite_get_xoffset(_e.sprite);
++    var _y = sprite_get_yoffset(_e.sprite);
++    return (_x == sprite_get_xoffset(spr_item) && _y == sprite_get_yoffset(spr_item)) ? "as spr_item" : (string(_x) + "," + string(_y));
++}
++
++
++// F6 (Mav 1.5.4.5) for {"assert": "fn"}: gnx_cell_mon_type of the first built cell of type arg0, as a type name for a
++// custom type (4+), else the number
++function gnx_scn_cell_mon_type_of(arg0)
++{
++    var _r = "no cell";
++
++    with (obj_slot)
++    {
++        if (_r == "no cell" && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == arg0)
++        {
++            var _t = gnx_cell_mon_type(id);
++            _r = (_t >= 4) ? gnx_mon_type_name(_t) : string(_t);
++        }
++    }
++
++    return _r;
++}
++
++
++// F6 (Mav 1.5.4.5): {"call": "gnx_scn_birth_early_sample"} notes whether the cell of the last occupy is on its birth
++// step (scr_slot_h_giant_birth or later) while a monster is still inside it (mon_state 1)
++function gnx_scn_birth_early_sample()
++{
++    if (!variable_global_exists("gnx_scn_birth_early_n"))
++    {
++        global.gnx_scn_birth_early_n = 0;
++        global.gnx_scn_birth_seen_n = 0;
++    }
++
++    var _c = global.gnx_scn_occupied;
++
++    if (!instance_exists(_c))
++        exit;
++
++    with (_c)
++    {
++        var _bs = gnx_birth_step(scr_slot);
++
++        if (_bs >= 0 && slot_data.h_step >= _bs && unit_data != -1)
++        {
++            global.gnx_scn_birth_seen_n++;
++
++            for (var i = 0; i < array_length(slot_data.mon_placement); i++)
++            {
++                var _m = slot_data.mon_placement[i];
++
++                if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1)
++                {
++                    global.gnx_scn_birth_early_n++;
++                    break;
++                }
++            }
++        }
++    }
++}
++
++
++// F6 (Mav 1.5.4.5) for {"assert": "fn"}: "early N", the samples gnx_scn_birth_early_sample found on the birth step with
++// a monster still inside (the log gets how many birth-step samples there were)
++function gnx_scn_birth_early()
++{
++    var _e = variable_global_exists("gnx_scn_birth_early_n") ? global.gnx_scn_birth_early_n : 0;
++    var _s = variable_global_exists("gnx_scn_birth_seen_n") ? global.gnx_scn_birth_seen_n : 0;
++    gnx_scn_log("birth-step samples " + string(_s) + ", with a monster inside " + string(_e));
++    return "early " + string(_e);
++}
 diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_items.gml
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
 +++ gml/gml_GlobalScript_s_gnx_items.gml
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,327 @@
 +// GNX: mod items (items.json): registry, raid loot, inventory counts for quests
 +// (the functions are global, callable from any script)
 +
@@ -31421,6 +31626,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 +        if (variable_struct_exists(_it, "sprite") && is_string(_it.sprite))
 +        {
 +            var _key = (string_pos("gnx:", _it.sprite) == 1) ? string_delete(_it.sprite, 1, 4) : _it.sprite;
++            gnx_item_default_origin(_sprites, _key);  // GNX-FIX (Mav 1.5.4.5): centred like the game's items
 +            _spr = gnx_resolve_sprite(_sprites, _key, _base_dir, -1);
 +        }
 +
@@ -31549,6 +31755,17 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 +}
 +
 +
++/// GNX-FIX (Mav 1.5.4.5): an item sprite arg1 of the items file's "sprites" arg0 without its own origin (xorig, yorig or
++/// origin_from) takes the game items' origin (spr_item: the middle). With 0, 0 it was drawn half a slot too far right
++/// and down, in the inventory, the shop and the raid rewards alike (! = not, && = and)
++function gnx_item_default_origin(arg0, arg1)
++{
++    var _sdef = (is_struct(arg0) && variable_struct_exists(arg0, arg1)) ? variable_struct_get(arg0, arg1) : undefined;
++
++    if (is_struct(_sdef) && !variable_struct_exists(_sdef, "xorig") && !variable_struct_exists(_sdef, "yorig") && !variable_struct_exists(_sdef, "origin_from"))
++        _sdef.origin_from = "spr_item";
++}
++
 +enum UnknownEnum
 +{
 +    Value_0
@@ -31556,7 +31773,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3293 @@
+@@ -0,0 +1,3307 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -31673,8 +31890,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +                if (gnx_in_dates(_m.active_dates))
 +                    _e.notice = _m.season_notice;
 +                else
-+                    _e.hidden = !gnx_array_has(_kept, _e.folder) && gnx_dates_out(_m, _e.folder);
++                    _e.hidden = !gnx_array_has(_kept, _e.folder) && gnx_atlas_out_of_season(_m, _e.folder);  // GNX-FIX (Mav 1.5.4.5): only a mod with nothing but its seasonal art; one with cells, classes, quests... stays listed
 +            }
++
++            gnx_mod_dates_warn(_m, _e);  // GNX-FIX (Mav 1.5.4.5)
 +
 +            // "min_gnx_version": "1.5.0": a mod that uses newer GNX keys is not loaded by an older GNX (those keys
 +            // would do nothing) and the player is told to update GNX
@@ -32835,7 +33054,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    {
 +        var _e = global.gnx_mod_list[_i];
 +
-+        if (_e.hidden)  // GNX-SEASON
++        if (_e.hidden && _e.status == "on")  // GNX-SEASON; GNX-FIX (Mav 1.5.4.5): a mod that is off or has a problem stays listed
 +            continue;
 +
 +        array_push(_rows, { folder: _e.folder, name: _e.name, version: _e.version, status: _e.status, why: _e.why, installed: true, used: [], cells: 0, units: 0, mons: 0, requires: _e.requires, mod_id: _e.mod_id, description: gnx_opt(_e, "description", ""), author: gnx_opt(_e, "author", ""), adds: gnx_mod_adds(_e), dated: gnx_opt(_e, "dated", false) });
@@ -33202,7 +33421,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    
 +    for (var _i = 0; _i < array_length(global.gnx_mod_list); _i++)
 +    {
-+        if (global.gnx_mod_list[_i].hidden)  // GNX-SEASON
++        if (global.gnx_mod_list[_i].hidden && global.gnx_mod_list[_i].status == "on")  // GNX-SEASON (as the rows)
 +            continue;
 +
 +        if (global.gnx_mod_list[_i].status == "on")
@@ -34833,6 +35052,18 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    gnx_log_write(_log, "[GNX] RELOAD MODS: mods read again, loading the autosave\n");
 +    gnx_log_close(_log);
 +    room_goto(rm_game);
++}
++
++
++/// GNX-FIX (Mav 1.5.4.5): warnings for dates that cannot work in manifest arg0 of mod-list entry arg1 (the mod loads as
++/// before): season_notice without active_dates, and dates that are no day of the year (gnx_dates_real); && = and
++function gnx_mod_dates_warn(arg0, arg1)
++{
++    if (variable_struct_exists(arg0, "season_notice") && !(arg1.dated && gnx_dates_valid(arg0.active_dates)))
++        gnx_log_once("season_notice " + arg1.folder, "[GNX-WARN] Mod '" + arg1.folder + "': season_notice needs active_dates as two \"MM-DD\" dates; ignored\n");
++
++    if (arg1.dated && gnx_dates_valid(arg0.active_dates) && !gnx_dates_real(arg0.active_dates))
++        gnx_log_once("dates " + arg1.folder, "[GNX-WARN] Mod '" + arg1.folder + "': active_dates " + string(arg0.active_dates) + " is no day of the year (month 01-12, a day the month has); read as written\n");
 +}
 +
 +
@@ -60170,7 +60401,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                                  
                                  if (_ar != -1)
                                  {
-@@ -390,39 +475,101 @@
+@@ -390,39 +475,103 @@
                              
                              if (_place != -1)
                              {
@@ -60254,8 +60485,10 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
          }
 +
 +        // GNX-BIRTH (F46): any other cell whose scene list has scr_slot_h_giant_birth breeds and gives birth like
-+        // the GIANT cell (case 37 above): a pregnant captive goes on to that step when the monster leaves
-+        if (slot_data.h_type != 37 && unit_data != -1 && unit_data.preg != -1)
++        // the GIANT cell (case 37 above): a pregnant captive goes on to that step when the monster leaves.
++        // GNX-FIX (Mav 1.5.4.5): ! _exists = when the last monster leaves (no other one holds a place, also one on its
++        // way), so a cell with more places does not start the birth in the middle of another monster's scene
++        if (!_exists && slot_data.h_type != 37 && unit_data != -1 && unit_data.preg != -1)
 +        {
 +            var _gnx_bs = gnx_birth_step(scr_slot);
 +
@@ -60277,7 +60510,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
      }
      else
      {
-@@ -448,7 +595,8 @@
+@@ -448,7 +597,8 @@
  function scr_remove_mon(arg0, arg1, arg2, arg3)
  {
      var _h_num = array_length(h_unit_list);
@@ -60287,7 +60520,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
      
      for (var i = 0; i < _h_num; i++)
      {
-@@ -461,53 +609,57 @@
+@@ -461,53 +611,57 @@
                  var _old_placement_num = mon_data.placement_num;
                  visible = true;
                  scr_mon_draw = -1;
@@ -60356,7 +60589,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                          
                          if (arg3 == -1)
                              arg3 = scr_find_nearest_door(x, y, mon_data.mon_floor);
-@@ -515,7 +667,7 @@
+@@ -515,7 +669,7 @@
                          mon_data.slot_id = arg3;
                          break;
                      
@@ -60365,7 +60598,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                          with (_old_slot_id)
                          {
                              slot_data.mod_index[0] = 0;
-@@ -547,15 +699,15 @@
+@@ -547,15 +701,15 @@
                          {
                              with (_id)
                              {
@@ -60384,7 +60617,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                                  {
                                      mon_data.carry_end_id.slot_data.load = false;
                                      mon_data.carry_end_id.slot_data.carry = false;
-@@ -564,12 +716,12 @@
+@@ -564,12 +718,12 @@
                                  }
                                  
                                  _old_slot_id.scr_slot_step = scr_slot_state;
@@ -60399,7 +60632,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                          
                          if (carry_emitter != -1)
                          {
-@@ -580,53 +732,66 @@
+@@ -580,53 +734,66 @@
                          
                          break;
                      
@@ -60480,7 +60713,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                          mon_data.mood_timer = 180;
                          scr_mood_value_set(-0.7);
                          break;
-@@ -644,30 +809,98 @@
+@@ -644,30 +811,98 @@
          }
      }
      
@@ -60929,6 +61162,18 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
                                              }
                                          }
                                      }
+@@ -1887,6 +1906,11 @@
+         }
+     }
+     
++    // GNX-UG (Mav 1.5.4.5): nothing under the cursor: maybe the underground part of a cell, below the game's hitbox,
++    // so a captive can be dropped there and the cell is pointed at and clicked there too (== -1: still nothing)
++    if (_inst == -1)
++        _inst = gnx_ug_slot_at(mouse_x, mouse_y, arg2);
++    
+     ds_list_destroy(_inst_list);
+     return _inst;
+ }
 diff -uN gml_138/gml_GlobalScript_s_particle_function.gml gml/gml_GlobalScript_s_particle_function.gml
 --- gml_138/gml_GlobalScript_s_particle_function.gml
 +++ gml/gml_GlobalScript_s_particle_function.gml
@@ -69472,7 +69717,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                  
                  break;
              
-@@ -599,16 +686,16 @@
+@@ -599,30 +686,32 @@
                  break;
          }
          
@@ -69493,8 +69738,12 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +        if (slot_data.mon_placement[0] != -1 && slot_data.mon_placement[0].mon_data.mon_state == 1 && slot_data.mon_placement[0].mon_spr.body_b != -1)
          {
              var _mon_spr_head_b = -1;
-             var _mon_type = slot_data.mon_placement[0].mon_data.mon_type;
-@@ -617,12 +704,12 @@
+-            var _mon_type = slot_data.mon_placement[0].mon_data.mon_type;
++            // GNX-FIX (Mav 1.5.4.5): gnx_mon_like = the game type (0-3) a custom type (4+) draws as; the switches below
++            // and global.mon_alpha_c (4 entries) only know those, so a custom type crashed here
++            var _mon_type = gnx_mon_like(slot_data.mon_placement[0].mon_data.mon_type);
+             
+             if (slot_data.h_step <= 1)
              {
                  switch (_mon_type)
                  {
@@ -69509,7 +69758,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          _mon_spr_head_b = spr_h_hobgoblin_body_start_alpha_giant;
                          var _mon_spr_head_l = spr_h_hobgoblin_body_start_line_giant;
                          break;
-@@ -630,44 +717,54 @@
+@@ -630,44 +719,54 @@
              }
              else
              {
@@ -69583,7 +69832,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                              break;
                      }
                  }
-@@ -677,76 +774,82 @@
+@@ -677,76 +776,82 @@
          switch (slot_data.mod_index[4])
          {
              case -1:
@@ -69690,7 +69939,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
  }
  
  function scr_draw_slot_drink()
-@@ -755,11 +858,11 @@
+@@ -755,11 +860,11 @@
      
      if (unit_data != -1)
      {
@@ -69704,7 +69953,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
          var _handc_pos = -1;
          _touch = slot_data.spr_touch;
      }
-@@ -769,62 +872,62 @@
+@@ -769,62 +874,62 @@
      for (var i = 0; i < _num; i++)
      {
          var _replace = false;
@@ -69784,7 +70033,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      {
                          _handc_pos = 0;
                          _draw = true;
-@@ -832,7 +935,7 @@
+@@ -832,7 +937,7 @@
                      
                      if (_draw || (_index != -1 && _handc_pos != -1))
                      {
@@ -69793,7 +70042,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          var _hand_frame = slot_data.hand_frame[slot_data.anim_struct.spr_type];
                          
                          if (_hand_frame != -1)
-@@ -850,51 +953,67 @@
+@@ -850,51 +955,67 @@
                          
                          if (!_replace)
                          {
@@ -69873,7 +70122,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      }
                      else
                      {
-@@ -934,18 +1053,18 @@
+@@ -934,18 +1055,18 @@
                          
                          var _c_w = 45;
                          var _c_scale = -1;
@@ -69899,7 +70148,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          }
                      }
                      
-@@ -962,77 +1081,77 @@
+@@ -962,77 +1083,77 @@
      
      if (slot_data.visual && unit_data != -1)
      {
@@ -69998,7 +70247,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      }
                      
                      break;
-@@ -1040,7 +1159,7 @@
+@@ -1040,7 +1161,7 @@
          }
      }
      
@@ -70007,7 +70256,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
  }
  
  function scr_draw_slot_patrol()
-@@ -1050,77 +1169,77 @@
+@@ -1050,77 +1171,77 @@
      
      if (slot_data.visual && unit_data != -1)
      {
@@ -70105,7 +70354,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          var _hand_frame = slot_data.hand_frame[slot_data.anim_struct.spr_type];
                          
                          if (_hand_frame != -1)
-@@ -1138,8 +1257,8 @@
+@@ -1138,8 +1259,8 @@
                          
                          if (!_replace)
                          {
@@ -70116,7 +70365,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          }
                      }
                      
-@@ -1148,7 +1267,7 @@
+@@ -1148,7 +1269,7 @@
          }
      }
      
@@ -70125,7 +70374,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
  }
  
  function scr_draw_slot_tent()
-@@ -1157,97 +1276,97 @@
+@@ -1157,97 +1278,97 @@
      
      if (unit_data != -1)
      {
@@ -70248,7 +70497,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      {
                          _handc_pos = 0;
                          _draw = true;
-@@ -1255,8 +1374,19 @@
+@@ -1255,8 +1376,19 @@
                      
                      if (_draw || (_index != -1 && _handc_pos != -1))
                      {
@@ -70270,7 +70519,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          
                          if (_hand_frame != -1)
                          {
-@@ -1273,52 +1403,52 @@
+@@ -1273,52 +1405,52 @@
                          
                          if (!_replace)
                          {
@@ -70339,7 +70588,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      
                      break;
              }
-@@ -1326,19 +1456,19 @@
+@@ -1326,19 +1458,19 @@
      }
      
      if (slot_data.anim_struct.sp_state != -1)
@@ -70364,7 +70613,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
      }
  }
  
-@@ -1351,29 +1481,29 @@
+@@ -1351,29 +1483,29 @@
      if (slot_data.slot_dirt > 0)
      {
          var _slot_dirt = ceil(slot_data.slot_dirt) - 1;
@@ -70400,7 +70649,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
              _touch = slot_data.spr_touch;
          
          if (slot_data.mon_placement[1] != -1)
-@@ -1383,7 +1513,7 @@
+@@ -1383,7 +1515,7 @@
              var _mon_body_b = spr_h_goblin_gb_1_loop_alpha;
              var _mon_body_l = spr_h_goblin_gb_1_loop_line;
              
@@ -70409,7 +70658,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
              {
                  _breast_spr = spr_h_gb_1_big_loop_breast_v3_d2;
                  _mon_body_b = spr_h_goblin_gb_1_v3_loop_alpha;
-@@ -1392,35 +1522,80 @@
+@@ -1392,35 +1524,80 @@
              
              switch (unit_data.class)
              {
@@ -70500,7 +70749,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
          }
      }
      
-@@ -1429,66 +1604,66 @@
+@@ -1429,66 +1606,66 @@
      for (var i = 0; i < _num; i++)
      {
          var _replace = false;
@@ -70587,7 +70836,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      }
                      
                      break;
-@@ -1503,11 +1678,11 @@
+@@ -1503,11 +1680,11 @@
      
      if (unit_data != -1)
      {
@@ -70601,7 +70850,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
          var _handc_pos = -1;
          var _legc_pos = -1;
          _touch = slot_data.spr_touch;
-@@ -1519,77 +1694,77 @@
+@@ -1519,77 +1696,77 @@
      for (var i = 0; i < _num; i++)
      {
          var _replace = false;
@@ -70700,7 +70949,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      {
                          _handc_pos = 0;
                          _draw = true;
-@@ -1597,7 +1772,7 @@
+@@ -1597,7 +1774,7 @@
                      
                      if (_draw || (_index != -1 && _handc_pos != -1))
                      {
@@ -70709,7 +70958,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          var _hand_frame = slot_data.hand_frame[slot_data.anim_struct.spr_type];
                          
                          if (_hand_frame != -1)
-@@ -1615,74 +1790,74 @@
+@@ -1615,74 +1792,74 @@
                          
                          if (!_replace)
                          {
@@ -70805,7 +71054,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      }
                      
                      break;
-@@ -1698,11 +1873,11 @@
+@@ -1698,11 +1875,11 @@
              
              switch (slot_data.anim_struct.char_state)
              {
@@ -70820,7 +71069,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      var _sp_index = 0;
                      
                      if (floor(slot_data.anim_struct.index) == 2)
-@@ -1710,7 +1885,7 @@
+@@ -1710,7 +1887,7 @@
                      else
                          _sp_index = 0;
                      
@@ -70829,7 +71078,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      break;
              }
          }
-@@ -1719,15 +1894,16 @@
+@@ -1719,15 +1896,16 @@
  
  function scr_draw_slot_l_shrine()
  {
@@ -70848,7 +71097,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
          var _handc_pos = -1;
          var _legc_pos = -1;
          _touch = slot_data.spr_touch;
-@@ -1739,54 +1915,78 @@
+@@ -1739,54 +1917,78 @@
      for (var i = 0; i < _num; i++)
      {
          var _replace = false;
@@ -70941,7 +71190,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          var _hand_frame = slot_data.hand_frame[slot_data.anim_struct.spr_type];
                          var _handc_pos = 0;
                          
-@@ -1805,74 +2005,88 @@
+@@ -1805,74 +2007,88 @@
                          
                          if (!_replace)
                          {
@@ -71055,7 +71304,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      }
                      
                      break;
-@@ -1883,12 +2097,12 @@
+@@ -1883,12 +2099,12 @@
      if (slot_data.anim_struct.sp_state != -1)
      {
          if (slot_data.mon_placement[0] != -1 && slot_data.h_step == 0)
@@ -71071,7 +71320,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
  }
  
  function scr_draw_ogre_behind()
-@@ -1896,28 +2110,28 @@
+@@ -1896,28 +2112,28 @@
      if (slot_data.slot_dirt > 0)
      {
          var _slot_dirt = ceil(slot_data.slot_dirt) - 1;
@@ -71106,7 +71355,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                  
                  break;
          }
-@@ -1931,7 +2145,7 @@
+@@ -1931,7 +2147,7 @@
          
          for (var i = 0; i < array_length(h_unit_list); i++)
          {
@@ -71115,7 +71364,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                  _unit = h_unit_list[i];
          }
          
-@@ -1943,22 +2157,22 @@
+@@ -1943,22 +2159,22 @@
              _final_index = _row_index + slot_data.anim_struct.index;
              
              if (_spr != -1)
@@ -71142,7 +71391,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
          var _handc_pos = -1;
          var _legc_pos = -1;
          _touch = slot_data.spr_touch;
-@@ -1970,71 +2184,71 @@
+@@ -1970,71 +2186,71 @@
      for (var i = 0; i < _num; i++)
      {
          var _replace = false;
@@ -71233,7 +71482,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      {
                          _handc_pos = 0;
                          _draw = true;
-@@ -2042,7 +2256,7 @@
+@@ -2042,7 +2258,7 @@
                      
                      if (_draw || (_index != -1 && _handc_pos != -1))
                      {
@@ -71242,7 +71491,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          var _hand_frame = slot_data.hand_frame[slot_data.anim_struct.spr_type];
                          
                          if (_hand_frame != -1)
-@@ -2060,60 +2274,60 @@
+@@ -2060,60 +2276,60 @@
                          
                          if (!_replace)
                          {
@@ -71322,7 +71571,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      
                      break;
              }
-@@ -2121,7 +2335,7 @@
+@@ -2121,7 +2337,7 @@
      }
      
      if (slot_data.sp_x != -1 && slot_data.anim_struct.sp_state != -1)
@@ -71331,7 +71580,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
  }
  
  function scr_draw_ogre_front()
-@@ -2129,28 +2343,28 @@
+@@ -2129,28 +2345,28 @@
      if (slot_data.slot_dirt > 0)
      {
          var _slot_dirt = ceil(slot_data.slot_dirt) - 1;
@@ -71366,7 +71615,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                  
                  break;
          }
-@@ -2160,11 +2374,11 @@
+@@ -2160,11 +2376,11 @@
      
      if (unit_data != -1)
      {
@@ -71380,7 +71629,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
          var _handc_pos = -1;
          var _legc_pos = -1;
          _touch = slot_data.spr_touch;
-@@ -2176,71 +2390,71 @@
+@@ -2176,71 +2392,71 @@
      for (var i = 0; i < _num; i++)
      {
          var _replace = false;
@@ -71471,7 +71720,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      {
                          _handc_pos = 0;
                          _draw = true;
-@@ -2248,7 +2462,7 @@
+@@ -2248,7 +2464,7 @@
                      
                      if (_draw || (_index != -1 && _handc_pos != -1))
                      {
@@ -71480,7 +71729,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          var _hand_frame = slot_data.hand_frame[slot_data.anim_struct.spr_type];
                          
                          if (_hand_frame != -1)
-@@ -2266,60 +2480,60 @@
+@@ -2266,60 +2482,60 @@
                          
                          if (!_replace)
                          {
@@ -71560,7 +71809,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      
                      break;
              }
-@@ -2327,7 +2541,7 @@
+@@ -2327,7 +2543,7 @@
      }
      
      if (slot_data.sp_x != -1 && slot_data.anim_struct.sp_state != -1)
@@ -71569,7 +71818,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
  }
  
  function scr_draw_slot_gb_3()
-@@ -2340,7 +2554,7 @@
+@@ -2340,7 +2556,7 @@
          var _final_index = _row_index + slot_data.anim_struct.index;
          
          if (_spr != -1)
@@ -71578,7 +71827,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
      }
      
      scr_draw_slot_parts();
-@@ -2349,14 +2563,14 @@
+@@ -2349,14 +2565,14 @@
  function scr_draw_slot_clone()
  {
      if (spr_base != -1)
@@ -71596,7 +71845,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
          
          var _index = slot_data.mod_index[1];
          
-@@ -2364,12 +2578,12 @@
+@@ -2364,12 +2580,12 @@
          {
              var _mod_sign = _index;
              var _scale_sign = ((_mod_sign * 2) - 1) * -1;
@@ -71611,7 +71860,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
  }
  
  function scr_draw_slot_chain()
-@@ -2378,18 +2592,26 @@
+@@ -2378,18 +2594,26 @@
      
      if (unit_data != -1)
      {
@@ -71641,7 +71890,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
      }
      
      var _num = array_length(spr_slot);
-@@ -2397,67 +2619,67 @@
+@@ -2397,67 +2621,67 @@
      for (var i = 0; i < _num; i++)
      {
          var _replace = false;
@@ -71728,7 +71977,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      {
                          _handc_pos = 0;
                          _draw = true;
-@@ -2465,7 +2687,7 @@
+@@ -2465,7 +2689,7 @@
                      
                      if (_draw || (_index != -1 && _handc_pos != -1))
                      {
@@ -71737,7 +71986,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                          var _hand_frame = slot_data.hand_frame[slot_data.anim_struct.spr_type];
                          
                          if (_hand_frame != -1)
-@@ -2483,74 +2705,74 @@
+@@ -2483,74 +2707,74 @@
                          
                          if (!_replace)
                          {
@@ -71833,7 +72082,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      }
                      
                      break;
-@@ -2566,11 +2788,11 @@
+@@ -2566,11 +2790,11 @@
              
              switch (slot_data.anim_struct.char_state)
              {
@@ -71848,7 +72097,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
                      var _sp_y = 0;
                      var _sp_x = 0;
                      
-@@ -2590,20 +2812,23 @@
+@@ -2590,20 +2814,23 @@
                              break;
                      }
                      
@@ -71875,7 +72124,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
          }
      }
      
-@@ -2613,24 +2838,426 @@
+@@ -2613,24 +2840,426 @@
      {
          var _mod_sign = _index;
          var _scale_sign = ((_mod_sign * 2) - 1) * -1;

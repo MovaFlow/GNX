@@ -8,6 +8,14 @@
 
 ### Bug Fixes
 
+- A custom monster type in a GIANT cell no longer stops the game when the cell is drawn past the start of its scene: it is drawn as the type it is `like`. (Mav)
+- In a breed-and-birth cell with several monster places, the birth starts only when the last monster has left. (Mav)
+- Mod item pictures without their own origin sit in the middle of their slot, like the game's items, in the inventory, the shop and the raid rewards. (Mav)
+- The underground part of a cell (below the floor line) takes clicks, the hover highlight and a dropped captive. (Mav)
+- In a tentacle cell with `tentacle_type`, `by_mon_type` voices use the cell's tentacle type; a custom type with no `by_mon_type` entry of its own uses its `like`'s. (Mav)
+- A mod with `season_notice` is left out of the MODS menu before its first season only if it holds nothing but seasonal art; a mod with cells, classes, quests or items stays listed, and so does one with a loading problem. (Mav)
+- New log warnings (the mod still loads): `season_notice` without valid `active_dates`; an `active_dates` date that is no day of the year; `tent` or `tent_ej` on a monster type that is not `like` tentacle (that sheet is left out); `tentacle_type` in an underground cell, where it does nothing. (Mav)
+
 ## v1.5.6
 
 **Game version:** 1.40

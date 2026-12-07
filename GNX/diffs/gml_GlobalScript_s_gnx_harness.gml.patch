@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,10986 @@
+@@ -0,0 +1,11122 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -10986,4 +10986,140 @@
 +
 +    var _x = _e.fx;
 +    return "pulse=" + string_format(_x.pulse_scale, 1, 2) + "," + string_format(_x.pulse_alpha, 1, 2) + "," + string(_x.pulse_period) + " float=" + string(_x.float_height) + "," + string(_x.float_period) + " rot=" + string(_x.rot_speed) + "," + string(_x.rot_swing) + "," + string(_x.rot_period) + " colors=" + string(array_length(_x.colors)) + "," + string(_x.color_period);
++}
++
++
++// F6 (Mav 1.5.4.5) for {"assert": "fn"}: every occupied GIANT cell with a monster in place 0 is drawn once with that
++// monster's type set to custom type arg0 (a name), then put back; returns how many were drawn (a crash fails the run)
++function gnx_scn_giant_custom_draw(arg0)
++{
++    var _t = gnx_mon_type_id(arg0);
++    var _n = 0;
++
++    with (obj_slot)
++    {
++        if (variable_struct_exists(slot_data, "h_type") && slot_data.h_type == 37 && unit_data != -1 && is_array(slot_data.mon_placement))
++        {
++            var _mp = slot_data.mon_placement[0];
++
++            if (_mp != -1 && instance_exists(_mp))
++            {
++                var _old = _mp.mon_data.mon_type;
++                _mp.mon_data.mon_type = _t;
++                scr_draw_slot_giant();
++                _mp.mon_data.mon_type = _old;
++                _n++;
++            }
++        }
++    }
++
++    return _n;
++}
++
++
++// F6 (Mav 1.5.4.5) for {"assert": "fn"}: gnx_ug_slot_at on the first built cell of type arg0, halfway down its
++// underground part ("pit cell" when it finds that cell) and 10 px above the cell's line ("above none" when nothing)
++function gnx_scn_ug_pit_hit(arg0)
++{
++    var _r = "no cell";
++
++    with (obj_slot)
++    {
++        if (_r == "no cell" && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == arg0)
++        {
++            var _c = ds_map_find_value(global.cell_registry, arg0);
++            var _d = (_c != undefined && variable_struct_exists(_c.physical, "gnx_ug_depth")) ? _c.physical.gnx_ug_depth : 0;
++            var _mx = x + floor(image_xscale * 0.5);
++            var _in = gnx_ug_slot_at(_mx, y + floor(_d * 0.5), -1);
++            var _up = gnx_ug_slot_at(_mx, y - 10, -1);
++            _r = ((_in == id) ? "pit cell" : ("pit " + string(_in))) + ", " + ((_up == -1) ? "above none" : ("above " + string(_up)));
++        }
++    }
++
++    return _r;
++}
++
++
++// F6 (Mav 1.5.4.5) for {"assert": "fn"}: the origin of mod item arg0 ("folder.NAME") against spr_item's
++function gnx_scn_item_origin(arg0)
++{
++    if (!variable_struct_exists(global.gnx_item_name_to_id, arg0))
++        return "no item";
++
++    var _e = gnx_item_entry(variable_struct_get(global.gnx_item_name_to_id, arg0));
++
++    if (_e == undefined || !sprite_exists(_e.sprite))
++        return "no sprite";
++
++    var _x = sprite_get_xoffset(_e.sprite);
++    var _y = sprite_get_yoffset(_e.sprite);
++    return (_x == sprite_get_xoffset(spr_item) && _y == sprite_get_yoffset(spr_item)) ? "as spr_item" : (string(_x) + "," + string(_y));
++}
++
++
++// F6 (Mav 1.5.4.5) for {"assert": "fn"}: gnx_cell_mon_type of the first built cell of type arg0, as a type name for a
++// custom type (4+), else the number
++function gnx_scn_cell_mon_type_of(arg0)
++{
++    var _r = "no cell";
++
++    with (obj_slot)
++    {
++        if (_r == "no cell" && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == arg0)
++        {
++            var _t = gnx_cell_mon_type(id);
++            _r = (_t >= 4) ? gnx_mon_type_name(_t) : string(_t);
++        }
++    }
++
++    return _r;
++}
++
++
++// F6 (Mav 1.5.4.5): {"call": "gnx_scn_birth_early_sample"} notes whether the cell of the last occupy is on its birth
++// step (scr_slot_h_giant_birth or later) while a monster is still inside it (mon_state 1)
++function gnx_scn_birth_early_sample()
++{
++    if (!variable_global_exists("gnx_scn_birth_early_n"))
++    {
++        global.gnx_scn_birth_early_n = 0;
++        global.gnx_scn_birth_seen_n = 0;
++    }
++
++    var _c = global.gnx_scn_occupied;
++
++    if (!instance_exists(_c))
++        exit;
++
++    with (_c)
++    {
++        var _bs = gnx_birth_step(scr_slot);
++
++        if (_bs >= 0 && slot_data.h_step >= _bs && unit_data != -1)
++        {
++            global.gnx_scn_birth_seen_n++;
++
++            for (var i = 0; i < array_length(slot_data.mon_placement); i++)
++            {
++                var _m = slot_data.mon_placement[i];
++
++                if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1)
++                {
++                    global.gnx_scn_birth_early_n++;
++                    break;
++                }
++            }
++        }
++    }
++}
++
++
++// F6 (Mav 1.5.4.5) for {"assert": "fn"}: "early N", the samples gnx_scn_birth_early_sample found on the birth step with
++// a monster still inside (the log gets how many birth-step samples there were)
++function gnx_scn_birth_early()
++{
++    var _e = variable_global_exists("gnx_scn_birth_early_n") ? global.gnx_scn_birth_early_n : 0;
++    var _s = variable_global_exists("gnx_scn_birth_seen_n") ? global.gnx_scn_birth_seen_n : 0;
++    gnx_scn_log("birth-step samples " + string(_s) + ", with a monster inside " + string(_e));
++    return "early " + string(_e);
 +}
