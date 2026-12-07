@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3219 @@
+@@ -0,0 +1,3262 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1677,6 +1677,70 @@
 +    gnx_log_write(_log, "[GNX] loader start\n");
 +    gnx_log_write(_log, "[GNX] mods_root=" + global.gnx_mods_root + "\n");
 +    gnx_log_close(_log);
++    gnx_loader_reset_globals();
++
++    if (!directory_exists(global.gnx_mods_root))
++    {
++        _log = gnx_log_open();
++        gnx_log_write(_log, "[GNX] mods/ folder not found, no mods loaded\n");
++        gnx_log_close(_log);
++        exit;
++    }
++
++    gnx_loader_index_mods();
++
++    // Mav (1.4.7.5): load in phases (classes -> cells -> the rest) instead of one whole mod at a time: folder order no longer matters
++    scr_gnx_load_mod_list(global.gnx_indexed_mods);
++    gnx_loader_mod_status();
++
++    scr_gnx_resolve_birth_classes();
++    scr_gnx_deferred_resolve_class_map();
++    gnx_cell_bonus_resolve();  // F50: class cell_bonus may name cells of any mod
++    gnx_loot_resolve();  // mod raid loot may name items and cells of any mod
++    var _cp = gnx_log_open();
++    gnx_log_write(_cp, "[GNX-TIME] cp1 after resolve = " + string((get_timer() - _gnx_boot_t0) / 1000) + " ms\n");
++    gnx_log_close(_cp);
++    gnx_loader_perf_report(_gnx_boot_t0);
++    scr_gnx_build_spawn_tools();
++    // Mav (1.4.7.5): the name maps stay (mods loaded later for another map may reference these mods' classes and cells)
++    scr_gnx_apply_unlocks();
++    scr_gnx_apply_prop_unlocks();
++    scr_gnx_register_goblin_sprites();
++    _cp = gnx_log_open();
++    gnx_log_write(_cp, "[GNX-TIME] cp3 after unlocks = " + string((get_timer() - _gnx_boot_t0) / 1000) + " ms\n");
++    gnx_log_close(_cp);
++    gnx_loader_framework_tools();
++    _log = gnx_log_open();
++    
++    // GNX-PROP: one line for all ring glows baked while loading (audit 17)
++    if (variable_global_exists("gnx_glow_bake_n") && (global.gnx_glow_bake_n > 0 || global.gnx_glow_bake_skipped > 0))
++        gnx_log_write(_log, "[GNX-PERF] ring glows: " + string(global.gnx_glow_bake_n) + " baked, ~" + string(floor(global.gnx_glow_bake_bytes / 1024)) + " KB estimated RGBA, " + string(floor(global.gnx_glow_bake_ms)) + " ms, " + string(global.gnx_glow_bake_skipped) + " left out over budget\n");
++    
++    gnx_log_write(_log, "[GNX] loader done\n");
++    
++    if (global.gnx_has_tools)
++        gnx_log_write(_log, "[GNX] tool system available (" + string(array_length(global.gnx_tool_registry)) + " mod(s) with tools)\n");
++    
++    if (global.gnx_has_sounds)
++        gnx_log_write(_log, "[GNX] sound system active (banks=" + string(array_length(global.gnx_voice_bank_names)) + " orgasm=" + string(array_length(global.gnx_sfx_orgasm)) + " bj=" + string(array_length(global.gnx_sfx_bj_slurp) + array_length(global.gnx_sfx_bj_gag) + array_length(global.gnx_sfx_bj_moan) + array_length(global.gnx_sfx_bj_breathe)) + ")\n");
++    
++    gnx_log_close(_log);
++    var _tl_end = gnx_log_open();
++    gnx_log_write(_tl_end, "[GNX-TIME] TOTAL loader = " + string((get_timer() - _gnx_boot_t0) / 1000) + " ms\n");
++    gnx_log_close(_tl_end);
++    gnx_log_flush();
++
++    gnx_loader_return_location();
++
++    if (global.gnx_multimap_enabled)
++        scr_gnx_sanitize_maps();
++    
++    gnx_loader_show_errors();
++}
++
++// scr_gnx_load_mods: every loader global back to its start value (some kept across loads and travels)
++function gnx_loader_reset_globals()
++{
 +    global.gnx_indexed_mods = [];
 +    global.gnx_loaded_mods = [];
 +    global.gnx_tr = {};  // translations of mod text, by language code (gnx_load_translations, gnx_tr)
@@ -1826,15 +1890,13 @@
 +    
 +    if (!variable_global_exists("gnx_sound_cache") || !ds_exists(global.gnx_sound_cache, ds_type_map))
 +        global.gnx_sound_cache = ds_map_create();
-+    
-+    if (!directory_exists(global.gnx_mods_root))
-+    {
-+        _log = gnx_log_open();
-+        gnx_log_write(_log, "[GNX] mods/ folder not found, no mods loaded\n");
-+        gnx_log_close(_log);
-+        exit;
-+    }
-+    
++}
++
++// scr_gnx_load_mods: the mod folders with a manifest, sorted; the mod menu keeps those that load
++function gnx_loader_index_mods()
++{
++    var _log;
++
 +    var _name = file_find_first(global.gnx_mods_root + "*", 16);
 +    
 +    while (_name != "")
@@ -1867,10 +1929,11 @@
 +        if (global.gnx_mod_list[_mi].status == "on")
 +            array_push(global.gnx_indexed_mods, global.gnx_mod_list[_mi].folder);
 +    }
-+    
-+    // Mav (1.4.7.5): load in phases (classes -> cells -> the rest) instead of one whole mod at a time: folder order no longer matters
-+    scr_gnx_load_mod_list(global.gnx_indexed_mods);
-+    
++}
++
++// scr_gnx_load_mods: the mod menu status of each mod after loading (error, first problem)
++function gnx_loader_mod_status()
++{
 +    // mod menu truth: a mod meant to load that did not (wrong game version, broken manifest) is "error";
 +    // a loaded one with problems keeps "on" with the first problem as its note
 +    for (var _mi = 0; _mi < array_length(global.gnx_mod_list); _mi++)
@@ -1900,14 +1963,11 @@
 +            _me.why = _err;
 +        }
 +    }
-+    
-+    scr_gnx_resolve_birth_classes();
-+    scr_gnx_deferred_resolve_class_map();
-+    gnx_cell_bonus_resolve();  // F50: class cell_bonus may name cells of any mod
-+    gnx_loot_resolve();  // mod raid loot may name items and cells of any mod
-+    var _cp = gnx_log_open();
-+    gnx_log_write(_cp, "[GNX-TIME] cp1 after resolve = " + string((get_timer() - _gnx_boot_t0) / 1000) + " ms\n");
-+    gnx_log_close(_cp);
++}
++
++// scr_gnx_load_mods: [GNX-PERF] atlas pages, runtime sprites, VRAM and the frame limit check
++function gnx_loader_perf_report(_gnx_boot_t0)
++{
 +    var _total_rt = array_length(global.gnx_runtime_sprites);
 +    var _atlas_mods = ds_map_keys_to_array(global.gnx_mod_atlases);
 +    var _n_atlas_mods = array_length(_atlas_mods);
@@ -1991,17 +2051,14 @@
 +    var _log_vr = gnx_log_open();
 +    gnx_log_write(_log_vr, "[GNX-PERF] VRAM (GNX runtime): " + string(_uniq_tex) + " unique texture pages, ~" + string(_vram_bytes / 1024 / 1024) + " MB RGBA uncompressed\n");
 +    gnx_log_close(_log_vr);
-+    _cp = gnx_log_open();
++    var _cp = gnx_log_open();
 +    gnx_log_write(_cp, "[GNX-TIME] cp2 after VRAM block = " + string((get_timer() - _gnx_boot_t0) / 1000) + " ms\n");
 +    gnx_log_close(_cp);
-+    scr_gnx_build_spawn_tools();
-+    // Mav (1.4.7.5): the name maps stay (mods loaded later for another map may reference these mods' classes and cells)
-+    scr_gnx_apply_unlocks();
-+    scr_gnx_apply_prop_unlocks();
-+    scr_gnx_register_goblin_sprites();
-+    _cp = gnx_log_open();
-+    gnx_log_write(_cp, "[GNX-TIME] cp3 after unlocks = " + string((get_timer() - _gnx_boot_t0) / 1000) + " ms\n");
-+    gnx_log_close(_cp);
++}
++
++// scr_gnx_load_mods: GNX's own DEBUG tool menu (_gnx) and the tool flags
++function gnx_loader_framework_tools()
++{
 +    var _gnx_fw_entry = 
 +    {
 +        mod_name: "_gnx",
@@ -2241,26 +2298,11 @@
 +    global.gnx_tools_enabled = true;
 +    global.gnx_spawn_rank = 0;
 +    global.gnx_continuous_effects = [];
-+    _log = gnx_log_open();
-+    
-+    // GNX-PROP: one line for all ring glows baked while loading (audit 17)
-+    if (variable_global_exists("gnx_glow_bake_n") && (global.gnx_glow_bake_n > 0 || global.gnx_glow_bake_skipped > 0))
-+        gnx_log_write(_log, "[GNX-PERF] ring glows: " + string(global.gnx_glow_bake_n) + " baked, ~" + string(floor(global.gnx_glow_bake_bytes / 1024)) + " KB estimated RGBA, " + string(floor(global.gnx_glow_bake_ms)) + " ms, " + string(global.gnx_glow_bake_skipped) + " left out over budget\n");
-+    
-+    gnx_log_write(_log, "[GNX] loader done\n");
-+    
-+    if (global.gnx_has_tools)
-+        gnx_log_write(_log, "[GNX] tool system available (" + string(array_length(global.gnx_tool_registry)) + " mod(s) with tools)\n");
-+    
-+    if (global.gnx_has_sounds)
-+        gnx_log_write(_log, "[GNX] sound system active (banks=" + string(array_length(global.gnx_voice_bank_names)) + " orgasm=" + string(array_length(global.gnx_sfx_orgasm)) + " bj=" + string(array_length(global.gnx_sfx_bj_slurp) + array_length(global.gnx_sfx_bj_gag) + array_length(global.gnx_sfx_bj_moan) + array_length(global.gnx_sfx_bj_breathe)) + ")\n");
-+    
-+    gnx_log_close(_log);
-+    var _tl_end = gnx_log_open();
-+    gnx_log_write(_tl_end, "[GNX-TIME] TOTAL loader = " + string((get_timer() - _gnx_boot_t0) / 1000) + " ms\n");
-+    gnx_log_close(_tl_end);
-+    gnx_log_flush();
-+    
++}
++
++// scr_gnx_load_mods: on a mod map, the travel location back to the village
++function gnx_loader_return_location()
++{
 +    if (global.gnx_multimap_enabled && global.gnx_active_map != "vanilla")
 +    {
 +        var _rx = 200;
@@ -2293,10 +2335,11 @@
 +    {
 +        global.gnx_map_sprite = -1;
 +    }
-+    
-+    if (global.gnx_multimap_enabled)
-+        scr_gnx_sanitize_maps();
-+    
++}
++
++// scr_gnx_load_mods: the mod errors in one dialog, once per session for the same text
++function gnx_loader_show_errors()
++{
 +    if (array_length(global.gnx_mod_errors) > 0)
 +    {
 +        var _msg = "Mod loading problem(s):\n\n";

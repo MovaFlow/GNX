@@ -12,11 +12,11 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 121 | 4206 |
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 149 | 6195 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 65 | 2002 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 489 | 10933 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 492 | 10987 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 10 | 316 |
-| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 67 | 3220 |
+| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 74 | 3263 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 60 | 1514 |
-| `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 48 | 2420 |
+| `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2480 |
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 70 | 2056 |
 | `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 67 | 2166 |
 | `s_gnx_sound.gml` | sounds.json, voices, sfx, ambience | 24 | 782 |
@@ -273,7 +273,10 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_condition_tower_floor_gte` | `s_gnx_quests.gml` |
 | `gnx_condition_unit_count` | `s_gnx_quests.gml` |
 | `gnx_copy_keys` | `s_gnx_content.gml` |
+| `gnx_counter_digits` | `s_gnx_props.gml` |
+| `gnx_counter_layout` | `s_gnx_props.gml` |
 | `gnx_counter_parse` | `s_gnx_props.gml` |
+| `gnx_counter_style` | `s_gnx_props.gml` |
 | `gnx_cov_hit` | `s_gnx_tests.gml` |
 | `gnx_create_load_page_windows` | `s_gnx_nest.gml` |
 | `gnx_create_prison_sort_button` | `s_gnx_nest.gml` |
@@ -336,8 +339,11 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_frog_row_offered` | `s_gnx_nest.gml` |
 | `gnx_frog_toggle` | `s_gnx_nest.gml` |
 | `gnx_fx_check_keys` | `s_gnx_props.gml` |
+| `gnx_fx_color` | `s_gnx_props.gml` |
 | `gnx_fx_draw` | `s_gnx_props.gml` |
 | `gnx_fx_floor` | `s_gnx_props.gml` |
+| `gnx_fx_glows` | `s_gnx_props.gml` |
+| `gnx_fx_motion` | `s_gnx_props.gml` |
 | `gnx_fx_parse` | `s_gnx_props.gml` |
 | `gnx_fx_point` | `s_gnx_props.gml` |
 | `gnx_fx_transform` | `s_gnx_props.gml` |
@@ -404,6 +410,13 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_load_page_turn` | `s_gnx_nest.gml` |
 | `gnx_load_sprite_frames` | `s_gnx_cells.gml` |
 | `gnx_load_translations` | `s_gnx_mods.gml` |
+| `gnx_loader_framework_tools` | `s_gnx_mods.gml` |
+| `gnx_loader_index_mods` | `s_gnx_mods.gml` |
+| `gnx_loader_mod_status` | `s_gnx_mods.gml` |
+| `gnx_loader_perf_report` | `s_gnx_mods.gml` |
+| `gnx_loader_reset_globals` | `s_gnx_mods.gml` |
+| `gnx_loader_return_location` | `s_gnx_mods.gml` |
+| `gnx_loader_show_errors` | `s_gnx_mods.gml` |
 | `gnx_log_close` | `s_gnx_util.gml` |
 | `gnx_log_flush` | `s_gnx_util.gml` |
 | `gnx_log_once` | `s_gnx_content.gml` |
@@ -604,8 +617,12 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_range_add` | `s_gnx_tools.gml` |
 | `gnx_react_action_parse` | `s_gnx_props.gml` |
 | `gnx_react_events` | `s_gnx_props.gml` |
+| `gnx_react_on_events` | `s_gnx_props.gml` |
 | `gnx_react_parse` | `s_gnx_props.gml` |
 | `gnx_react_phase_event` | `s_gnx_props.gml` |
+| `gnx_react_side` | `s_gnx_props.gml` |
+| `gnx_react_stops` | `s_gnx_props.gml` |
+| `gnx_react_warn` | `s_gnx_props.gml` |
 | `gnx_read_json_report` | `s_gnx_mods.gml` |
 | `gnx_rec_mons` | `s_gnx_mods.gml` |
 | `gnx_recheck_cell_types` | `s_gnx_content.gml` |
@@ -931,9 +948,12 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_prison_mark` | `s_gnx_harness.gml` |
 | `gnx_scn_prison_monotone` | `s_gnx_harness.gml` |
 | `gnx_scn_prison_vary` | `s_gnx_harness.gml` |
+| `gnx_scn_prop_counter` | `s_gnx_harness.gml` |
 | `gnx_scn_prop_find` | `s_gnx_harness.gml` |
+| `gnx_scn_prop_fx` | `s_gnx_harness.gml` |
 | `gnx_scn_prop_glow` | `s_gnx_harness.gml` |
 | `gnx_scn_prop_info` | `s_gnx_harness.gml` |
+| `gnx_scn_prop_react` | `s_gnx_harness.gml` |
 | `gnx_scn_quest_bgm` | `s_gnx_harness.gml` |
 | `gnx_scn_quest_ref_ok` | `s_gnx_harness.gml` |
 | `gnx_scn_raid_ap` | `s_gnx_harness.gml` |

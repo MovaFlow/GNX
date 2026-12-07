@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_props.gml
 +++ gml/gml_GlobalScript_s_gnx_props.gml
-@@ -0,0 +1,2419 @@
+@@ -0,0 +1,2479 @@
 +// GNX: props.json: registration, effects, reactions, counters, menu groups
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -601,6 +601,18 @@
 +        random_phase: variable_struct_exists(arg0, "random_phase") && gnx_json_bool(arg0.random_phase, false, arg1, "fx.random_phase")
 +    };
 +    
++    gnx_fx_motion(arg0, arg1, _fx);
++
++    gnx_fx_color(arg0, arg1, _fx);
++
++    gnx_fx_glows(arg0, arg1, arg2, arg3, arg4, _fx);
++
++    return _fx;
++}
++
++// gnx_fx_parse: pulse, float and rotate
++function gnx_fx_motion(arg0, arg1, _fx)
++{
 +    if (variable_struct_exists(arg0, "pulse") && is_struct(arg0.pulse))
 +    {
 +        var _p = arg0.pulse;
@@ -632,7 +644,11 @@
 +        if (_fx.rot_speed == 0 && _fx.rot_swing == 0)
 +            gnx_report_mod_error(gnx_err_who(arg1) + ": fx.rotate needs speed (deg/s) or swing (deg); it does nothing");
 +    }
-+    
++}
++
++// gnx_fx_parse: the colour cycle
++function gnx_fx_color(arg0, arg1, _fx)
++{
 +    if (variable_struct_exists(arg0, "color") && is_struct(arg0.color))
 +    {
 +        var _c = arg0.color;
@@ -650,7 +666,11 @@
 +        
 +        _fx.color_period = variable_struct_exists(_c, "period") ? gnx_json_num_in(_c.period, 4, 0.1, 60, arg1, "fx.color.period") : 4;
 +    }
-+    
++}
++
++// gnx_fx_parse: the glow or list of glows (gnx_glow_parse)
++function gnx_fx_glows(arg0, arg1, arg2, arg3, arg4, _fx)
++{
 +    // GNX-PROP: "glow": one object, or a list of them (a staff with a shining gem and a torch flame)
 +    if (variable_struct_exists(arg0, "glow"))
 +    {
@@ -679,8 +699,6 @@
 +            }
 +        }
 +    }
-+    
-+    return _fx;
 +}
 +
 +
@@ -1575,6 +1593,45 @@
 +        counts: false,
 +        stops: []
 +    };
++    gnx_react_side(arg0, arg1, _r);
++
++    if (variable_struct_exists(arg0, "speed"))
++        _r.speed = gnx_json_num_in(arg0.speed, 8, 0.1, 60, arg1, "react.speed");
++    
++    if (variable_struct_exists(arg0, "at_end"))
++    {
++        var _end = string(arg0.at_end);
++        
++        if (_end == "hold")
++            _r.hold = true;
++        else if (_end != "loop")
++            gnx_report_mod_error(gnx_err_who(arg1) + ": react.at_end must be \"loop\" or \"hold\", not " + _end + "; \"loop\" is used");
++    }
++    
++    gnx_react_stops(arg0, arg1, arg2, _r);
++
++    if (!variable_struct_exists(arg0, "on") || !is_struct(arg0.on))
++    {
++        gnx_report_mod_error(gnx_err_who(arg1) + ": react needs \"on\", an object of events like { \"mon_exit\": { \"step\": 1 } }; ignored");
++        return undefined;
++    }
++    
++    gnx_react_on_events(arg0, arg1, arg2, _r);
++
++    if (array_length(variable_struct_get_names(_r.on)) == 0)
++    {
++        gnx_report_mod_error(gnx_err_who(arg1) + ": react has no usable event; ignored");
++        return undefined;
++    }
++    
++    gnx_react_warn(arg1, arg2, _r);
++
++    return _r;
++}
++
++// gnx_react_parse: side (left, right, both, facing)
++function gnx_react_side(arg0, arg1, _r)
++{
 +    var _side = variable_struct_exists(arg0, "side") ? string(arg0.side) : "both";
 +    
 +    switch (_side)
@@ -1598,20 +1655,11 @@
 +        default:
 +            gnx_report_mod_error(gnx_err_who(arg1) + ": react.side must be \"left\", \"right\", \"both\" or \"facing\", not " + _side + "; \"both\" is used");
 +    }
-+    
-+    if (variable_struct_exists(arg0, "speed"))
-+        _r.speed = gnx_json_num_in(arg0.speed, 8, 0.1, 60, arg1, "react.speed");
-+    
-+    if (variable_struct_exists(arg0, "at_end"))
-+    {
-+        var _end = string(arg0.at_end);
-+        
-+        if (_end == "hold")
-+            _r.hold = true;
-+        else if (_end != "loop")
-+            gnx_report_mod_error(gnx_err_who(arg1) + ": react.at_end must be \"loop\" or \"hold\", not " + _end + "; \"loop\" is used");
-+    }
-+    
++}
++
++// gnx_react_parse: stops for "play": "next_stop"
++function gnx_react_stops(arg0, arg1, arg2, _r)
++{
 +    // GNX-PROP: stops for "play": "next_stop": frames 1 to the last one, sorted, each once
 +    if (variable_struct_exists(arg0, "stops"))
 +    {
@@ -1648,13 +1696,11 @@
 +                array_push(_r.stops, _raw[i]);
 +        }
 +    }
-+    
-+    if (!variable_struct_exists(arg0, "on") || !is_struct(arg0.on))
-+    {
-+        gnx_report_mod_error(gnx_err_who(arg1) + ": react needs \"on\", an object of events like { \"mon_exit\": { \"step\": 1 } }; ignored");
-+        return undefined;
-+    }
-+    
++}
++
++// gnx_react_parse: the events of "on", each read by gnx_react_action_parse
++function gnx_react_on_events(arg0, arg1, arg2, _r)
++{
 +    var _known = gnx_react_events();
 +    var _names = variable_struct_get_names(arg0.on);
 +    
@@ -1682,13 +1728,11 @@
 +                _r.counts = true;
 +        }
 +    }
-+    
-+    if (array_length(variable_struct_get_names(_r.on)) == 0)
-+    {
-+        gnx_report_mod_error(gnx_err_who(arg1) + ": react has no usable event; ignored");
-+        return undefined;
-+    }
-+    
++}
++
++// gnx_react_parse: warnings about a react block that will not work as meant
++function gnx_react_warn(arg1, arg2, _r)
++{
 +    // "play": "next_stop" without stops plays to the end of the strip each time: most likely forgotten stops
 +    var _uses_stop = false;
 +    var _on_n = variable_struct_get_names(_r.on);
@@ -1705,8 +1749,6 @@
 +    // < 2: one frame cannot change; the flash still works
 +    if (_r.frames && arg2 < 2)
 +        gnx_report_mod_error(gnx_err_who(arg1) + ": react moves frames, but the sprite has 1 frame; only flash shows");
-+    
-+    return _r;
 +}
 +
 +
@@ -2061,6 +2103,18 @@
 +        dig_yo: 0
 +    };
 +    
++    gnx_counter_layout(arg0, arg1, _c, _y_def);
++
++    gnx_counter_style(arg0, arg1, _c);
++
++    gnx_counter_digits(arg0, arg1, arg2, arg3, _c);
++
++    return _c;
++}
++
++// gnx_counter_parse: x, y, align, valign, angle
++function gnx_counter_layout(arg0, arg1, _c, _y_def)
++{
 +    if (variable_struct_exists(arg0, "x"))
 +        _c.x = floor(gnx_json_num_in(arg0.x, 0, -64, 64, arg1, "counter.x"));
 +    
@@ -2093,7 +2147,11 @@
 +    
 +    if (variable_struct_exists(arg0, "angle"))
 +        _c.angle = gnx_json_num_in(arg0.angle, 0, -180, 180, arg1, "counter.angle");
-+    
++}
++
++// gnx_counter_parse: follow_fx, turn_digits, color, scale, max, at_max, pad, show, prefix, suffix, outline, spacing
++function gnx_counter_style(arg0, arg1, _c)
++{
 +    // GNX-FIX: true / false through gnx_json_bool (JSON true arrives as 1)
 +    if (variable_struct_exists(arg0, "follow_fx"))
 +        _c.follow_fx = gnx_json_bool(arg0.follow_fx, true, arg1, "counter.follow_fx");
@@ -2144,7 +2202,11 @@
 +    
 +    if (variable_struct_exists(arg0, "spacing"))
 +        _c.spacing = floor(gnx_json_num_in(arg0.spacing, 1, 0, 16, arg1, "counter.spacing"));
-+    
++}
++
++// gnx_counter_parse: own digits (10 frames), else the game font
++function gnx_counter_digits(arg0, arg1, arg2, arg3, _c)
++{
 +    // GNX-PROP: own digits: a sprite of the props file, as for "sprite" ("gnx:name" or "name")
 +    if (variable_struct_exists(arg0, "digits"))
 +    {
@@ -2187,8 +2249,6 @@
 +                gnx_report_mod_error(gnx_err_who(arg1) + ": counter prefix and suffix work with the game font only; with digits they are left out");
 +        }
 +    }
-+    
-+    return _c;
 +}
 +
 +
