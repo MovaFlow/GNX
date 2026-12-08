@@ -11,7 +11,7 @@
 - **Tower lures:** an item with `tower_lure` (`class`, `guaranteed` 0-5, `chance` 0-100) makes the Tower bring that captive while the player holds it: `guaranteed` enemies of each Tower fight are surely her and each other one has `chance` in 100 to be her, once her boss is beaten (or her `tower_boss_condition` holds). The raid on those enemies spends one item. See GNX_MODDING.md section 25.3. (Mav)
 - **Mod items in the raid shop:** an item with `shop` (`condition`, `charges`, `price`) is offered among the blueprints while its condition holds; a purchase gives `charges` items. See GNX_MODDING.md section 25.3. (Mav)
 - **Tower quest conditions:** `tower_floor_every` (the last raid took the Tower to a multiple of `value`) and `tower_climbed_gte` (floors climbed; in a quest's completion since the quest appeared). `tower_floor_gte` and `tower_climbed_gte` show their progress in the quest text, e.g. `(7/10)`, and a count written as text (`"10"`) is read as a number. See QUESTS_SCHEMA.md. (Mav)
-- **Cell triggers:** a cell's `triggers` reacts to what happens in the nest (a monster arriving or leaving, a scene or phase starting or ending, births, milking, the quest hooks, events other mods emit) with conditions and side effects. See GNX_MODDING.md section 29 and QUESTS_SCHEMA.md.
+- **Cell triggers:** a cell's `triggers` reacts to what happens in the nest (a monster arriving or leaving, a scene or phase starting or ending, births, milking, the quest hooks, events other mods emit) with conditions and side effects. See GNX_MODDING.md section 29 and QUESTS_SCHEMA.md. (SoupGit, PR #9)
 
 ### Bug Fixes
 
