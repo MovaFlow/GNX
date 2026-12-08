@@ -23912,7 +23912,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,11716 @@
+@@ -0,0 +1,11929 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -24958,10 +24958,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +}
 +
 +
-+function gnx_scn_as_fn(arg0)
++// {name, args} (args may name classes / cells, see gnx_scn_ref): calls the function; { i: its script index (-1 =
++// no such function, or more than 10 args), a: the resolved args, r: what it returned }
++function gnx_scn_fn_value(arg0)
 +{
-+    // {"assert": "fn", "name": "gnx_cell_is_home", "args": [39, {"class": "mod.NAME"}], "is": true}:
-+    // a function's return value (args may name classes / cells, see gnx_scn_ref)
 +    var _fn_i = gnx_resolve_script(arg0.name);
 +    var _fn_a = [];
 +
@@ -24988,6 +24988,19 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +            default: _fn_i = -1; break;  // more than 10 args: the assert fails instead of dropping some
 +        }
 +    }
++
++    return { i: _fn_i, a: _fn_a, r: _fn_r };
++}
++
++
++function gnx_scn_as_fn(arg0)
++{
++    // {"assert": "fn", "name": "gnx_cell_is_home", "args": [39, {"class": "mod.NAME"}], "is": true}:
++    // a function's return value (args may name classes / cells, see gnx_scn_ref)
++    var _fv = gnx_scn_fn_value(arg0);
++    var _fn_i = _fv.i;
++    var _fn_a = _fv.a;
++    var _fn_r = _fv.r;
 +
 +    if (variable_struct_exists(arg0, "min"))  // "min": n instead of "is": a number at least n
 +    {
@@ -29428,6 +29441,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    if (variable_struct_exists(arg0, "captive"))
 +        return gnx_cap_pos(arg0.captive);
 +
++    // {"head": cell ref, "seat": k (default 0), "nth": n (default 0)} / {"cell": cell ref, "seat": k, "nth": n}
++    if (variable_struct_exists(arg0, "head") || variable_struct_exists(arg0, "cell"))
++        return gnx_scn_cell_point(arg0);
++
 +    return gnx_slot_pos(arg0.slot);
 +}
 +
@@ -29541,6 +29558,27 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +        exit;
 +    }
 +
++    // step "until_fn": hold until the function returns "is" (or the frame budget runs out: FAIL)
++    if (variable_struct_exists(_s, "until_fn") && is_struct(_s.until_fn))
++    {
++        var _uf = gnx_scn_fn_value(_s.until_fn);
++
++        if (_uf.i >= 0 && _uf.r == _s.until_fn.is)
++        {
++            gnx_scn_log("until_fn " + _s.until_fn.name + " = " + string(_uf.r) + " reached");
++            _s.until_fn = -1;
++        }
++        else if (--_s.until_fn.left <= 0)
++        {
++            scr_gnx_scn_check("until_fn", false, _s.until_fn.name + json_stringify(_uf.a) + " = " + string(_uf.r) + ", never " + string(_s.until_fn.is));
++            _s.until_fn = -1;
++        }
++        else
++        {
++            exit;
++        }
++    }
++
 +    // step "until_phase": hold until the traced cell plays that phase (or the frame budget runs out: FAIL)
 +    if (variable_struct_exists(_s, "until_phase") && is_struct(_s.until_phase))
 +    {
@@ -29613,6 +29651,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +            ["camera_y", "gnx_scn_st_camera_y"],
 +            ["trace", "gnx_scn_st_trace"],
 +            ["until_phase", "gnx_scn_st_until_phase"],
++            ["until_fn", "gnx_scn_st_until_fn"],
 +            ["mon_scan", "gnx_scn_st_mon_scan"],
 +            ["button_dump", "gnx_scn_st_button_dump"],
 +            ["camera_cell", "gnx_scn_st_camera_cell"],
@@ -29940,6 +29979,15 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    gnx_scn_log("trace h=" + string(_s.trace.h) + " cell " + string(_s.trace.cell));
 +
 +    return false;
++}
++
++
++function gnx_scn_st_until_fn(_s, _st)
++{
++    // {"until_fn": {"name": "f", "args": [...], "is": v, "max_frames": 3000}}: wait until f(args) == v
++    var _u = _st.until_fn;
++    _s.until_fn = { name: _u.name, args: gnx_opt(_u, "args", []), is: _u.is, left: gnx_opt(_u, "max_frames", 3000) };
++    return true;
 +}
 +
 +
@@ -31340,7 +31388,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +function gnx_scn_st_mouse_drag(_s, _st)
 +{
 +    // {"mouse_drag": {"from": P, "to": P, "frames": 8}} / {"mouse_click": P}: the stand-in mouse presses,
-+    // moves and releases over several frames. P = [x, y] (GUI) | {"captive": k} | {"slot": k}
++    // moves and releases over several frames. P = [x, y] (GUI) | {"captive": k} | {"slot": k} |
++    // {"head": cell ref, "seat": k, "nth": n} | {"cell": cell ref, "seat": k, "nth": n} (gnx_scn_cell_point). The game's
++    // own mouse code reads the stand-in mouse too (gnx_room_mx, gnx_mbtn), so this drags captives between cells
 +    var _drag = variable_struct_exists(_st, "mouse_drag");
 +    var _p0 = gnx_scn_point(_drag ? _st.mouse_drag.from : _st.mouse_click);
 +    var _p1 = _drag ? gnx_scn_point(_st.mouse_drag.to) : _p0;
@@ -34940,10 +34990,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +}
 +
 +
-+// F1 (seats): the level of each seat's captive of the first cell of type arg0, "-" for an empty seat: "4|-"
++// F1 (seats): the level of each seat's captive of the first cell of type arg0 (argument 1: the n-th, from 0), "-"
++// for an empty seat: "4|-"
 +function gnx_scn_seat_lvls(arg0)
 +{
-+    var _c = gnx_scn_seat_cell(arg0);
++    var _c = (argument_count > 1) ? gnx_scn_nth_cell(arg0, argument[1]) : gnx_scn_seat_cell(arg0);
 +    var _s = "";
 +
 +    if (_c == -1)
@@ -34961,6 +35012,168 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    }
 +
 +    return _s;
++}
++
++
++// GUI point of room point (arg0, arg1) with the camera as it is
++function gnx_scn_room_to_gui(arg0, arg1)
++{
++    var _cam = view_camera[0];
++    return [((arg0 - camera_get_view_x(_cam)) * display_get_gui_width()) / camera_get_view_width(_cam), ((arg1 - camera_get_view_y(_cam)) * display_get_gui_height()) / camera_get_view_height(_cam)];
++}
++
++
++// the n-th (arg1, from 0) built cell of type arg0, -1 without one
++function gnx_scn_nth_cell(arg0, arg1)
++{
++    var _h = gnx_scn_ref(arg0);
++    var _k = 0;
++    var _c = -1;
++
++    with (obj_slot)
++    {
++        if (_c == -1 && slot_data.anim_struct != -1 && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == _h)
++        {
++            if (_k == arg1)
++                _c = id;
++
++            _k++;
++        }
++    }
++
++    return _c;
++}
++
++
++// mouse point (GUI) for gnx_scn_point: {"head": ref, "seat": k} = the middle of the captive head of seat k of the
++// n-th cell of that type (an ordinary cell: its one head); {"cell": ref, "seat": k} = the middle of that seat's
++// part of the cell (a cell with seats splits its width in equal parts, gnx_seat_drop_prep). Put the camera on
++// the cell first (camera_cell) and wait a few frames: heads follow their cell on screen
++function gnx_scn_cell_point(arg0)
++{
++    var _hd = variable_struct_exists(arg0, "head");
++    var _c = gnx_scn_nth_cell(_hd ? arg0.head : arg0.cell, variable_struct_exists(arg0, "nth") ? arg0.nth : 0);
++    var _k = variable_struct_exists(arg0, "seat") ? arg0.seat : 0;
++
++    if (_c == -1)
++    {
++        gnx_scn_log("mouse point: no such cell " + string(arg0));
++        return [-100, -100];
++    }
++
++    if (!_hd)
++    {
++        var _n = 0;
++
++        with (_c)
++            _n = gnx_seat_count();
++
++        var _w = _c.image_xscale / max(1, _n);
++        return gnx_scn_room_to_gui(_c.x + ((_k + 0.5) * _w), (_c.bbox_top + _c.bbox_bottom) * 0.5);
++    }
++
++    var _b = -1;
++
++    with (obj_button)
++    {
++        // 20 = a captive's head; a seat's head knows its seat (gnx_seat), an ordinary cell's has none
++        if (_b == -1 && interact_type == 20 && source_id == _c && (!variable_instance_exists(id, "gnx_seat") || gnx_seat == _k))
++            _b = id;
++    }
++
++    if (_b == -1)
++    {
++        gnx_scn_log("mouse point: no head for seat " + string(_k) + " of " + string(arg0));
++        return [-100, -100];
++    }
++
++    var _mx = (_b.bbox_left + _b.bbox_right) * 0.5;
++    var _my = (_b.bbox_top + _b.bbox_bottom) * 0.5;
++    return _b.gui ? [_mx, _my] : gnx_scn_room_to_gui(_mx, _my);
++}
++
++
++// F1 (seats): sets field arg2 of the captive of seat arg1 of the first cell of type arg0 to arg3; 1 when done
++function gnx_scn_seat_set(arg0, arg1, arg2, arg3)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++    var _ok = 0;
++
++    if (_c == -1)
++        return 0;
++
++    with (_c)
++    {
++        gnx_seat_init();
++        var _u = gnx_seat_unit(arg1);
++
++        if (is_struct(_u))
++        {
++            variable_struct_set(_u, arg2, arg3);
++            _ok = 1;
++        }
++    }
++
++    return _ok;
++}
++
++
++// F1 (seats): brings seat arg1 of the first cell of type arg0 into unit_data, as an open MOD window on that seat or a
++// monster of that place does; 1 when done
++function gnx_scn_seat_focus(arg0, arg1)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return 0;
++
++    with (_c)
++    {
++        gnx_seat_init();
++        gnx_seat_focus(arg1);
++    }
++
++    return 1;
++}
++
++
++// F1 (seats): the seat a TRANSFER carrier was sent for in the first cell of type arg0 (gnx_seat_carry_mark), -1
++// without a carry job, -2 for a job without a seat mark
++function gnx_scn_seat_carry(arg0)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1 || !_c.slot_data.carry)
++        return -1;
++
++    return variable_struct_exists(_c.slot_data, "gnx_carry_seat") ? _c.slot_data.gnx_carry_seat : -2;
++}
++
++
++// the level of the captive in the n-th (arg1) built cell of type arg0, "-" when empty, "no cell" without one
++function gnx_scn_cell_lvl(arg0, arg1)
++{
++    var _c = gnx_scn_nth_cell(arg0, arg1);
++
++    if (_c == -1)
++        return "no cell";
++
++    return is_struct(_c.unit_data) ? string(_c.unit_data.lvl) : "-";
++}
++
++
++// F1 (seats): the seat in unit_data of the first cell of type arg0 (gnx_seat_at), -1 without such a cell
++function gnx_scn_seat_at(arg0)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return -1;
++
++    with (_c)
++        gnx_seat_init();
++
++    return _c.slot_data.gnx_seat_at;
 +}
 +
 +
@@ -56485,7 +56698,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 diff -uN gml_138/gml_GlobalScript_s_gnx_util.gml gml/gml_GlobalScript_s_gnx_util.gml
 --- gml_138/gml_GlobalScript_s_gnx_util.gml
 +++ gml/gml_GlobalScript_s_gnx_util.gml
-@@ -0,0 +1,617 @@
+@@ -0,0 +1,653 @@
 +// GNX: logging and small shared helpers
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -56709,6 +56922,42 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_util.gml gml/gml_GlobalScript_s_gnx_util
 +function gnx_mb_pressed()
 +{
 +    return is_struct(global.gnx_vmouse) ? global.gnx_vmouse.pressed : mouse_check_button_pressed(mb_left);
++}
++
++
++// the game's own mouse code (scr_mouse_click, scr_mouse_drop, scr_mouse_least_depth_obj) reads the mouse through
++// these, so a scenario's stand-in mouse (global.gnx_vmouse, GUI coordinates) drives it too. Without one they are
++// the game's mouse_x / mouse_y / mouse_check_button(arg0) / mouse_check_button_pressed(arg0).
++function gnx_room_mx()
++{
++    if (!is_struct(global.gnx_vmouse))
++        return mouse_x;
++
++    var _cam = view_camera[0];
++    return camera_get_view_x(_cam) + ((global.gnx_vmouse.x * camera_get_view_width(_cam)) / display_get_gui_width());
++}
++
++
++function gnx_room_my()
++{
++    if (!is_struct(global.gnx_vmouse))
++        return mouse_y;
++
++    var _cam = view_camera[0];
++    return camera_get_view_y(_cam) + ((global.gnx_vmouse.y * camera_get_view_height(_cam)) / display_get_gui_height());
++}
++
++
++// arg0 = the button (global.val.select_click); the stand-in mouse has one button, it stands for that one
++function gnx_mbtn(arg0)
++{
++    return is_struct(global.gnx_vmouse) ? global.gnx_vmouse.down : mouse_check_button(arg0);
++}
++
++
++function gnx_mbtn_pressed(arg0)
++{
++    return is_struct(global.gnx_vmouse) ? global.gnx_vmouse.pressed : mouse_check_button_pressed(arg0);
 +}
 +
 +
@@ -66408,7 +66657,54 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
      {
          var _set_button = false;
          
-@@ -458,7 +460,7 @@
+@@ -338,8 +340,10 @@
+ 
+ function scr_mouse_click()
+ {
+-    var _mouse_guix = device_mouse_x_to_gui(0);
+-    var _mouse_guiy = device_mouse_y_to_gui(0);
++    // GNX: the mouse is read through gnx_mx / gnx_my / gnx_room_mx / gnx_room_my / gnx_mbtn(_pressed), so a
++    // scenario's stand-in mouse drives clicks and drags here (the game's mouse otherwise)
++    var _mouse_guix = gnx_mx();
++    var _mouse_guiy = gnx_my();
+     var _hold_id = hold_id;
+     var _inst = scr_mouse_least_depth_obj(_mouse_guix, _mouse_guiy, _hold_id);
+     
+@@ -361,7 +365,7 @@
+                         switch (interact_type)
+                         {
+                             case UnknownEnum.Value_5:
+-                                if (mouse_check_button_pressed(global.val.select_click))
++                                if (gnx_mbtn_pressed(global.val.select_click))
+                                 {
+                                     with (textbox_id)
+                                     {
+@@ -402,13 +406,13 @@
+                                 var _width = 36;
+                                 var _height = 23;
+                                 
+-                                if (mouse_check_button_pressed(global.val.select_click))
++                                if (gnx_mbtn_pressed(global.val.select_click))
+                                     scr_check_inv_click(_mouse_guix, _mouse_guiy);
+                                 
+                                 break;
+                             
+                             case UnknownEnum.Value_6:
+-                                if (mouse_check_button_pressed(global.val.select_click))
++                                if (gnx_mbtn_pressed(global.val.select_click))
+                                     scr_check_quest_click(_mouse_guix, _mouse_guiy);
+                                 
+                                 break;
+@@ -434,7 +438,7 @@
+                         if (_hold_id == -1 && hover != -1 && interact_type != UnknownEnum.Value_19)
+                             hover = true;
+                         
+-                        if (mouse_check_button_pressed(global.val.select_click) && allow)
++                        if (gnx_mbtn_pressed(global.val.select_click) && allow)
+                         {
+                             var _trigger = true;
+                             var _scr_fail_pop = -1;
+@@ -458,7 +462,7 @@
                                                      _scr_fail_pop = UnknownEnum.Value_1;
                                                  }
                                                  
@@ -66417,7 +66713,20 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
                                                  var _data = global.val.stage_info[obj_np.obj_raid.raid_data.stage].info[_stage_lvl];
                                                  var _md = scr_calculate_mood_rate();
                                                  
-@@ -876,7 +878,7 @@
+@@ -866,22 +870,22 @@
+                             if (hover != -1)
+                                 hover = true;
+                             
+-                            if (mouse_check_button_pressed(global.val.select_click) && array_length(global.unlock.breed) > 0)
++                            if (gnx_mbtn_pressed(global.val.select_click) && array_length(global.unlock.breed) > 0)
+                             {
+-                                var _x = floor(clamp(mouse_x, 22, room_width - 22) - (sprite_get_width(spr_button_guide) * 0.5));
+-                                var _y = mouse_y - 8;
++                                var _x = floor(clamp(gnx_room_mx(), 22, room_width - 22) - (sprite_get_width(spr_button_guide) * 0.5));
++                                var _y = gnx_room_my() - 8;
+                                 
+                                 switch (slot_data.slot_type)
+                                 {
                                      case UnknownEnum.Value_0:
                                          if (slot_data.anim_struct == -1)
                                          {
@@ -66426,7 +66735,14 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
                                          }
                                          else
                                          {
-@@ -891,7 +893,7 @@
+-                                            _x = floor(clamp(mouse_x, 22, room_width - 22));
+-                                            _y = mouse_y - 4;
++                                            _x = floor(clamp(gnx_room_mx(), 22, room_width - 22));
++                                            _y = gnx_room_my() - 4;
+                                             scr_create_window_slot_mod(_inst, _x, _y, false);
+                                         }
+                                         
+@@ -891,12 +895,12 @@
                                      case UnknownEnum.Value_1:
                                          if (slot_data.anim_struct == -1)
                                          {
@@ -66435,7 +66751,14 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
                                          }
                                          else
                                          {
-@@ -904,12 +906,14 @@
+-                                            _x = floor(clamp(mouse_x, 22, room_width - 22));
+-                                            _y = mouse_y - 4;
++                                            _x = floor(clamp(gnx_room_mx(), 22, room_width - 22));
++                                            _y = gnx_room_my() - 4;
+                                             scr_create_window_slot_mod(_inst, _x, _y, false);
+                                         }
+                                         
+@@ -904,18 +908,20 @@
                                          break;
                                      
                                      case UnknownEnum.Value_5:
@@ -66452,17 +66775,27 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
                                          scr_sfx_play(UnknownEnum.Value_18);
                                          break;
                                      
-@@ -923,7 +927,22 @@
+                                     case UnknownEnum.Value_3:
+-                                        _x = floor(clamp(mouse_x, 22, room_width - 22));
+-                                        _y = mouse_y - 4;
++                                        _x = floor(clamp(gnx_room_mx(), 22, room_width - 22));
++                                        _y = gnx_room_my() - 4;
+                                         scr_sfx_play(UnknownEnum.Value_18);
+                                         scr_create_window_slot_mod(_inst, _x, _y, false);
+                                         break;
+@@ -923,12 +929,27 @@
                                      case UnknownEnum.Value_2:
                                          if (slot_data.anim_struct == -1)
                                          {
 -                                            scr_create_window_button_list(_inst, _x, _y, 2, UnknownEnum.Value_0, UnknownEnum.Value_5, scr_create_tent_category_button, true);
 +                                            scr_create_window_button_list(_inst, _x, _y, 2 + gnx_slot_menu_extra(_inst), UnknownEnum.Value_0, UnknownEnum.Value_5, scr_create_tent_category_button, true);  // GNX: + CUSTOM
-+                                        }
-+                                        else
-+                                        {
-+                                            _x = floor(clamp(mouse_x, 22, room_width - 22));
-+                                            _y = mouse_y - 4;
+                                         }
+                                         else
+                                         {
+-                                            _x = floor(clamp(mouse_x, 22, room_width - 22));
+-                                            _y = mouse_y - 4;
++                                            _x = floor(clamp(gnx_room_mx(), 22, room_width - 22));
++                                            _y = gnx_room_my() - 4;
 +                                            scr_create_window_slot_mod(_inst, _x, _y, false);
 +                                        }
 +                                        
@@ -66473,10 +66806,39 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
 +                                        if (slot_data.anim_struct == -1)
 +                                        {
 +                                            scr_create_window_button_list(_inst, _x, _y, 1 + gnx_slot_menu_extra(_inst), UnknownEnum.Value_0, 94, scr_create_xl_slot_category_button, true);  // GNX: + CUSTOM
++                                        }
++                                        else
++                                        {
++                                            _x = floor(clamp(gnx_room_mx(), 22, room_width - 22));
++                                            _y = gnx_room_my() - 4;
+                                             scr_create_window_slot_mod(_inst, _x, _y, false);
                                          }
-                                         else
-                                         {
-@@ -1021,7 +1040,7 @@
+                                         
+@@ -945,11 +966,11 @@
+                         break;
+                     
+                     case obj_window:
+-                        if (_hold_id == -1 && drag_type == UnknownEnum.Value_0 && mouse_check_button_pressed(global.val.select_click))
++                        if (_hold_id == -1 && drag_type == UnknownEnum.Value_0 && gnx_mbtn_pressed(global.val.select_click))
+                         {
+                             other.hold_id = _inst;
+-                            shift_x = x - mouse_x;
+-                            shift_y = y - mouse_y;
++                            shift_x = x - gnx_room_mx();
++                            shift_y = y - gnx_room_my();
+                             var _slot_id = _inst.source_id;
+                             other.border = [_slot_id.x, (_slot_id.y + _slot_id.image_yscale) - 37, _slot_id.x + _slot_id.image_xscale, _slot_id.y - 8];
+                         }
+@@ -960,7 +981,7 @@
+                         if (_hold_id == -1 && hover != -1)
+                             hover = true;
+                         
+-                        if (mouse_check_button_pressed(global.val.select_click))
++                        if (gnx_mbtn_pressed(global.val.select_click))
+                         {
+                             var _fail = true;
+                             
+@@ -1021,7 +1042,7 @@
                                              
                                              with (_slot_id)
                                              {
@@ -66485,7 +66847,16 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
                                                  var _shift_min, _shift_max;
                                                  
                                                  switch (_mod_type)
-@@ -1081,6 +1100,9 @@
+@@ -1068,7 +1089,7 @@
+                                             if (price > 0)
+                                             {
+                                                 var _slot = _inst.source_id.source_id;
+-                                                scr_icon_pop_up_create(mouse_x, mouse_y - 2, -price, UnknownEnum.Value_2, false);
++                                                scr_icon_pop_up_create(gnx_room_mx(), gnx_room_my() - 2, -price, UnknownEnum.Value_2, false);
+                                             }
+                                             
+                                             _fail = false;
+@@ -1081,6 +1102,9 @@
                                      break;
                                  
                                  case UnknownEnum.Value_2:
@@ -66495,8 +66866,12 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
                                      if (unit_data != -1 && (source_id.slot_data.h_type != UnknownEnum.Value_25 || (source_id.slot_data.h_type == UnknownEnum.Value_25 && source_id.slot_data.clone_wait == 0)))
                                      {
                                          if (keyboard_check(vk_shift))
-@@ -1204,17 +1226,14 @@
-                                 if (mouse_check_button_pressed(global.val.select_click) && prop_data.spawn)
+@@ -1201,20 +1225,17 @@
+                                 if (hover != -1)
+                                     hover = true;
+                                 
+-                                if (mouse_check_button_pressed(global.val.select_click) && prop_data.spawn)
++                                if (gnx_mbtn_pressed(global.val.select_click) && prop_data.spawn)
                                  {
                                      scr_sfx_play(UnknownEnum.Value_0);
 -                                    scr_mon_birth(prop_data.mon_data, slot_id);
@@ -66518,17 +66893,71 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
                                          
                                          if (slot_data.anim_struct.char_state != UnknownEnum.Value_0)
                                          {
-@@ -1314,6 +1333,9 @@
+@@ -1234,7 +1255,7 @@
+             }
+         }
+     }
+-    else if (mouse_check_button_pressed(global.val.select_click))
++    else if (gnx_mbtn_pressed(global.val.select_click))
+     {
+         if (instance_exists(obj_window))
+         {
+@@ -1246,7 +1267,7 @@
+         }
+     }
+     
+-    if (mouse_check_button(global.val.select_click))
++    if (gnx_mbtn(global.val.select_click))
+     {
+         if (hold_id != -1 && instance_exists(hold_id))
+         {
+@@ -1265,7 +1286,7 @@
+                 
+                 if (hold_id.drag_type == UnknownEnum.Value_6)
+                 {
+-                    var _slot = instance_position(mouse_x, mouse_y, obj_slot);
++                    var _slot = instance_position(gnx_room_mx(), gnx_room_my(), obj_slot);
+                     
+                     if (_slot != -4 && _slot.slot_data.anim_struct != -1)
+                     {
+@@ -1278,7 +1299,7 @@
+                                 var _cam = min(1, obj_camera.zoom_num);
+                                 var _old_dirt = slot_data.slot_dirt;
+                                 slot_data.slot_dirt = max(0, slot_data.slot_dirt - (_dist * 0.005 * _cam));
+-                                scr_bubble_particle(mouse_x, mouse_y);
++                                scr_bubble_particle(gnx_room_mx(), gnx_room_my());
+                             }
+                         }
+                     }
+@@ -1286,13 +1307,13 @@
+             }
+             else if (border == -1)
+             {
+-                hold_id.x = mouse_x + hold_id.shift_x;
+-                hold_id.y = mouse_y + hold_id.shift_y;
++                hold_id.x = gnx_room_mx() + hold_id.shift_x;
++                hold_id.y = gnx_room_my() + hold_id.shift_y;
+             }
+             else
+             {
+-                hold_id.x = clamp(mouse_x + hold_id.shift_x, border[0], border[2]);
+-                hold_id.y = clamp(mouse_y + hold_id.shift_y, border[1], border[3]);
++                hold_id.x = clamp(gnx_room_mx() + hold_id.shift_x, border[0], border[2]);
++                hold_id.y = clamp(gnx_room_my() + hold_id.shift_y, border[1], border[3]);
+             }
+         }
+     }
+@@ -1314,6 +1335,9 @@
      hold_id = -1;
      border = -1;
      _inst = scr_mouse_least_depth_obj(arg1, arg2, arg0);
 +    // GNX-SEATS (1.5.3.5): the seats this drop is about (the one under the cursor, the one she came from);
-+    // mouse_x = the cursor in the room, where the cells are (arg1 / arg2 here are screen (GUI) coordinates)
-+    gnx_seat_drop_prep(arg0, _inst, mouse_x);
++    // gnx_room_mx() = the cursor in the room, where the cells are (arg1 / arg2 here are screen (GUI) coordinates)
++    gnx_seat_drop_prep(arg0, _inst, gnx_room_mx());
      
      if (_inst != -1)
      {
-@@ -1565,20 +1587,23 @@
+@@ -1565,20 +1589,23 @@
                                          {
                                              if (mon_data.mon_type == UnknownEnum.Value_1 && mon_data.task == UnknownEnum.Value_3 && variable_struct_exists(mon_data, "carry_start_id") && mon_data.carry_start_id == other.id)
                                              {
@@ -66558,7 +66987,7 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
                                              }
                                          }
                                      }
-@@ -1860,6 +1885,9 @@
+@@ -1860,6 +1887,9 @@
              }
          }
      }
@@ -66568,14 +66997,23 @@ diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mous
  }
  
  function scr_mouse_least_depth_obj(arg0, arg1, arg2)
-@@ -1887,6 +1915,11 @@
+@@ -1878,7 +1908,7 @@
+     {
+         _num = 0;
+         ds_list_clear(_inst_list);
+-        _num = instance_position_list(mouse_x, mouse_y, obj_interact_p, _inst_list, false);
++        _num = instance_position_list(gnx_room_mx(), gnx_room_my(), obj_interact_p, _inst_list, false);
+         
+         if (_num > 0)
+         {
+@@ -1887,6 +1917,11 @@
          }
      }
      
 +    // GNX-UG (Mav 1.5.4.5): nothing under the cursor: maybe the underground part of a cell, below the game's hitbox,
 +    // so a captive can be dropped there and the cell is pointed at and clicked there too (== -1: still nothing)
 +    if (_inst == -1)
-+        _inst = gnx_ug_slot_at(mouse_x, mouse_y, arg2);
++        _inst = gnx_ug_slot_at(gnx_room_mx(), gnx_room_my(), arg2);
 +    
      ds_list_destroy(_inst_list);
      return _inst;
