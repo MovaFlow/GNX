@@ -129,7 +129,9 @@ physical = obj({
                   "items": {"type": "object", "properties": dict(
                       {k: SPR for k in ("idle", "start", "loop", "loop_solo", "ej", "idle_start", "start_loop", "loop_ej", "ej_end")},
                       human_spr={"type": "object", "description": "Her own captive tables, as a cell's human_spr (fixed or class_map), plus phase_loop_solo and phase_ej_end."},
-                      sq_x=N, sq_y={"type": "array", "items": N}, sp_x=N, sp_y={"type": "array", "items": N}, sp_anim_x=N, sp_anim_y=N),
+                      sq_x=N, sq_y={"type": "array", "items": N}, sp_x=N, sp_y={"type": "array", "items": N}, sp_anim_x=N, sp_anim_y=N,
+                      tent_loop=dict(SPR, description="A tentacle seat (guide 11.6): her own tentacles, drawn over her loop art while they play; frames.loop frames."),
+                      tent_ej=dict(SPR, description="Her tentacles' ejaculation (default tent_loop); frames.loop frames.")),
                       "patternProperties": {"^_": {}}, "additionalProperties": False}},
 }, "How the cell behaves (guide 9).")
 

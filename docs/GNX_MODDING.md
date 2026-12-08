@@ -2276,7 +2276,7 @@ Use the list as it is, in this order: the scripts jump to each other by place (t
 - **Underground pits** ([§24](#24-underground-cells)) take it too (new in 1.5.6): the tentacles stay in the pit and the monsters come on top, each on its own clock, while the pit's scene and milking go on. Give the pit `mon_types`, `max_mon_num`, `mon_placements` and `monster_art` for the monsters, as any cell.
 - Works on the vanilla tentacle cells too, through a patch ([§12](#12-patching-vanilla-cells-and-classes)): `[ { "h_type": 28, "mon_types": [0], "physical": { "monsters_join": true, "max_mon_num": 1, "mon_placements": [[0]] } } ]` lets goblins into BIND 2.
 
-> **When** `monsters_join` is on a cell whose `scr_idle` is neither `scr_slot_h_tent_idle` nor the underground scene, it is a mod error and the key is ignored. A `join_preg` other than the three words is a mod error and `"tentacle"` is used.
+> **When** `monsters_join` is on a cell whose `scr_idle` is neither `scr_slot_h_tent_idle` nor the underground scene, it is a mod error and the key is ignored, except in a cell with several captives, where the monsters join its tentacle seats ([11.6](#116-several-captives-physicalprisoners)). A `join_preg` other than the three words is a mod error and `"tentacle"` is used.
 
 
 ---
@@ -3019,6 +3019,7 @@ This example is an XL cell for two Liliths, each with her own ogre. Each seat ha
 | `sq_x`, `sq_y` | Her squirt during her loop and when her monster's ejaculation begins, as a cell's ([9.8](#98-fluid-effects-sp_spr-sq_-sp_)); `-1` = none. `sq_y` is one number or `[normal, anal]`. | number, number or list | `-1` |
 | `sp_x`, `sp_y` | Her splash after a scene that paid, and its drips; `-1` = none. Needs the cell's `physical.sp_spr`. | number, number or list | `-1` |
 | `sp_anim_x`, `sp_anim_y` | Pixels her splash moves per frame of hers. | number | `0` |
+| `tent_loop`, `tent_ej` | A **tentacle seat**: her own tentacles, drawn over her loop and ejaculation art while they play (below). `frames.loop` frames each; `tent_ej` defaults to `tent_loop`. Either seat kind (strips or `human_spr`). | sprite | none |
 
 **A seat's human_spr**
 
@@ -3098,7 +3099,8 @@ Each value is a `gnx:` key or a game sprite. A strip of one frame is a still ima
 - **Each seat on its own:** `remove_spent` ([9.9](#99-optional-keys)) lets a spent captive go when the monster of her own seat leaves; the other seats stay. Cell `triggers` ([29](#29-cell-triggers-reacting-to-events)) run per seat: `on_mon_enter`, `on_ej` and the phase actions (`on_loop_start`, ...) see the captive of that seat as `source.unit_data`, and `payload.placement` / `payload.seat` is her seat (`loop_solo` counts as `loop`). `scene_repeat` and the LOOP row are not offered: like every cell with places, each monster plays one round.
 - **loop_variants with seats:** each seat picks its own variant when its pair goes into the loop, and keeps it through that loop and its ejaculation (saved). A variant's `prisoners` gives the seats their loop art ([10.11](#1011-loop_variants-other-loop-poses)).
 - **HOME with seats:** each seat is a home of its own. The HOME row of a seat's MOD window makes that seat her home ([9.4](#94-layers-what-gets-drawn)); TRANSFER brings her back into that seat while the other seats go on with their captives.
-- **Not yet with seats:** `monsters_join` ([9.11](#911-self-running-cells-the-tentacle-scripts)) in a cell with `prisoners` is a mod error at load (`Mod '<mod>': cell '<name>': monsters_join does not work with physical.prisoners (several captives) yet; monsters_join ignored`); the cell keeps its seats and drops `monsters_join`.
+- **Tentacle seats** (`tent_loop`, new in 1.6): her tentacles play the tentacle cells' scene on their own, seat by seat: she rests until she is rested, then slow loop and fast loop (360 to 420 frames each), 5 to 7 ejaculations, the cell's pay, and the pregnancy roll for the cell's `tentacle_type` ([9.11](#911-self-running-cells-the-tentacle-scripts)). The other seats go on as usual. Pregnant (with any child), her tentacles rest and she is not born in the seat: the TRANSFER hobgoblins carry her to a BIRTH cell in range. `remove_spent` works there too.
+- **`monsters_join` with seats:** monsters join a tentacle seat as they join a tentacle cell: only while her tentacles play, the monster plays its own strips next to them while she keeps her tentacles' picture, and it leaves when they stop. `join_preg` decides who makes her pregnant there (`"tentacle"`: only her tentacles). A seat without tentacles takes its monsters as usual. `monsters_join` in a cell with seats but no tentacle seat is a mod error at load (`Mod '<mod>': cell '<name>': monsters_join with physical.prisoners needs a tentacle seat (tent_loop) for the monsters to join; monsters_join ignored`).
 
 
 ---

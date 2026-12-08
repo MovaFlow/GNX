@@ -6399,7 +6399,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,7299 @@
+@@ -0,0 +1,7602 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -6996,8 +6996,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +{
 +    if (variable_struct_exists(arg0, "monsters_join") && arg0.monsters_join == true)
 +    {
-+        // F58: the tentacle scripts, or the underground pit (its tentacles below, the monsters on top)
-+        if (variable_struct_exists(arg0, "scr_idle") && arg0.scr_idle != "scr_slot_h_tent_idle" && arg0.scr_idle != "scr_slot_h_gnx_ug_idle")
++        // F58: the tentacle scripts, or the underground pit (its tentacles below, the monsters on top). F1 port: or a
++        // cell with seats (prisoners), whose tentacle seats the monsters join (gnx_seat_join, set once the seats are read)
++        if (!variable_struct_exists(arg0, "prisoners") && variable_struct_exists(arg0, "scr_idle") && arg0.scr_idle != "scr_slot_h_tent_idle" && arg0.scr_idle != "scr_slot_h_gnx_ug_idle")
 +            gnx_report_mod_error("Cell '" + string(arg2) + "': monsters_join needs the tentacle scene (scr_idle scr_slot_h_tent_idle, 9.11) or an underground cell (24), not " + string(arg0.scr_idle) + "; ignored");
 +        else
 +            arg1.gnx_join = true;
@@ -10554,7 +10555,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +            continue;
 +
 +        // a seat drawn from strips takes strips, one with human_spr takes human_spr (|| = or)
-+        if ((_n == "loop" || _n == "loop_solo" || _n == "ej") && !_hs)
++        if (((_n == "loop" || _n == "loop_solo" || _n == "ej") && !_hs) || _n == "tent_loop" || _n == "tent_ej")
 +        {
 +            variable_struct_set(_out, _n, variable_struct_get(arg1, _n));
 +        }
@@ -10569,7 +10570,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        }
 +        else
 +        {
-+            gnx_report_mod_error(arg2 + ": takes " + (_hs ? "human_spr (the seat has one)" : "loop, loop_solo and ej (the seat has no human_spr)") + ", not '" + _n + "'; skipped");
++            gnx_report_mod_error(arg2 + ": takes " + (_hs ? "human_spr (the seat has one)" : "loop, loop_solo and ej (the seat has no human_spr)") + ", tent_loop and tent_ej, not '" + _n + "'; skipped");
 +            return undefined;
 +        }
 +    }
@@ -11312,7 +11313,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +/// -1; sp_i = its frame, sp_t = its timer), the squirt ready (sq_on)
 +function gnx_seat_v_blank()
 +{
-+    return { ph: "idle", f: 0, i: 0, te: [-1, -1], sp_st: -1, sp_i: 0, sp_t: 0, sq_on: true, lv: 0 };
++    return { ph: "idle", f: 0, i: 0, te: [-1, -1], sp_st: -1, sp_i: 0, sp_t: 0, sq_on: true, lv: 0, tc: gnx_seat_tc_blank() };
 +}
 +
 +
@@ -11573,6 +11574,19 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        exit;
 +    }
 +    
++    // F1 port: a pregnant captive of a tentacle seat (her tentacles rest, nobody in her place) comes into unit_data,
++    // so the TRANSFER hobgoblins see her and take her to a BIRTH cell (-1 = none; the one there is not pregnant)
++    if (unit_data.preg == -1)
++    {
++        var _ps = gnx_seat_tent_preg_seat();
++
++        if (_ps != -1)
++        {
++            gnx_seat_focus(_ps);
++            exit;
++        }
++    }
++
 +    // && = and: idle, nobody coming, and the captive there is not pregnant (preg -1)
 +    if (slot_data.anim_struct != -1 && slot_data.anim_struct.char_state == 0 && !slot_data.carry && !slot_data.load && is_array(h_unit_list) && array_length(h_unit_list) == 0 && unit_data.preg == -1)
 +    {
@@ -11754,7 +11768,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    for (var p = 0; p < array_length(arg0); p++)
 +    {
 +        // || = or: taken, or (place p < number of seats) its seat is empty
-+        _out[p] = arg0[p] || (p < _n && gnx_seat_unit(p) == -1);
++        _out[p] = arg0[p] || (p < _n && (gnx_seat_unit(p) == -1 || gnx_seat_tent_block(p)));
 +    }
 +    
 +    return _out;
@@ -12012,7 +12026,12 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    
 +    for (var s = 0; s < gnx_seat_count(); s++)
 +    {
-+        if (is_struct(gnx_seat_unit(s)))
++        // F1 port: a tentacle seat plays her tentacles while the cell has no monster inside too
++        if (is_struct(gnx_seat_unit(s)) && gnx_seat_is_tent(s))
++        {
++            gnx_seat_tent_scene(s, slot_data.gnx_seat_v[s], 0, gnx_cell_frames(2, 5), global.w_spd);
++        }
++        else if (is_struct(gnx_seat_unit(s)))
 +        {
 +            var _v = slot_data.gnx_seat_v[s];
 +            gnx_seat_idle_tick(_v, global.w_spd);
@@ -12115,10 +12134,17 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    for (var s = 0; s < _n; s++)
 +    {
 +        var _v = slot_data.gnx_seat_v[s];
-+        
++
 +        if (!is_struct(gnx_seat_unit(s)))
 +        {
 +            slot_data.gnx_seat_v[s] = gnx_seat_v_blank();
++            continue;
++        }
++
++        // F1 port: a tentacle seat plays her tentacles' scene; a monster that joins plays its own next to it
++        if (gnx_seat_is_tent(s))
++        {
++            gnx_seat_tent_scene(s, _v, arg0, arg1, arg2);
 +            continue;
 +        }
 +        
@@ -12214,6 +12240,280 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +}
 +
 +
++/// F1 port: a seat's tentacle scene at its start (rest)
++function gnx_seat_tc_blank()
++{
++    return { st: "rest", w: 0, n: 0, f: 0 };
++}
++
++
++/// F1 port: runs in a cell with seats: true when seat arg0 has tentacles (tent_loop, gnx_seat_def)
++function gnx_seat_is_tent(arg0)
++{
++    return arg0 >= 0 && arg0 < gnx_seat_count() && is_struct(gnx_seat_def(arg0).tent);
++}
++
++
++/// F1 port: runs in a cell with seats: true while seat arg0's tentacles play (slow loop, fast loop, ejaculation)
++function gnx_seat_tent_busy(arg0)
++{
++    if (!gnx_seat_is_tent(arg0) || !variable_struct_exists(slot_data.gnx_seat_v[arg0], "tc"))
++        return false;
++
++    var _st = slot_data.gnx_seat_v[arg0].tc.st;
++    return _st == "sloop" || _st == "floop" || _st == "ej";
++}
++
++
++/// F1 port: runs in a cell: true when its seats take monsters with their tentacles (monsters_join, gnx_seat_join)
++function gnx_seat_join_on()
++{
++    var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
++    return _c != undefined && variable_struct_exists(_c.physical, "gnx_seat_join") && _c.physical.gnx_seat_join;
++}
++
++
++/// F1 port: runs in a cell: who makes a tentacle seat's captive pregnant (join_preg; "tentacle" without monsters_join)
++function gnx_seat_join_preg()
++{
++    var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
++
++    if (!gnx_seat_join_on() || !variable_struct_exists(_c.physical, "gnx_join_preg"))
++        return "tentacle";
++
++    return _c.physical.gnx_join_preg;
++}
++
++
++/// F1 port: runs in a cell with seats: true when no monster may be in the place of tentacle seat arg0: the cell has
++/// no monsters_join, or her tentacles do not play now (! = not)
++function gnx_seat_tent_block(arg0)
++{
++    return gnx_seat_is_tent(arg0) && !(gnx_seat_join_on() && gnx_seat_tent_busy(arg0));
++}
++
++
++/// F1 port: runs in a cell (scr_slot_h_gnx_places): true when the monster inside place arg0 leaves now: a tentacle
++/// seat whose tentacles stopped (F58: the monsters go when she rests)
++function gnx_seat_place_out(arg0)
++{
++    if (gnx_seat_count() <= 0 || arg0 >= gnx_seat_count())
++        return false;
++
++    gnx_seat_init();
++    return gnx_seat_tent_block(arg0);
++}
++
++
++/// F1 port: runs in a cell, in scr_unit_removal with the seat of the leaving monster in unit_data: true when its
++/// leave makes nobody pregnant: a tentacle seat with join_preg "tentacle"
++function gnx_seat_tent_no_mon_preg()
++{
++    if (gnx_seat_count() <= 0)
++        return false;
++
++    gnx_seat_init();
++    return gnx_seat_is_tent(slot_data.gnx_seat_at) && gnx_seat_join_preg() == "tentacle";
++}
++
++
++/// F1 port: runs in a cell with seats: a tentacle seat whose captive is pregnant with nobody in her place, -1 for none
++function gnx_seat_tent_preg_seat()
++{
++    for (var s = 0; s < gnx_seat_count(); s++)
++    {
++        var _u = gnx_seat_unit(s);
++        var _m = (s < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[s] : -1;
++
++        if (is_struct(_u) && _u.preg != -1 && gnx_seat_is_tent(s) && !(_m != -1 && gnx_is_live_inst(_m)))
++            return s;
++    }
++
++    return -1;
++}
++
++
++/// F1 port: runs in a cell with seats (gnx_seats_scene): tentacle seat arg0 (look arg1; arg2 places, arg3 loop frames,
++/// arg4 game speed). Her picture is her tentacles' scene (loop, ej); a monster that joined plays its own strips on
++/// its own clock (its loop pictures are set here); resting, she idles.
++function gnx_seat_tent_scene(arg0, arg1, arg2, arg3, arg4)
++{
++    var s = arg0;
++    var _v = arg1;
++    gnx_seat_tent_tick(s, arg4);
++    var _oph = _v.ph;
++
++    if (!gnx_seat_tent_busy(s))
++    {
++        gnx_seat_idle_tick(_v, arg4);
++        _v.te = [-1, -1];
++        gnx_seat_sp_tick(s, arg4);
++        gnx_seat_events(s, _oph, _v.ph);
++        exit;
++    }
++
++    _v.ph = (_v.tc.st == "ej") ? "ej" : "loop";
++    _v.f = _v.tc.f;
++    _v.i = 0;
++    // || = or: its monster is in the loop (2) or the fast loop (3)
++    // ? : the state of her place (none while the cell idles: arg2 0)
++    var _st = (s < arg2 && variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && s < array_length(slot_data.gnx_pl)) ? slot_data.gnx_pl[s].st : 0;
++    var _m = (s < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[s] : -1;
++
++    if ((_st == 2 || _st == 3) && _m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && is_struct(_m.mon_data.spr_data))
++    {
++        if (!variable_struct_exists(_m.mon_data.spr_data, "spr_type") || _m.mon_data.spr_data.spr_type != 2)
++            gnx_places_mon_spr(_m, 2, arg3);
++    }
++
++    gnx_seat_events(s, _oph, _v.ph);
++}
++
++
++/// F1 port: runs in a cell with seats: tentacle seat arg0's scene one step on (arg1 = game speed), as the tentacle
++/// scripts play it: rest until she is rested (tired_c 0) and not pregnant; slow loop and fast loop 360-420 frames each
++/// (tired_c 980 from the fast loop on); 5-7 rounds of ejaculation; then her pay and pregnancy roll (gnx_seat_tent_end)
++function gnx_seat_tent_tick(arg0, arg1)
++{
++    var s = arg0;
++    var _v = slot_data.gnx_seat_v[s];
++    var _u = gnx_seat_unit(s);
++
++    if (!variable_struct_exists(_v, "tc"))
++        _v.tc = gnx_seat_tc_blank();
++
++    var _tc = _v.tc;
++
++    if (!is_struct(_u))
++    {
++        _v.tc = gnx_seat_tc_blank();
++        exit;
++    }
++
++    if (_tc.st == "rest")
++    {
++        // && = and: not pregnant (preg -1) and rested
++        if (_u.preg == -1 && variable_struct_exists(_u, "tired_c") && _u.tired_c <= 0)
++        {
++            _tc.st = "sloop";
++            _tc.w = irandom_range(360, 420);
++            _tc.f = 0;
++        }
++
++        exit;
++    }
++
++    var _t = gnx_seat_def(s).tent;
++    var _fc = max(1, gnx_sprite_get_number((_tc.st == "ej") ? _t.ej : _t.loop));
++    var _of = _tc.f;
++    // frames per second: slow loop 9, fast loop 11, ejaculation 9
++    _tc.f += (((_tc.st == "floop") ? 11 : 9) / 60) * arg1;
++    var _wrap = _tc.f >= _fc;
++
++    if (_wrap)
++        _tc.f -= _fc;
++
++    if (_tc.st == "ej")
++    {
++        gnx_seat_tent_ej(s, _tc, _wrap);
++        exit;
++    }
++
++    // a new frame: the tentacles' sound and a small squirt, as the tentacle scripts do
++    if (floor(_of) != floor(_tc.f))
++    {
++        scr_play_tent_sfx(2);
++        gnx_seat_squirt(s, (_tc.st == "sloop") ? 0.3 : 0.5, (_tc.st == "sloop") ? 35 : 60);
++    }
++
++    _tc.w -= arg1;
++
++    // the time is up and the strip ended (&& = and)
++    if (_tc.w <= 0 && _wrap)
++    {
++        if (_tc.st == "sloop")
++        {
++            _tc.st = "floop";
++            _tc.w = irandom_range(360, 420);
++            _u.tired_c = 980;
++        }
++        else
++        {
++            _tc.st = "ej";
++            _tc.n = irandom_range(5, 7);
++            _tc.f = 0;
++            scr_play_ej_sfx();
++            gnx_seat_squirt(s, 0.7, 100);
++        }
++    }
++}
++
++
++/// F1 port: part of gnx_seat_tent_tick: one step of seat arg0's ejaculation (arg1 = its scene, arg2 = the strip
++/// started over): a squirt each round; after the last one her pay and pregnancy roll, and she rests
++function gnx_seat_tent_ej(arg0, arg1, arg2)
++{
++    if (!arg2)
++        exit;
++
++    arg1.n--;
++    gnx_seat_squirt(arg0, 0.7, 100);
++
++    if (arg1.n > 0)
++        exit;
++
++    arg1.st = "rest";
++    arg1.f = 0;
++    gnx_seat_tent_end(arg0);
++}
++
++
++/// F1 port: runs in a cell with seats: tentacle seat arg0's ejaculation is over: with her in unit_data, the cell's pay
++/// (scr_slot_get_coin_data) and the tentacle scripts' pregnancy roll (the cell's tentacle_type, unless join_preg is
++/// "monsters"); a spent captive of a remove_spent cell is marked to leave (F57)
++function gnx_seat_tent_end(arg0)
++{
++    var _back = slot_data.gnx_seat_at;
++    gnx_seat_focus(arg0);
++    scr_slot_get_coin_data(slot_data.h_type, unit_data);
++
++    if (floor(unit_data.preg_c) != 0)
++    {
++        if (unit_data.preg == -1)
++        {
++            // || = or: the roll, or class 12 always
++            if (gnx_seat_join_preg() != "monsters" && (irandom_range(0, 100) <= unit_data.preg_prd || unit_data.class == 12))
++            {
++                unit_data.preg = gnx_cell_tent_type(slot_data.h_type);
++                unit_data.preg_prd = 10;
++            }
++            else
++            {
++                unit_data.preg_prd += 10;
++            }
++        }
++    }
++    else if (gnx_cell_remove_spent())
++    {
++        slot_data.gnx_remove_seat = arg0;
++    }
++
++    gnx_seat_focus(_back);
++}
++
++
++/// F1 port: runs in a cell with seats (gnx_seats_draw): seat arg0's tentacles over her while they play (arg1 = her look)
++function gnx_seat_draw_tent(arg0, arg1)
++{
++    if (!gnx_seat_tent_busy(arg0))
++        exit;
++
++    var _t = gnx_seat_def(arg0).tent;
++    var _spr = (arg1.tc.st == "ej") ? _t.ej : _t.loop;
++    gnx_draw_sprite(_spr, floor(arg1.tc.f) % max(1, gnx_sprite_get_number(_spr)), x, y);
++}
++
++
 +/// GNX-SEATS: runs in a cell with seats when the monster of place arg0 is done (scr_slot_h_gnx_places): its
 +/// captive's seat is brought into unit_data, so the pay and the pregnancy roll of scr_unit_removal are hers
 +function gnx_seat_leave(arg0)
@@ -12292,6 +12592,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +                gnx_seat_mirror(_tb);
 +            
 +            gnx_seat_draw_body(_u, _v, _tb, _te, s);
++            gnx_seat_draw_tent(s, _v);
 +            continue;
 +        }
 +        
@@ -12303,6 +12604,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        // % = the remainder: a frame inside the strip (a still image is frame 0)
 +        if (_spr != -1)
 +            gnx_draw_sprite(_spr, _fr % max(1, gnx_sprite_get_number(_spr)), x, y);
++
++        gnx_seat_draw_tent(s, _v);  // F1 port: her tentacles over her
 +        
 +        // her monster's overlays, in its frame; touch only with the alpha pictures on (alpha_type 0 or 1)
 +        if (_te[0] != -1 && (global.val.alpha_type == 0 || global.val.alpha_type == 1))
@@ -13242,7 +13545,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        var _st = (variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && s < array_length(slot_data.gnx_pl)) ? slot_data.gnx_pl[s].st : 0;
 +        
 +        // || = or: another seat, or the one in unit_data while a scene runs
-+        if (_st == 0 && (!_here || _scene) && variable_struct_exists(_u, "tired_c"))
++        if (_st == 0 && (!_here || _scene) && variable_struct_exists(_u, "tired_c") && !gnx_seat_tent_busy(s))
 +            _u.tired_c = max(0, _u.tired_c - global.w_spd);
 +        
 +        // the one in unit_data had her milk or pregnancy tick from the game already
@@ -13702,7 +14005,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,6971 @@
+@@ -0,0 +1,7028 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -15447,12 +15750,17 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    gnx_cell_parse_milk(arg0, _base_dir, _cell, _cn, _cp, _gnx_ug_scene, _mfr, _sprites_dict, _char_row);
 +    gnx_cell_parse_underground_and_props(arg0, arg1, _base_dir, _cell, _cn, _cp, _h, _phys, _sprites_dict);
 +    
-+    // F1 (port decision): monsters joining a tentacle scene (F58) and seats do not work together yet: a mod error,
-+    // the cell keeps its seats
++    // F1 port: monsters_join in a cell with seats: monsters join its tentacle seats (tent_loop) while their tentacles
++    // are busy (gnx_seat_join). F58's own machinery (gnx_join) is for the tentacle scripts' single captive: off here.
++    // Without a tentacle seat there is nothing to join: a mod error
 +    if (variable_struct_exists(_cp, "gnx_seats") && variable_struct_exists(_cp, "gnx_join") && _cp.gnx_join)
 +    {
-+        gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "': monsters_join does not work with physical.prisoners (several captives) yet; monsters_join ignored");
 +        _cp.gnx_join = false;
++
++        if (gnx_seats_have_tent(_cp.gnx_seats))
++            _cp.gnx_seat_join = true;
++        else
++            gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "': monsters_join with physical.prisoners needs a tentacle seat (tent_loop) for the monsters to join; monsters_join ignored");
 +    }
 +    
 +    ds_map_add(global.cell_registry, _h, _cell);
@@ -20285,6 +20593,56 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +/// _cp = its physical, _phys = the raw physical, _sprites_dict / _base_dir = its sprites. The seats need
 +/// independent places (each captive plays with the monster of her place) and one place per seat. Returns false
 +/// after a mod error that leaves the prisoners unusable (the cell is then not registered), else true.
++/// F1 port: a seat's tentacles (seat JSON arg0, label arg1, arg2 = the loop frame count, arg3 / arg4 = the cell's sprites
++/// and mod dir): { loop, ej } (ej defaults to loop), -1 for a seat without tent_loop
++function gnx_seat_tent_parse(arg0, arg1, arg2, arg3, arg4)
++{
++    if (!variable_struct_exists(arg0, "tent_loop"))
++    {
++        if (variable_struct_exists(arg0, "tent_ej"))
++            gnx_report_mod_error(arg1 + ": tent_ej needs tent_loop; ignored");
++
++        return -1;
++    }
++
++    var _l = gnx_resolve_layer_sprite(arg0.tent_loop, arg3, arg4);
++
++    if (_l == -1)
++    {
++        gnx_report_mod_error(arg1 + ".tent_loop: sprite '" + string(arg0.tent_loop) + "' not found; the seat has no tentacles");
++        return -1;
++    }
++
++    gnx_seats_frames_ok(_l, arg2, arg1 + ".tent_loop");
++    var _j = -1;
++
++    if (variable_struct_exists(arg0, "tent_ej"))
++    {
++        _j = gnx_resolve_layer_sprite(arg0.tent_ej, arg3, arg4);
++
++        if (_j == -1)
++            gnx_report_mod_error(arg1 + ".tent_ej: sprite '" + string(arg0.tent_ej) + "' not found; tent_loop used");
++        else
++            gnx_seats_frames_ok(_j, arg2, arg1 + ".tent_ej");
++    }
++
++    return { loop: _l, ej: (_j != -1) ? _j : _l };
++}
++
++
++/// F1 port: true when one of seat list arg0 (physical.gnx_seats) has tentacles
++function gnx_seats_have_tent(arg0)
++{
++    for (var s = 0; s < array_length(arg0); s++)
++    {
++        if (is_struct(arg0[s].tent))
++            return true;
++    }
++
++    return false;
++}
++
++
 +function gnx_seats_parse(arg0, _cn, _cp, _phys, _sprites_dict, _base_dir)
 +{
 +    // no prisoners: an ordinary cell, nothing wrong
@@ -20330,7 +20688,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    var _need = [_f_idle, _f_start, _f_loop, _f_loop, _f_loop, -2, -2, -2, -2];
 +    var _iblk = [-1, -1, -1, -1, -1, _inter[0], _inter[1], _inter[2], _iend];
 +    // the other keys of a seat: her own captive tables, her squirt and her splash
-+    var _more = ["human_spr", "sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y"];
++    var _more = ["human_spr", "sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y", "tent_loop", "tent_ej"];
 +    var _out = [];
 +    
 +    for (var s = 0; s < _n; s++)
@@ -20350,13 +20708,15 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        {
 +            // ! = not: neither a comment nor a key a seat has
 +            if (!gnx_art_is_comment(_names[k]) && !array_contains(_keys, _names[k]) && !array_contains(_more, _names[k]))
-+                gnx_report_mod_error(_ws + ": unknown key '" + _names[k] + "' (phases: idle, start, loop, loop_solo, ej, idle_start, start_loop, loop_ej, ej_end; or human_spr; and sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y); ignored");
++                gnx_report_mod_error(_ws + ": unknown key '" + _names[k] + "' (phases: idle, start, loop, loop_solo, ej, idle_start, start_loop, loop_ej, ej_end; or human_spr; and sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y, tent_loop, tent_ej); ignored");
 +        }
 +        
 +        var _spr = undefined;
 +        var _hs = undefined;
 +        // her squirt and splash, the same for both ways of drawing her
 +        var _fx = gnx_seat_fx_parse(_e, _ws, _phys);
++        // F1 port: a tentacle seat (tent_loop): her own tentacles, drawn over her loop and ej art
++        var _tent = gnx_seat_tent_parse(_e, _ws, _f_loop, _sprites_dict, _base_dir);
 +        
 +        if (variable_struct_exists(_e, "human_spr"))
 +        {
@@ -20376,7 +20736,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +                    gnx_report_mod_error(_ws + ": has human_spr, so '" + _keys[k] + "' is ignored (put that art into human_spr)");
 +            }
 +            
-+            array_push(_out, { spr: _spr, hs: _hs, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
++            array_push(_out, { spr: _spr, hs: _hs, tent: _tent, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
 +            continue;
 +        }
 +        
@@ -20386,7 +20746,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        if (_spr == undefined)
 +            return false;
 +        
-+        array_push(_out, { spr: _spr, hs: _hs, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
++        array_push(_out, { spr: _spr, hs: _hs, tent: _tent, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
 +    }
 +    
 +    _cp.gnx_seats = _out;
@@ -24129,7 +24489,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,12042 @@
+@@ -0,0 +1,12160 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -35504,6 +35864,124 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    }
 +
 +    return _s;
++}
++
++
++// F1 tentacle seats: each seat's tentacle scene of the first cell of type arg0 (rest, sloop, floop, ej), "-" for a seat
++// without tentacles or without a captive: "sloop|-"
++function gnx_scn_seat_tent(arg0)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++    var _s = "";
++
++    if (_c == -1)
++        return "no cell";
++
++    with (_c)
++    {
++        gnx_seat_init();
++
++        for (var k = 0; k < gnx_seat_count(); k++)
++        {
++            var _v = slot_data.gnx_seat_v[k];
++            _s += ((k > 0) ? "|" : "") + ((gnx_seat_is_tent(k) && is_struct(gnx_seat_unit(k)) && variable_struct_exists(_v, "tc")) ? _v.tc.st : "-");
++        }
++    }
++
++    return _s;
++}
++
++
++// F1 tentacle seats: 1 when a monster is inside place arg1 of the first cell of type arg0 (mon_state 1), else 0
++function gnx_scn_place_in(arg0, arg1)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1 || arg1 >= array_length(_c.slot_data.mon_placement))
++        return 0;
++
++    var _m = _c.slot_data.mon_placement[arg1];
++    return (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1) ? 1 : 0;
++}
++
++
++// F1 tentacle seats: field arg2 of the captive of seat arg1 of the first cell of type arg0 ("-" for none)
++function gnx_scn_seat_field(arg0, arg1, arg2)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++    var _r = "-";
++
++    if (_c == -1)
++        return _r;
++
++    with (_c)
++    {
++        gnx_seat_init();
++        var _u = gnx_seat_unit(arg1);
++
++        if (is_struct(_u) && variable_struct_exists(_u, arg2))
++            _r = variable_struct_get(_u, arg2);
++    }
++
++    return _r;
++}
++
++
++// F1 tentacle seats: the phase seat arg1 of the first cell of type arg0 shows (its look's ph)
++function gnx_scn_seat_ph(arg0, arg1)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return "no cell";
++
++    with (_c)
++        gnx_seat_init();
++
++    return _c.slot_data.gnx_seat_v[arg1].ph;
++}
++
++
++// F1 tentacle seats: 1 while a monster is inside place arg1 of the first cell of type arg0 and that seat's tentacles
++// play (alongside), else 0
++function gnx_scn_tent_joined(arg0, arg1)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++    var _busy = false;
++
++    if (_c == -1)
++        return 0;
++
++    with (_c)
++    {
++        gnx_seat_init();
++        _busy = gnx_seat_tent_busy(arg1);
++    }
++
++    return (_busy && gnx_scn_place_in(arg0, arg1) == 1) ? 1 : 0;
++}
++
++
++// F1 tentacle seats: 1 when seat arg1 of the first cell of type arg0 shows her tentacles' phase (loop, or ej in their
++// ejaculation) while they play, else 0
++function gnx_scn_tent_ph_ok(arg0, arg1)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++    var _ok = 0;
++
++    if (_c == -1)
++        return 0;
++
++    with (_c)
++    {
++        gnx_seat_init();
++        var _v = slot_data.gnx_seat_v[arg1];
++
++        if (gnx_seat_tent_busy(arg1))
++            _ok = (_v.ph == ((_v.tc.st == "ej") ? "ej" : "loop")) ? 1 : 0;
++    }
++
++    return _ok;
 +}
 +
 +
@@ -66048,7 +66526,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_head_draw.gml gml/gml_GlobalScript_s_mon
 diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_remove.gml
 --- gml_138/gml_GlobalScript_s_mon_remove.gml
 +++ gml/gml_GlobalScript_s_mon_remove.gml
-@@ -5,18 +5,41 @@
+@@ -5,18 +5,42 @@
      var _unit = -1;
      var _remove = true;
      
@@ -66082,7 +66560,8 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
 +
 +    // F58: in a tentacle cell monsters join, join_preg "tentacle" (the default): a leaving monster pays, the
 +    // tentacles alone make her pregnant
-+    if (gnx_join_preg_of(slot_data.h_type) == "tentacle")
++    // F1 port: so does a tentacle seat with join_preg "tentacle" (gnx_seat_tent_no_mon_preg)
++    if (gnx_join_preg_of(slot_data.h_type) == "tentacle" || gnx_seat_tent_no_mon_preg())
 +        _preg = false;
 +
      switch (slot_data.h_type)
@@ -66092,7 +66571,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
              for (var i = 0; i < slot_data.max_mon_num; i++)
              {
                  if (slot_data.mon_timer[i] == -1)
-@@ -29,7 +52,7 @@
+@@ -29,7 +53,7 @@
              {
                  var _lvl = unit_data.lvl;
                  
@@ -66101,7 +66580,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                      _lvl = 2;
                  
                  var _icon_x;
-@@ -41,20 +64,26 @@
+@@ -41,20 +65,26 @@
                  
                  var _milk_num = 1 * min(5, _lvl + 1);
                  global.val.food += _milk_num;
@@ -66133,7 +66612,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
              }
              
              if (slot_data.mon_placement[1] != -1)
-@@ -62,7 +91,7 @@
+@@ -62,7 +92,7 @@
              
              break;
          
@@ -66142,7 +66621,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
              if (!arg1)
              {
                  if (arg4 == -1)
-@@ -86,7 +115,7 @@
+@@ -86,7 +116,7 @@
              
              break;
          
@@ -66151,7 +66630,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
              if (!arg1)
              {
                  if (arg4 == -1)
-@@ -107,7 +136,7 @@
+@@ -107,7 +137,7 @@
              
              break;
          
@@ -66160,7 +66639,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
              if (!arg1)
              {
                  if (arg4 == -1)
-@@ -128,7 +157,7 @@
+@@ -128,7 +158,7 @@
              
              break;
          
@@ -66169,7 +66648,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
              if (!arg1)
              {
                  if (arg4 == -1)
-@@ -151,7 +180,7 @@
+@@ -151,7 +181,7 @@
              
              break;
          
@@ -66178,7 +66657,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
              if (array_length(h_unit_list) > 0)
                  h_unit_list[0].scr_mon_begin_step = -1;
              
-@@ -160,51 +189,16 @@
+@@ -160,51 +190,16 @@
      
      if (arg0)
      {
@@ -66234,7 +66713,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
      {
          if (_remove)
          {
-@@ -221,17 +215,93 @@
+@@ -221,17 +216,93 @@
              {
                  while (array_length(h_unit_list) > 0)
                  {
@@ -66328,7 +66807,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
              }
          }
          else
-@@ -245,12 +315,12 @@
+@@ -245,12 +316,12 @@
          
          if (slot_data.anim_struct != -1)
          {
@@ -66343,7 +66822,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
          {
              var _floor = slot_data.slot_floor;
              var _pos = ds_list_find_index(global.slot_list[_floor], id);
-@@ -285,12 +355,12 @@
+@@ -285,12 +356,12 @@
          
          switch (slot_data.h_type)
          {
@@ -66358,7 +66837,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                      }
                      else
                      {
-@@ -305,43 +375,43 @@
+@@ -305,43 +376,43 @@
                  
                  break;
              
@@ -66413,7 +66892,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                  if (arg4 != -1)
                  {
                      if (array_length(h_unit_list) == 1)
-@@ -352,7 +422,7 @@
+@@ -352,7 +423,7 @@
                          {
                              visible = true;
                              mon_data.ff = true;
@@ -66422,7 +66901,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                              mon_data.slot_id = scr_find_nearest_door(x, y, mon_data.mon_floor);
                          }
                          
-@@ -363,19 +433,34 @@
+@@ -363,19 +434,34 @@
                  
                  break;
              
@@ -66460,7 +66939,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                                  
                                  if (_ar != -1)
                                  {
-@@ -390,39 +475,103 @@
+@@ -390,39 +476,103 @@
                              
                              if (_place != -1)
                              {
@@ -66569,7 +67048,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
      }
      else
      {
-@@ -448,7 +597,8 @@
+@@ -448,7 +598,8 @@
  function scr_remove_mon(arg0, arg1, arg2, arg3)
  {
      var _h_num = array_length(h_unit_list);
@@ -66579,7 +67058,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
      
      for (var i = 0; i < _h_num; i++)
      {
-@@ -461,53 +611,57 @@
+@@ -461,53 +612,57 @@
                  var _old_placement_num = mon_data.placement_num;
                  visible = true;
                  scr_mon_draw = -1;
@@ -66648,7 +67127,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                          
                          if (arg3 == -1)
                              arg3 = scr_find_nearest_door(x, y, mon_data.mon_floor);
-@@ -515,7 +669,7 @@
+@@ -515,7 +670,7 @@
                          mon_data.slot_id = arg3;
                          break;
                      
@@ -66657,7 +67136,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                          with (_old_slot_id)
                          {
                              slot_data.mod_index[0] = 0;
-@@ -547,15 +701,15 @@
+@@ -547,15 +702,15 @@
                          {
                              with (_id)
                              {
@@ -66676,7 +67155,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                                  {
                                      mon_data.carry_end_id.slot_data.load = false;
                                      mon_data.carry_end_id.slot_data.carry = false;
-@@ -564,12 +718,12 @@
+@@ -564,12 +719,12 @@
                                  }
                                  
                                  _old_slot_id.scr_slot_step = scr_slot_state;
@@ -66691,7 +67170,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                          
                          if (carry_emitter != -1)
                          {
-@@ -580,53 +734,66 @@
+@@ -580,53 +735,66 @@
                          
                          break;
                      
@@ -66772,7 +67251,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_remove.gml gml/gml_GlobalScript_s_mon_re
                          mon_data.mood_timer = 180;
                          scr_mood_value_set(-0.7);
                          break;
-@@ -644,30 +811,98 @@
+@@ -644,30 +812,98 @@
          }
      }
      
@@ -84665,7 +85144,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -3261,20 +3449,1698 @@
+@@ -3261,20 +3449,1699 @@
      scr_slot_call_mon(true);
  }
  
@@ -85899,7 +86378,8 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
 +        _inside++;
 +
 +        // F58: the tentacles rest or give birth: the monsters inside go, one per step (! = not)
-+        if (_hy && !_call)
++        // F1 port: or a tentacle seat whose tentacles stopped (gnx_seat_place_out)
++        if ((_hy && !_call) || gnx_seat_place_out(p))
 +        {
 +            if (_leave == -1)
 +                _leave = p;

@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,6971 @@
+@@ -0,0 +1,7028 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1745,12 +1745,17 @@
 +    gnx_cell_parse_milk(arg0, _base_dir, _cell, _cn, _cp, _gnx_ug_scene, _mfr, _sprites_dict, _char_row);
 +    gnx_cell_parse_underground_and_props(arg0, arg1, _base_dir, _cell, _cn, _cp, _h, _phys, _sprites_dict);
 +    
-+    // F1 (port decision): monsters joining a tentacle scene (F58) and seats do not work together yet: a mod error,
-+    // the cell keeps its seats
++    // F1 port: monsters_join in a cell with seats: monsters join its tentacle seats (tent_loop) while their tentacles
++    // are busy (gnx_seat_join). F58's own machinery (gnx_join) is for the tentacle scripts' single captive: off here.
++    // Without a tentacle seat there is nothing to join: a mod error
 +    if (variable_struct_exists(_cp, "gnx_seats") && variable_struct_exists(_cp, "gnx_join") && _cp.gnx_join)
 +    {
-+        gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "': monsters_join does not work with physical.prisoners (several captives) yet; monsters_join ignored");
 +        _cp.gnx_join = false;
++
++        if (gnx_seats_have_tent(_cp.gnx_seats))
++            _cp.gnx_seat_join = true;
++        else
++            gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "': monsters_join with physical.prisoners needs a tentacle seat (tent_loop) for the monsters to join; monsters_join ignored");
 +    }
 +    
 +    ds_map_add(global.cell_registry, _h, _cell);
@@ -6583,6 +6588,56 @@
 +/// _cp = its physical, _phys = the raw physical, _sprites_dict / _base_dir = its sprites. The seats need
 +/// independent places (each captive plays with the monster of her place) and one place per seat. Returns false
 +/// after a mod error that leaves the prisoners unusable (the cell is then not registered), else true.
++/// F1 port: a seat's tentacles (seat JSON arg0, label arg1, arg2 = the loop frame count, arg3 / arg4 = the cell's sprites
++/// and mod dir): { loop, ej } (ej defaults to loop), -1 for a seat without tent_loop
++function gnx_seat_tent_parse(arg0, arg1, arg2, arg3, arg4)
++{
++    if (!variable_struct_exists(arg0, "tent_loop"))
++    {
++        if (variable_struct_exists(arg0, "tent_ej"))
++            gnx_report_mod_error(arg1 + ": tent_ej needs tent_loop; ignored");
++
++        return -1;
++    }
++
++    var _l = gnx_resolve_layer_sprite(arg0.tent_loop, arg3, arg4);
++
++    if (_l == -1)
++    {
++        gnx_report_mod_error(arg1 + ".tent_loop: sprite '" + string(arg0.tent_loop) + "' not found; the seat has no tentacles");
++        return -1;
++    }
++
++    gnx_seats_frames_ok(_l, arg2, arg1 + ".tent_loop");
++    var _j = -1;
++
++    if (variable_struct_exists(arg0, "tent_ej"))
++    {
++        _j = gnx_resolve_layer_sprite(arg0.tent_ej, arg3, arg4);
++
++        if (_j == -1)
++            gnx_report_mod_error(arg1 + ".tent_ej: sprite '" + string(arg0.tent_ej) + "' not found; tent_loop used");
++        else
++            gnx_seats_frames_ok(_j, arg2, arg1 + ".tent_ej");
++    }
++
++    return { loop: _l, ej: (_j != -1) ? _j : _l };
++}
++
++
++/// F1 port: true when one of seat list arg0 (physical.gnx_seats) has tentacles
++function gnx_seats_have_tent(arg0)
++{
++    for (var s = 0; s < array_length(arg0); s++)
++    {
++        if (is_struct(arg0[s].tent))
++            return true;
++    }
++
++    return false;
++}
++
++
 +function gnx_seats_parse(arg0, _cn, _cp, _phys, _sprites_dict, _base_dir)
 +{
 +    // no prisoners: an ordinary cell, nothing wrong
@@ -6628,7 +6683,7 @@
 +    var _need = [_f_idle, _f_start, _f_loop, _f_loop, _f_loop, -2, -2, -2, -2];
 +    var _iblk = [-1, -1, -1, -1, -1, _inter[0], _inter[1], _inter[2], _iend];
 +    // the other keys of a seat: her own captive tables, her squirt and her splash
-+    var _more = ["human_spr", "sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y"];
++    var _more = ["human_spr", "sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y", "tent_loop", "tent_ej"];
 +    var _out = [];
 +    
 +    for (var s = 0; s < _n; s++)
@@ -6648,13 +6703,15 @@
 +        {
 +            // ! = not: neither a comment nor a key a seat has
 +            if (!gnx_art_is_comment(_names[k]) && !array_contains(_keys, _names[k]) && !array_contains(_more, _names[k]))
-+                gnx_report_mod_error(_ws + ": unknown key '" + _names[k] + "' (phases: idle, start, loop, loop_solo, ej, idle_start, start_loop, loop_ej, ej_end; or human_spr; and sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y); ignored");
++                gnx_report_mod_error(_ws + ": unknown key '" + _names[k] + "' (phases: idle, start, loop, loop_solo, ej, idle_start, start_loop, loop_ej, ej_end; or human_spr; and sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y, tent_loop, tent_ej); ignored");
 +        }
 +        
 +        var _spr = undefined;
 +        var _hs = undefined;
 +        // her squirt and splash, the same for both ways of drawing her
 +        var _fx = gnx_seat_fx_parse(_e, _ws, _phys);
++        // F1 port: a tentacle seat (tent_loop): her own tentacles, drawn over her loop and ej art
++        var _tent = gnx_seat_tent_parse(_e, _ws, _f_loop, _sprites_dict, _base_dir);
 +        
 +        if (variable_struct_exists(_e, "human_spr"))
 +        {
@@ -6674,7 +6731,7 @@
 +                    gnx_report_mod_error(_ws + ": has human_spr, so '" + _keys[k] + "' is ignored (put that art into human_spr)");
 +            }
 +            
-+            array_push(_out, { spr: _spr, hs: _hs, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
++            array_push(_out, { spr: _spr, hs: _hs, tent: _tent, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
 +            continue;
 +        }
 +        
@@ -6684,7 +6741,7 @@
 +        if (_spr == undefined)
 +            return false;
 +        
-+        array_push(_out, { spr: _spr, hs: _hs, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
++        array_push(_out, { spr: _spr, hs: _hs, tent: _tent, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
 +    }
 +    
 +    _cp.gnx_seats = _out;
