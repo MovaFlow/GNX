@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,12160 @@
+@@ -0,0 +1,12215 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -11493,6 +11493,61 @@
 +    }
 +
 +    return _ok;
++}
++
++
++// F1 x loop_variants: called each frame (until_fn): watches every seat of the first cell of type arg0 for arg1 frames
++// and returns "done" when no seat changed its loop pick while the same monster stayed in its loop (2, 3 or loop_solo
++// 11), "changed" as soon as one did, "watching" until then. The watch starts again with a new arg1.
++function gnx_scn_lv_hold(arg0, arg1)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return "no cell";
++
++    if (!variable_global_exists("gnx_scn_lvw") || !is_struct(global.gnx_scn_lvw) || global.gnx_scn_lvw.c != _c)
++        global.gnx_scn_lvw = { c: _c, n: 0, bad: false, m: [], lv: [], seen: 0 };
++
++    var _w = global.gnx_scn_lvw;
++
++    with (_c)
++    {
++        gnx_seat_init();
++
++        for (var k = 0; k < gnx_seat_count(); k++)
++        {
++            var _m = (k < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[k] : -1;
++            var _in = _m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && is_struct(_m.mon_data.spr_data) && variable_struct_exists(_m.mon_data.spr_data, "spr_type");
++            var _sp = _in ? _m.mon_data.spr_data.spr_type : -1;
++            _in = _in && (_sp == 2 || _sp == 3 || _sp == 11);
++            var _lv = gnx_seat_lv(k);
++
++            while (array_length(_w.m) <= k)
++            {
++                array_push(_w.m, -1);
++                array_push(_w.lv, -1);
++            }
++
++            // the same monster still in its loop with another pick: the pick did not hold
++            if (_in && _w.m[k] == _m && _w.lv[k] != _lv)
++                _w.bad = true;
++
++            if (_in && _w.m[k] == _m)
++                _w.seen++;
++
++            _w.m[k] = _in ? _m : -1;
++            _w.lv[k] = _lv;
++        }
++    }
++
++    _w.n++;
++
++    if (_w.bad)
++        return "changed";
++
++    // seen: frames a monster stayed in its loop, summed over the seats (some loop time must have been watched)
++    return (_w.n >= arg1 && _w.seen > 300) ? "done" : "watching";
 +}
 +
 +
