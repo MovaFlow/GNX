@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,7602 @@
+@@ -0,0 +1,7683 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -7587,6 +7587,87 @@
 +    
 +    if (_pend)
 +        gnx_seat_cl_in(slot_data.gnx_seat_at);
++}
++
++/// F62: where effect arg0 of this cell comes from ("sq" squirt, "sp" splash and drips), as a list of
++/// [x, y, anim_x, anim_y] offsets from the cell. Without physical.place_fx: the cell's own (none when its x is
++/// -1), as before. With it: per monster place, from its place_fx entry (false there = none, a place past the list =
++/// the cell's own). The squirt comes from the places with a monster inside now; the splash and its drips from
++/// every place a monster has been in since the scene began, so they stay where they were once the cell is empty.
++/// slot_data.gnx_fx_only (a place; -1 or missing = all) narrows it to one place (a monster's own ej).
++function gnx_fx_spots(arg0)
++{
++    var _sq = arg0 == "sq";
++    var _an = max(0, slot_data.anal);
++    var _ox = _sq ? slot_data.sq_x : slot_data.sp_x;
++    var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
++    var _pf = (_c != undefined && variable_struct_exists(_c.physical, "gnx_place_fx")) ? _c.physical.gnx_place_fx : -1;
++
++    // ! = not: no place_fx, the cell's own spot as vanilla reads it
++    if (!is_array(_pf))
++    {
++        if (_ox == -1)
++            return [];
++
++        return _sq ? [[_ox, slot_data.sq_y[_an], 0, 0]] : [[_ox, slot_data.sp_y[_an], slot_data.sp_anim_x, slot_data.sp_anim_y]];
++    }
++
++    // the places with a monster inside now (mon_state 1)
++    var _now = [];
++
++    for (var p = 0; p < array_length(slot_data.mon_placement); p++)
++    {
++        var _m = slot_data.mon_placement[p];
++
++        if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1)
++            array_push(_now, p);
++    }
++
++    // the places of this scene: a new scene (someone inside after an empty cell) starts the list again
++    if (!variable_struct_exists(slot_data, "gnx_fx_seen") || !is_array(slot_data.gnx_fx_seen))
++        slot_data.gnx_fx_seen = [];
++
++    if (array_length(_now) > 0)
++    {
++        if (!variable_struct_exists(slot_data, "gnx_fx_busy") || !slot_data.gnx_fx_busy)
++            slot_data.gnx_fx_seen = [];
++
++        for (var i = 0; i < array_length(_now); i++)
++        {
++            if (!array_contains(slot_data.gnx_fx_seen, _now[i]))
++                array_push(slot_data.gnx_fx_seen, _now[i]);
++        }
++    }
++
++    slot_data.gnx_fx_busy = array_length(_now) > 0;
++    // ? : the squirt from the places in use now, the splash from the scene's places
++    var _use = _sq ? _now : slot_data.gnx_fx_seen;
++
++    if (variable_struct_exists(slot_data, "gnx_fx_only") && slot_data.gnx_fx_only != -1)
++        _use = [slot_data.gnx_fx_only];
++
++    var _out = [];
++
++    for (var j = 0; j < array_length(_use); j++)
++    {
++        var _p = _use[j];
++
++        // < : the place has an entry of its own
++        if (_p < array_length(_pf))
++        {
++            var _e = _pf[_p];
++            var _x = _sq ? _e.sq_x : _e.sp_x;
++
++            if (_x != -1)
++                array_push(_out, _sq ? [_x, _e.sq_y[_an], 0, 0] : [_x, _e.sp_y[_an], _e.sp_anim_x, _e.sp_anim_y]);
++        }
++        else if (_ox != -1)
++        {
++            array_push(_out, _sq ? [_ox, slot_data.sq_y[_an], 0, 0] : [_ox, slot_data.sp_y[_an], slot_data.sp_anim_x, slot_data.sp_anim_y]);
++        }
++    }
++
++    return _out;
 +}
 +
 +enum UnknownEnum

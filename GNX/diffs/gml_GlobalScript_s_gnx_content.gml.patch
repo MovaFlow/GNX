@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7028 @@
+@@ -0,0 +1,7096 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1700,6 +1700,7 @@
 +    _cp.gnx_places = gnx_places_check(_raw_h, _phys.max_mon_num, _cn);
 +    
 +    gnx_cell_parse_join_skip(_phys, _cn, _cp);
++    gnx_cell_parse_place_fx(_phys, _cn, _cp);
 +    
 +    if (_cp.gnx_places && _n_h != 1)
 +        _cp.scr_slot_template.h = [gnx_resolve_script("scr_slot_h_gnx_places")];
@@ -1992,6 +1993,73 @@
 +        if (!_cp.gnx_places)
 +            gnx_report_mod_error("Cell '" + string(_cn) + "': physical.join_skip works only with scr_slot_h_gnx_places (independent places); ignored");
 +    }
++}
++
++// scr_gnx_register_cell: physical.place_fx (F62)
++function gnx_cell_parse_place_fx(_phys, _cn, _cp)
++{
++    // F62: physical.place_fx = one entry per monster place (the place numbers of mon_placements): an object with
++    // sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y (a key it leaves out is the cell's own) = the squirt and
++    // splash at that place; false = none at that place. A place past the list keeps the cell's own.
++    // gnx_fx_spots reads the result; -1 = the cell has none.
++    _cp.gnx_place_fx = -1;
++
++    if (!variable_struct_exists(_phys, "place_fx"))
++        exit;
++
++    var _w = "Cell '" + string(_cn) + "': physical.place_fx";
++    var _l = _phys.place_fx;
++
++    // ! = not: one entry per place, so a list
++    if (!is_array(_l))
++    {
++        gnx_report_mod_error(_w + " must be a list, one entry per monster place; ignored");
++        exit;
++    }
++
++    // a cell with prisoners gives each seat its own squirt and splash in its prisoners entry
++    if (variable_struct_exists(_phys, "prisoners"))
++    {
++        gnx_report_mod_error(_w + ": a cell with prisoners sets sq_x / sp_x in each prisoners entry; ignored");
++        exit;
++    }
++
++    var _keys = ["sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y"];
++    var _out = array_create(array_length(_l), -1);
++
++    for (var i = 0; i < array_length(_l); i++)
++    {
++        var _e = _l[i];
++        var _wi = _w + "[" + string(i) + "]";
++
++        // ! = not: false (json_parse makes it 0), null or -1 = no squirt and no splash at this place
++        if (!is_struct(_e))
++        {
++            if (!is_undefined(_e) && !is_bool(_e) && !(is_real(_e) && (_e == 0 || _e == -1)))
++                gnx_report_mod_error(_wi + " must be an object or false; no effects at that place");
++
++            _out[i] = { sq_x: -1, sq_y: [0, 0], sp_x: -1, sp_y: [0, 0], sp_anim_x: 0, sp_anim_y: 0 };
++            continue;
++        }
++
++        // the cell's own value for every key the entry leaves out
++        var _m = {};
++
++        for (var k = 0; k < array_length(_keys); k++)
++        {
++            if (variable_struct_exists(_e, _keys[k]))
++                variable_struct_set(_m, _keys[k], variable_struct_get(_e, _keys[k]));
++            else if (variable_struct_exists(_phys, _keys[k]))
++                variable_struct_set(_m, _keys[k], variable_struct_get(_phys, _keys[k]));
++        }
++
++        _out[i] = gnx_seat_fx_parse(_m, _wi, _phys);
++    }
++
++    if (array_length(_l) > _phys.max_mon_num)
++        gnx_report_mod_error(_w + " has " + string(array_length(_l)) + " entries but the cell has " + string(_phys.max_mon_num) + " monster places; the others are never used");
++
++    _cp.gnx_place_fx = _out;
 +}
 +
 +// scr_gnx_register_cell: ej_start, ej_hold, ej_return, ej_holds, start_loops

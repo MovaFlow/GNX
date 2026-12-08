@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,12215 @@
+@@ -0,0 +1,12339 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -11548,6 +11548,130 @@
 +
 +    // seen: frames a monster stayed in its loop, summed over the seats (some loop time must have been watched)
 +    return (_w.n >= arg1 && _w.seen > 300) ? "done" : "watching";
++}
++
++
++// F62: called each frame (until_fn): watches the squirts of the first cell of type arg0 for arg2 frames. arg1 =
++// the squirt x of each monster place ("7|-|22": "-" = none there). Every new squirt emitter of the cell must sit at
++// the x of a place with a monster inside (this frame or the last one). Returns "done" once arg2 frames went by with
++// squirts from at least two places and place 1 (no squirt) in use at some point; "bad <x> <places>" at the first
++// squirt from a wrong spot; "watching" until then.
++function gnx_scn_fx_watch(arg0, arg1, arg2)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return "no cell";
++
++    if (!variable_global_exists("gnx_scn_fxw") || !is_struct(global.gnx_scn_fxw) || global.gnx_scn_fxw.c != _c)
++        global.gnx_scn_fxw = { c: _c, n: 0, ids: [], prev: [], used: [], from: [], bad: "" };
++
++    var _w = global.gnx_scn_fxw;
++    var _xs = string_split(arg1, "|");
++    var _now = [];
++
++    with (_c)
++    {
++        for (var p = 0; p < array_length(slot_data.mon_placement); p++)
++        {
++            var _m = slot_data.mon_placement[p];
++
++            if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1)
++                array_push(_now, p);
++        }
++    }
++
++    for (var i = 0; i < array_length(_now); i++)
++    {
++        if (!array_contains(_w.used, _now[i]))
++            array_push(_w.used, _now[i]);
++    }
++
++    var _cx = _c.x;
++
++    with (obj_emitter)
++    {
++        if (source_id != _c || array_contains(_w.ids, id))
++            continue;
++
++        array_push(_w.ids, id);
++        var _dx = round(x - _cx);
++        var _ok = false;
++
++        for (var k = 0; k < array_length(_now) + array_length(_w.prev); k++)
++        {
++            var _p = (k < array_length(_now)) ? _now[k] : _w.prev[k - array_length(_now)];
++
++            if (_p < array_length(_xs) && _xs[_p] != "-" && real(_xs[_p]) == _dx)
++            {
++                _ok = true;
++
++                if (!array_contains(_w.from, _p))
++                    array_push(_w.from, _p);
++            }
++        }
++
++        if (!_ok && _w.bad == "")
++            _w.bad = "bad x " + string(_dx) + " places " + string(_now) + " / " + string(_w.prev);
++    }
++
++    _w.prev = _now;
++    _w.n++;
++
++    if (_w.bad != "")
++        return _w.bad;
++
++    return (_w.n >= arg2 && array_length(_w.from) >= 2 && array_contains(_w.used, 1)) ? "done" : "watching";
++}
++
++// F62: 1 when the first cell of type arg0 has splash spots now and each sits at x 9 or 22 (place_fx of harness_f62:
++// place 0 = 9, place 2 = the cell's own 22, place 1 none), else 0
++function gnx_scn_fx_sp_ok(arg0)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return 0;
++
++    var _l = [];
++
++    with (_c)
++        _l = gnx_fx_spots("sp");
++
++    if (array_length(_l) == 0)
++        return 0;
++
++    for (var i = 0; i < array_length(_l); i++)
++    {
++        if (_l[i][0] != 9 && _l[i][0] != 22)
++            return 0;
++    }
++
++    return 1;
++}
++
++// F62: "empty" once no monster is inside the first cell of type arg0, else "busy"
++function gnx_scn_fx_empty(arg0)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return "no cell";
++
++    var _n = 0;
++
++    with (_c)
++    {
++        for (var p = 0; p < array_length(slot_data.mon_placement); p++)
++        {
++            var _m = slot_data.mon_placement[p];
++
++            if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1)
++                _n++;
++        }
++    }
++
++    return (_n == 0) ? "empty" : "busy";
 +}
 +
 +

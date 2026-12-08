@@ -1978,7 +1978,7 @@ Every new cell needs these keys. If `category`, `physical` or one of these keys 
 | `scr_h` | Scripts for the scene steps ([9.5](#95-scr_idle-and-scr_h-the-scene-scripts)). | list | required |
 | `scr_draw` | Draw script; use `"scr_draw_slot_gnx"`. | text | required |
 | `hand_x`, `hand_y`, `hand_xscale`, `hand_angle` | Hand position, mirroring and angle per hand pose; `[]` if the cell never draws hands ([9.7](#97-hands-hand_x-hand_y-hand_xscale-hand_angle-hand_frames)). | list | required |
-| `sq_x`, `sp_x` | X position of the squirt and splash effects; `-1` turns the effect off. | number | required |
+| `sq_x`, `sp_x` | X position of the squirt and splash effects; `-1` turns the effect off. Per monster placement: `place_fx` ([11.5](#115-independent-places)). | number | required |
 | `sq_y`, `sp_y` | Y positions as `[normal, anal]`; a 1-entry list is used for both. | list | required |
 | `sp_anim_x`, `sp_anim_y` | How far the splash moves per animation frame. | number | required |
 
@@ -2898,6 +2898,22 @@ Each placement varies its speed by up to 10 % every cycle, so monsters that arri
 - **Calling:** about every 4–6 s one empty placement is filled, picked among those for which a monster is free right now ([11.1](#111-mon_placements)). A placement whose type has no free monster stays empty without holding up the others.
 - **Strips:** the monsters' start strips need the start count and their loop and `ej` strips the loop count ([22.5](#225-the-frame-rule-for-every-mod-cell)); `frames` works as in [22.1](#221-physicalframes). `touch` and `enter` overlays follow the captive's frame, not a monster's.
 - **Saves** keep each placement's phase and frame.
+
+**Squirt and splash per placement** (new in GNX 1.6.1): `physical.place_fx` gives each placement its own squirt and splash spot, or none. It is a list with one entry per placement, in placement order:
+
+```json
+"place_fx": [
+  { "sq_x": 12, "sq_y": [-20, -20], "sp_x": 12, "sp_y": [-18, -18] },
+  false
+]
+```
+
+- An entry takes `sq_x`, `sq_y`, `sp_x`, `sp_y`, `sp_anim_x` and `sp_anim_y`, written as the cell's own ([9.1](#91-required-keys)). A key it leaves out is the cell's.
+- `false` (or `-1`, or `null`) = no squirt and no splash at that placement. A placement past the end of the list keeps the cell's own spot: above, placement 2 squirts at the cell's `sq_x`.
+- **The squirt** comes from every placement with a monster inside; the squirt of an ejaculation in a cell with independent places comes from that monster's placement only.
+- **The splash and its drips** come from every placement a monster has been in since the scene began, so they stay where they were once the cell is empty.
+- It works in any cell with several placements. The splash is drawn at those spots with `"scr_draw": "scr_draw_slot_gnx"`; other draw scripts draw it at the cell's own spot.
+- A cell with `prisoners` ([11.6](#116-several-captives-physicalprisoners)) gives each seat its spot in its own entry, so `place_fx` there is a mod error and is ignored. A `place_fx` that is not a list, or an entry that is neither an object nor `false`, is a mod error too.
 - Intermissions ([§23](#23-intermissions)) play per monster, with `ej_end` after the ejaculation; `physical.join_skip` and `physical.speed` work here too. New in 1.5.1, see [Independent places](#independent-places-intermissions-ej_end-join_skip-and-speed); in GNX 1.5.0 intermissions here are a mod error.
 
 > **When** `scr_h` holds other entries next to `scr_slot_h_gnx_places`, they are left out with a mod error, and the cell runs independent places with the places script alone. With `max_mon_num` below 1 it is a mod error, and the cell gets no monsters.

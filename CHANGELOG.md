@@ -4,6 +4,8 @@
 
 ### New Features
 
+- Squirt and splash per monster placement: `physical.place_fx` gives each placement of a cell its own squirt and splash spot, or none (`false`). The squirt comes from the placements with a monster inside, an ejaculation's from its monster's placement, the splash from the placements used in the scene. Asked for by B-Imp.
+
 ### Bug Fixes
 
 ## v1.6

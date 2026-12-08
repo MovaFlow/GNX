@@ -6399,7 +6399,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,7602 @@
+@@ -0,0 +1,7683 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -13988,6 +13988,87 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        gnx_seat_cl_in(slot_data.gnx_seat_at);
 +}
 +
++/// F62: where effect arg0 of this cell comes from ("sq" squirt, "sp" splash and drips), as a list of
++/// [x, y, anim_x, anim_y] offsets from the cell. Without physical.place_fx: the cell's own (none when its x is
++/// -1), as before. With it: per monster place, from its place_fx entry (false there = none, a place past the list =
++/// the cell's own). The squirt comes from the places with a monster inside now; the splash and its drips from
++/// every place a monster has been in since the scene began, so they stay where they were once the cell is empty.
++/// slot_data.gnx_fx_only (a place; -1 or missing = all) narrows it to one place (a monster's own ej).
++function gnx_fx_spots(arg0)
++{
++    var _sq = arg0 == "sq";
++    var _an = max(0, slot_data.anal);
++    var _ox = _sq ? slot_data.sq_x : slot_data.sp_x;
++    var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
++    var _pf = (_c != undefined && variable_struct_exists(_c.physical, "gnx_place_fx")) ? _c.physical.gnx_place_fx : -1;
++
++    // ! = not: no place_fx, the cell's own spot as vanilla reads it
++    if (!is_array(_pf))
++    {
++        if (_ox == -1)
++            return [];
++
++        return _sq ? [[_ox, slot_data.sq_y[_an], 0, 0]] : [[_ox, slot_data.sp_y[_an], slot_data.sp_anim_x, slot_data.sp_anim_y]];
++    }
++
++    // the places with a monster inside now (mon_state 1)
++    var _now = [];
++
++    for (var p = 0; p < array_length(slot_data.mon_placement); p++)
++    {
++        var _m = slot_data.mon_placement[p];
++
++        if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1)
++            array_push(_now, p);
++    }
++
++    // the places of this scene: a new scene (someone inside after an empty cell) starts the list again
++    if (!variable_struct_exists(slot_data, "gnx_fx_seen") || !is_array(slot_data.gnx_fx_seen))
++        slot_data.gnx_fx_seen = [];
++
++    if (array_length(_now) > 0)
++    {
++        if (!variable_struct_exists(slot_data, "gnx_fx_busy") || !slot_data.gnx_fx_busy)
++            slot_data.gnx_fx_seen = [];
++
++        for (var i = 0; i < array_length(_now); i++)
++        {
++            if (!array_contains(slot_data.gnx_fx_seen, _now[i]))
++                array_push(slot_data.gnx_fx_seen, _now[i]);
++        }
++    }
++
++    slot_data.gnx_fx_busy = array_length(_now) > 0;
++    // ? : the squirt from the places in use now, the splash from the scene's places
++    var _use = _sq ? _now : slot_data.gnx_fx_seen;
++
++    if (variable_struct_exists(slot_data, "gnx_fx_only") && slot_data.gnx_fx_only != -1)
++        _use = [slot_data.gnx_fx_only];
++
++    var _out = [];
++
++    for (var j = 0; j < array_length(_use); j++)
++    {
++        var _p = _use[j];
++
++        // < : the place has an entry of its own
++        if (_p < array_length(_pf))
++        {
++            var _e = _pf[_p];
++            var _x = _sq ? _e.sq_x : _e.sp_x;
++
++            if (_x != -1)
++                array_push(_out, _sq ? [_x, _e.sq_y[_an], 0, 0] : [_x, _e.sp_y[_an], _e.sp_anim_x, _e.sp_anim_y]);
++        }
++        else if (_ox != -1)
++        {
++            array_push(_out, _sq ? [_ox, slot_data.sq_y[_an], 0, 0] : [_ox, slot_data.sp_y[_an], slot_data.sp_anim_x, slot_data.sp_anim_y]);
++        }
++    }
++
++    return _out;
++}
++
 +enum UnknownEnum
 +{
 +    Value_0,
@@ -14005,7 +14086,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7028 @@
+@@ -0,0 +1,7096 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -15705,6 +15786,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    _cp.gnx_places = gnx_places_check(_raw_h, _phys.max_mon_num, _cn);
 +    
 +    gnx_cell_parse_join_skip(_phys, _cn, _cp);
++    gnx_cell_parse_place_fx(_phys, _cn, _cp);
 +    
 +    if (_cp.gnx_places && _n_h != 1)
 +        _cp.scr_slot_template.h = [gnx_resolve_script("scr_slot_h_gnx_places")];
@@ -15997,6 +16079,73 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        if (!_cp.gnx_places)
 +            gnx_report_mod_error("Cell '" + string(_cn) + "': physical.join_skip works only with scr_slot_h_gnx_places (independent places); ignored");
 +    }
++}
++
++// scr_gnx_register_cell: physical.place_fx (F62)
++function gnx_cell_parse_place_fx(_phys, _cn, _cp)
++{
++    // F62: physical.place_fx = one entry per monster place (the place numbers of mon_placements): an object with
++    // sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y (a key it leaves out is the cell's own) = the squirt and
++    // splash at that place; false = none at that place. A place past the list keeps the cell's own.
++    // gnx_fx_spots reads the result; -1 = the cell has none.
++    _cp.gnx_place_fx = -1;
++
++    if (!variable_struct_exists(_phys, "place_fx"))
++        exit;
++
++    var _w = "Cell '" + string(_cn) + "': physical.place_fx";
++    var _l = _phys.place_fx;
++
++    // ! = not: one entry per place, so a list
++    if (!is_array(_l))
++    {
++        gnx_report_mod_error(_w + " must be a list, one entry per monster place; ignored");
++        exit;
++    }
++
++    // a cell with prisoners gives each seat its own squirt and splash in its prisoners entry
++    if (variable_struct_exists(_phys, "prisoners"))
++    {
++        gnx_report_mod_error(_w + ": a cell with prisoners sets sq_x / sp_x in each prisoners entry; ignored");
++        exit;
++    }
++
++    var _keys = ["sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y"];
++    var _out = array_create(array_length(_l), -1);
++
++    for (var i = 0; i < array_length(_l); i++)
++    {
++        var _e = _l[i];
++        var _wi = _w + "[" + string(i) + "]";
++
++        // ! = not: false (json_parse makes it 0), null or -1 = no squirt and no splash at this place
++        if (!is_struct(_e))
++        {
++            if (!is_undefined(_e) && !is_bool(_e) && !(is_real(_e) && (_e == 0 || _e == -1)))
++                gnx_report_mod_error(_wi + " must be an object or false; no effects at that place");
++
++            _out[i] = { sq_x: -1, sq_y: [0, 0], sp_x: -1, sp_y: [0, 0], sp_anim_x: 0, sp_anim_y: 0 };
++            continue;
++        }
++
++        // the cell's own value for every key the entry leaves out
++        var _m = {};
++
++        for (var k = 0; k < array_length(_keys); k++)
++        {
++            if (variable_struct_exists(_e, _keys[k]))
++                variable_struct_set(_m, _keys[k], variable_struct_get(_e, _keys[k]));
++            else if (variable_struct_exists(_phys, _keys[k]))
++                variable_struct_set(_m, _keys[k], variable_struct_get(_phys, _keys[k]));
++        }
++
++        _out[i] = gnx_seat_fx_parse(_m, _wi, _phys);
++    }
++
++    if (array_length(_l) > _phys.max_mon_num)
++        gnx_report_mod_error(_w + " has " + string(array_length(_l)) + " entries but the cell has " + string(_phys.max_mon_num) + " monster places; the others are never used");
++
++    _cp.gnx_place_fx = _out;
 +}
 +
 +// scr_gnx_register_cell: ej_start, ej_hold, ej_return, ej_holds, start_loops
@@ -24489,7 +24638,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,12215 @@
+@@ -0,0 +1,12339 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -36037,6 +36186,130 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +
 +    // seen: frames a monster stayed in its loop, summed over the seats (some loop time must have been watched)
 +    return (_w.n >= arg1 && _w.seen > 300) ? "done" : "watching";
++}
++
++
++// F62: called each frame (until_fn): watches the squirts of the first cell of type arg0 for arg2 frames. arg1 =
++// the squirt x of each monster place ("7|-|22": "-" = none there). Every new squirt emitter of the cell must sit at
++// the x of a place with a monster inside (this frame or the last one). Returns "done" once arg2 frames went by with
++// squirts from at least two places and place 1 (no squirt) in use at some point; "bad <x> <places>" at the first
++// squirt from a wrong spot; "watching" until then.
++function gnx_scn_fx_watch(arg0, arg1, arg2)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return "no cell";
++
++    if (!variable_global_exists("gnx_scn_fxw") || !is_struct(global.gnx_scn_fxw) || global.gnx_scn_fxw.c != _c)
++        global.gnx_scn_fxw = { c: _c, n: 0, ids: [], prev: [], used: [], from: [], bad: "" };
++
++    var _w = global.gnx_scn_fxw;
++    var _xs = string_split(arg1, "|");
++    var _now = [];
++
++    with (_c)
++    {
++        for (var p = 0; p < array_length(slot_data.mon_placement); p++)
++        {
++            var _m = slot_data.mon_placement[p];
++
++            if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1)
++                array_push(_now, p);
++        }
++    }
++
++    for (var i = 0; i < array_length(_now); i++)
++    {
++        if (!array_contains(_w.used, _now[i]))
++            array_push(_w.used, _now[i]);
++    }
++
++    var _cx = _c.x;
++
++    with (obj_emitter)
++    {
++        if (source_id != _c || array_contains(_w.ids, id))
++            continue;
++
++        array_push(_w.ids, id);
++        var _dx = round(x - _cx);
++        var _ok = false;
++
++        for (var k = 0; k < array_length(_now) + array_length(_w.prev); k++)
++        {
++            var _p = (k < array_length(_now)) ? _now[k] : _w.prev[k - array_length(_now)];
++
++            if (_p < array_length(_xs) && _xs[_p] != "-" && real(_xs[_p]) == _dx)
++            {
++                _ok = true;
++
++                if (!array_contains(_w.from, _p))
++                    array_push(_w.from, _p);
++            }
++        }
++
++        if (!_ok && _w.bad == "")
++            _w.bad = "bad x " + string(_dx) + " places " + string(_now) + " / " + string(_w.prev);
++    }
++
++    _w.prev = _now;
++    _w.n++;
++
++    if (_w.bad != "")
++        return _w.bad;
++
++    return (_w.n >= arg2 && array_length(_w.from) >= 2 && array_contains(_w.used, 1)) ? "done" : "watching";
++}
++
++// F62: 1 when the first cell of type arg0 has splash spots now and each sits at x 9 or 22 (place_fx of harness_f62:
++// place 0 = 9, place 2 = the cell's own 22, place 1 none), else 0
++function gnx_scn_fx_sp_ok(arg0)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return 0;
++
++    var _l = [];
++
++    with (_c)
++        _l = gnx_fx_spots("sp");
++
++    if (array_length(_l) == 0)
++        return 0;
++
++    for (var i = 0; i < array_length(_l); i++)
++    {
++        if (_l[i][0] != 9 && _l[i][0] != 22)
++            return 0;
++    }
++
++    return 1;
++}
++
++// F62: "empty" once no monster is inside the first cell of type arg0, else "busy"
++function gnx_scn_fx_empty(arg0)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return "no cell";
++
++    var _n = 0;
++
++    with (_c)
++    {
++        for (var p = 0; p < array_length(slot_data.mon_placement); p++)
++        {
++            var _m = slot_data.mon_placement[p];
++
++            if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && _m.mon_data.mon_state == 1)
++                _n++;
++        }
++    }
++
++    return (_n == 0) ? "empty" : "busy";
 +}
 +
 +
@@ -68045,16 +68318,29 @@ diff -uN gml_138/gml_GlobalScript_s_particle_function.gml gml/gml_GlobalScript_s
              scr_emitter_step = arg12;
              
              if (emitter_type == UnknownEnum.Value_1)
-@@ -36,6 +39,8 @@
+@@ -31,11 +34,18 @@
+ 
+ function scr_create_sp_drip(arg0, arg1, arg2)
+ {
+-    if (slot_data.sp_x != -1)
++    // F62: the splash spots of this cell (gnx_fx_spots; physical.place_fx gives one per monster place): a drip from one of them
++    var _gnx_sp = gnx_fx_spots("sp");
++
++    if (array_length(_gnx_sp) > 0)
+     {
          var _type = spr_sp_drip_2;
-         var _x = x + arg0.sp_x;
-         var _y = y + arg0.sp_y[max(0, arg0.anal)];
+-        var _x = x + arg0.sp_x;
+-        var _y = y + arg0.sp_y[max(0, arg0.anal)];
++        // ? : one spot takes no roll, so the random numbers of a cell without place_fx stay as they were
++        var _gnx_s = (array_length(_gnx_sp) > 1) ? _gnx_sp[irandom(array_length(_gnx_sp) - 1)] : _gnx_sp[0];
++        var _x = x + _gnx_s[0];
++        var _y = y + _gnx_s[1];
 +        // GNX-FX: landing line of this cell's drips (read here: inside the with below self is the drip)
 +        var _gnx_fx = gnx_fx_floor();
          
          if (arg2)
              _type = spr_sp_drip_1;
-@@ -47,7 +52,7 @@
+@@ -47,7 +57,7 @@
              sprite_index = _type;
              image_index = 0;
              image_speed = 1;
@@ -68063,7 +68349,7 @@ diff -uN gml_138/gml_GlobalScript_s_particle_function.gml gml/gml_GlobalScript_s
              timer = irandom_range(360, 600);
              scr_empty_step = scr_part_drip_step;
              curve_spd = 0.02;
-@@ -65,12 +70,15 @@
+@@ -65,12 +75,15 @@
      else
          _type = spr_sp_drip_2;
      
@@ -68080,18 +68366,48 @@ diff -uN gml_138/gml_GlobalScript_s_particle_function.gml gml/gml_GlobalScript_s
          timer = irandom_range(360, 600);
          scr_empty_step = scr_part_drip_step;
          curve_spd = 0.02;
-@@ -195,7 +203,9 @@
+@@ -195,25 +208,32 @@
      switch (floor(slot_data.anim_struct.index))
      {
          case arg0:
 -            if (spawn_part[arg4] && slot_data.sq_x != -1)
 +            // GNX-FIX: < array_length: a mod cell on the tentacle scripts fills spawn_part only in its sloop, so after a
 +            // load into floop the read stopped the game ("Variable Index [0] out of range"); && stops at the first false
-+            if (arg4 < array_length(spawn_part) && spawn_part[arg4] && slot_data.sq_x != -1)
++            // F62: the squirt spots of this cell (gnx_fx_spots; physical.place_fx gives one per monster place)
++            var _gnx_sq = (arg4 < array_length(spawn_part) && spawn_part[arg4]) ? gnx_fx_spots("sq") : [];
++
++            if (array_length(_gnx_sq) > 0)
              {
                  spawn_part[arg4] = false;
                  var _max_spd = slot_data.anim_struct.spr_spd / 60;
-@@ -231,7 +241,8 @@
+                 var _int = 0.3 + ((slot_data.anim_struct.anim_spd / _max_spd) * arg1);
+                 var _num_1 = (irandom_range(0, 2) + ((slot_data.anim_struct.anim_spd / _max_spd) * 4)) * _int;
+                 var _num_2 = (irandom_range(0, 1) + ((slot_data.anim_struct.anim_spd / _max_spd) * 3)) * _int;
+-                var _x = x + slot_data.sq_x;
+-                var _y = y + slot_data.sq_y[max(0, slot_data.anal)] + 2;
+-                
+                 if (!slot_data.allow_preg)
+                 {
+                     _num_1 = _num_1 * 0.5;
+                     _num_2 = _num_2 * 0.5;
+                 }
+-                
+-                scr_create_emitter(_x, _y, depth - 1, UnknownEnum.Value_0, round(_num_1), 0, 1, _int, 0, arg2, 0, arg3, scr_sq_emitter_step);
+-                scr_create_emitter(_x, _y, depth - 1, UnknownEnum.Value_0, round(_num_2), 0, 1, _int, 0, arg2, 0, arg3, scr_sq_emitter_step);
+-            }
++
++                for (var _gq = 0; _gq < array_length(_gnx_sq); _gq++)
++                {
++                    var _x = x + _gnx_sq[_gq][0];
++                    var _y = y + _gnx_sq[_gq][1] + 2;
++                    scr_create_emitter(_x, _y, depth - 1, UnknownEnum.Value_0, round(_num_1), 0, 1, _int, 0, arg2, 0, arg3, scr_sq_emitter_step);
++                    scr_create_emitter(_x, _y, depth - 1, UnknownEnum.Value_0, round(_num_2), 0, 1, _int, 0, arg2, 0, arg3, scr_sq_emitter_step);
++                }
++}
+             
+             break;
+         
+@@ -231,7 +251,8 @@
      switch (floor(slot_data.anim_struct.index))
      {
          case arg2:
@@ -77841,7 +78157,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +                        _mon_body_l = spr_h_goblin_gb_1_lilith_loop_line;
 +                    }
 +                    
-                     break;
++                    break;
 +                
 +                default:
 +                    var _gb1rc = ds_map_find_value(global.class_registry, unit_data.class);
@@ -77851,9 +78167,11 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +                    else
 +                        _breast_spr = spr_slot[2][1];
 +                    
-+                    break;
-+            }
-+            
+                     break;
+             }
+             
+-            draw_sprite_ext(_mon_body_b, _mon_index, x + (image_xscale * _flip), y, _scale, 1, 0, c_white, 1);
+-            draw_sprite_ext(_mon_body_l, _mon_index, x + (image_xscale * _flip), y, _scale, 1, 0, c_white, 1);
 +            var _gnx_mso = gnx_get_mso(unit_data.class);
 +            
 +            if (_gnx_mso != undefined)
@@ -77877,10 +78195,8 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +                var _gnx_roll = gnx_art_slot_roll_src();
 +                _mon_body_b = gnx_mon_swap_one(_mon_body_b, _gnx_sw, _gnx_roll);
 +                _mon_body_l = gnx_mon_swap_one(_mon_body_l, _gnx_sw, _gnx_roll);
-             }
-             
--            draw_sprite_ext(_mon_body_b, _mon_index, x + (image_xscale * _flip), y, _scale, 1, 0, c_white, 1);
--            draw_sprite_ext(_mon_body_l, _mon_index, x + (image_xscale * _flip), y, _scale, 1, 0, c_white, 1);
++            }
++            
 +            gnx_draw_sprite_ext(_mon_body_b, _mon_index, x + (image_xscale * _flip), y, _scale, 1, 0, 16777215, 1);
 +            gnx_draw_sprite_ext(_mon_body_l, _mon_index, x + (image_xscale * _flip), y, _scale, 1, 0, 16777215, 1);
          }
@@ -79261,32 +79577,17 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
          }
      }
      
-@@ -2613,24 +2840,450 @@
+@@ -2613,24 +2840,457 @@
      {
          var _mod_sign = _index;
          var _scale_sign = ((_mod_sign * 2) - 1) * -1;
 -        draw_sprite_ext(spr_slot_chain_sign, 0, x + (image_xscale * _mod_sign), y + slot_data.sign_y, _scale_sign, 1, image_angle, image_blend, image_alpha);
 +        gnx_draw_sprite_ext(spr_slot_chain_sign, 0, x + (image_xscale * _mod_sign), y + slot_data.sign_y, _scale_sign, 1, image_angle, image_blend, image_alpha);
-     }
- }
- 
--enum UnknownEnum
++    }
++}
++
 +function scr_draw_slot_gnx()
- {
--    Value_0,
--    Value_1,
--    Value_2,
--    Value_3,
--    Value_4,
--    Value_5,
--    Value_6,
--    Value_7,
--    Value_8,
--    Value_9,
--    Value_10,
--    Value_11,
--    Value_12,
--    Value_13
++{
 +    var _gnx_wall_spr = -1;
 +    var _gnx_cell = ds_map_find_value(global.cell_registry, slot_data.h_type);
 +    
@@ -79605,9 +79906,16 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +    if (_gnx_seats && !_gnx_seats_done)
 +        gnx_seats_draw();
 +    
-+    if (slot_data.sp_x != -1 && slot_data.anim_struct.sp_state != -1)
-+        gnx_draw_sprite(sp_spr, slot_data.anim_struct.sp_index, x + slot_data.sp_x + (floor(slot_data.anim_struct.index) * slot_data.sp_anim_x), y + slot_data.sp_y[max(0, slot_data.anal)] + (floor(slot_data.anim_struct.index) * slot_data.sp_anim_y));
-+    
++    // F62: the splash at each splash spot (gnx_fx_spots: the cell's own, or one per monster place with physical.place_fx)
++    if (slot_data.anim_struct.sp_state != -1)
++    {
++        var _gnx_sp = gnx_fx_spots("sp");
++        var _gnx_fr = floor(slot_data.anim_struct.index);
++
++        for (var _gs = 0; _gs < array_length(_gnx_sp); _gs++)
++            gnx_draw_sprite(sp_spr, slot_data.anim_struct.sp_index, x + _gnx_sp[_gs][0] + (_gnx_fr * _gnx_sp[_gs][2]), y + _gnx_sp[_gs][1] + (_gnx_fr * _gnx_sp[_gs][3]));
++    }
++
 +    // GNX-SEATS: each seat's own splash
 +    if (_gnx_seats)
 +        gnx_seats_draw_fx();
@@ -79640,7 +79948,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +            gnx_log_write(_bl, "[GNX-UG] the floor band is " + string(gnx_sprite_get_height(_spr)) + " px tall, a floor with " + string(arg2) + " px extra needs " + string(28 + arg2) + " px (band_spr or gnx_ug_band.png); the rest stays uncovered\n");
 +            gnx_log_close(_bl);
 +        }
-+    }
+     }
 +    
 +    var _vx = camera_get_view_x(view_camera[0]);
 +    var _vy = camera_get_view_y(view_camera[0]);
@@ -79656,13 +79964,28 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +    
 +    for (var _xx = _x0; _xx < (_vx + _vw) && _xx < room_width; _xx += _w)
 +        gnx_draw_sprite(_spr, 0, _xx, arg0);
-+}
-+
+ }
+ 
+-enum UnknownEnum
 +/// GNX-UG: draws every underground cell on screen again, clipped to the rows from the floor tile down,
 +/// so its part below the floor line covers the floor band. The newborn of the cell is drawn the same way.
 +/// Called from obj_fg after the floor tiles; only cells drawn by scr_draw_slot_gnx are handled.
 +function gnx_ug_draw_below_floor()
-+{
+ {
+-    Value_0,
+-    Value_1,
+-    Value_2,
+-    Value_3,
+-    Value_4,
+-    Value_5,
+-    Value_6,
+-    Value_7,
+-    Value_8,
+-    Value_9,
+-    Value_10,
+-    Value_11,
+-    Value_12,
+-    Value_13
 +    var _vy = camera_get_view_y(view_camera[0]);
 +    var _vh = camera_get_view_height(view_camera[0]);
 +    
@@ -85199,7 +85522,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -3261,20 +3449,1699 @@
+@@ -3261,20 +3449,1705 @@
      scr_slot_call_mon(true);
  }
  
@@ -86403,6 +86726,8 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
 +    var _inside = 0;
 +    var _fast = false;
 +    var _ej_now = false;
++    // F62: the place of the monster whose ej began (its squirt comes from its own place_fx spot)
++    var _ej_pl = -1;
 +    
 +    // GNX-PLACES-INTER: monsters already in the scene before this step; a newcomer is the first of the
 +    // scene when there are none (&& = and: its scene is going and it is still inside, mon_state 1)
@@ -86484,7 +86809,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
 +            _before++;
 +            
 +            if (gnx_places_go(_m, _pl, _go, _fs, _fl, _in, _rc))
-+                _ej_now = true;
++                { _ej_now = true; _ej_pl = p; }
 +        }
 +        else if (!is_struct(_m.mon_data.spr_data) || !variable_struct_exists(_m.mon_data.spr_data, "spr_type") || _m.mon_data.spr_data.spr_type == -1)
 +        {
@@ -86558,7 +86883,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
 +                if (_pl.t <= 0 && floor(_pl.i) >= gnx_places_key(1, _fl))
 +                {
 +                    if (gnx_places_go(_m, _pl, is_struct(_in[2]) ? 7 : 4, _fs, _fl, _in, _rc))
-+                        _ej_now = true;
++                        { _ej_now = true; _ej_pl = p; }
 +                }
 +                
 +                break;
@@ -86645,7 +86970,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
 +                            
 +                            case 7:
 +                                if (gnx_places_go(_m, _pl, 4, _fs, _fl, _in, _rc))
-+                                    _ej_now = true;
++                                    { _ej_now = true; _ej_pl = p; }
 +                                
 +                                break;
 +                            
@@ -86682,7 +87007,9 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
 +    {
 +        if (_ej_now)
 +        {
++            slot_data.gnx_fx_only = _ej_pl;
 +            scr_create_sq_effect(floor(slot_data.anim_struct.index), 0.7, 100, slot_data.slot_floor, 0);
++            slot_data.gnx_fx_only = -1;
 +            scr_play_ej_sfx();
 +        }
 +
@@ -86888,7 +87215,9 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
 +    // a monster began its ej: its sound and a squirt now
 +    if (_ej_now)
 +    {
++        slot_data.gnx_fx_only = _ej_pl;
 +        scr_create_sq_effect(floor(slot_data.anim_struct.index), 0.7, 100, slot_data.slot_floor, 0);
++        slot_data.gnx_fx_only = -1;
 +        scr_play_ej_sfx();
 +    }
 +    
