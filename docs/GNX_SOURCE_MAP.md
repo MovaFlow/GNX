@@ -13,10 +13,10 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 167 | 6972 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 67 | 2034 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 40 | 1412 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 541 | 11992 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 543 | 12043 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 41 | 1288 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 76 | 3339 |
-| `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 60 | 1529 |
+| `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 67 | 1659 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2480 |
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 81 | 2282 |
 | `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 69 | 2199 |
@@ -162,6 +162,8 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_can_sell` | `s_gnx_raid.gml` |
 | `gnx_cancel_mon_assignment` | `s_gnx_cells.gml` |
 | `gnx_cap_pos` | `s_gnx_travel.gml` |
+| `gnx_carry_end_free` | `s_gnx_nest.gml` |
+| `gnx_carry_end_hint` | `s_gnx_nest.gml` |
 | `gnx_cat_cells` | `s_gnx_quests.gml` |
 | `gnx_cat_known` | `s_gnx_quests.gml` |
 | `gnx_cell_add_to_category` | `s_gnx_content.gml` |
@@ -422,9 +424,14 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_hash_cell_id` | `s_gnx_content.gml` |
 | `gnx_hash_class_id` | `s_gnx_content.gml` |
 | `gnx_hash_prop_id` | `s_gnx_props.gml` |
+| `gnx_home_cell_seat` | `s_gnx_nest.gml` |
+| `gnx_home_clear_others` | `s_gnx_nest.gml` |
+| `gnx_home_in_seat` | `s_gnx_nest.gml` |
+| `gnx_home_is` | `s_gnx_nest.gml` |
 | `gnx_home_redirect` | `s_gnx_nest.gml` |
 | `gnx_home_row_offered` | `s_gnx_nest.gml` |
 | `gnx_home_toggle` | `s_gnx_nest.gml` |
+| `gnx_home_toggle_cell` | `s_gnx_nest.gml` |
 | `gnx_in_dates` | `s_gnx_draw.gml` |
 | `gnx_infant_for` | `s_gnx_cells.gml` |
 | `gnx_int_text` | `s_gnx_util.gml` |
@@ -1115,6 +1122,8 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_seat_cell` | `s_gnx_harness.gml` |
 | `gnx_scn_seat_cell_mons` | `s_gnx_harness.gml` |
 | `gnx_scn_seat_focus` | `s_gnx_harness.gml` |
+| `gnx_scn_seat_home_toggle` | `s_gnx_harness.gml` |
+| `gnx_scn_seat_homes` | `s_gnx_harness.gml` |
 | `gnx_scn_seat_lists_long` | `s_gnx_harness.gml` |
 | `gnx_scn_seat_loop_h` | `s_gnx_harness.gml` |
 | `gnx_scn_seat_lvls` | `s_gnx_harness.gml` |
