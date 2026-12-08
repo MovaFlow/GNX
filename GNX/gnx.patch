@@ -24638,7 +24638,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,12339 @@
+@@ -0,0 +1,12379 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -36310,6 +36310,46 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    }
 +
 +    return (_n == 0) ? "empty" : "busy";
++}
++
++
++// Discord #59: called each frame (until_fn): watches the first cell of type arg0. A frame (seen at the end of the
++// step, so it is the frame drawn next) where the scene already runs scr_slot_h_tent_sloop but the art is not the
++// loop (spr_type 2) is a flicker: "bad <spr_type>". Returns "done" after arg1 handovers from the idle_start
++// intermission (art 6) to the loop without one; "watching" until then.
++function gnx_scn_inter_watch(arg0, arg1)
++{
++    var _c = gnx_scn_seat_cell(arg0);
++
++    if (_c == -1)
++        return "no cell";
++
++    if (!variable_global_exists("gnx_scn_itw") || !is_struct(global.gnx_scn_itw) || global.gnx_scn_itw.c != _c)
++        global.gnx_scn_itw = { c: _c, last: -1, hand: 0, bad: "" };
++
++    var _w = global.gnx_scn_itw;
++
++    with (_c)
++    {
++        var _sp = variable_struct_exists(slot_data.anim_struct, "spr_type") ? slot_data.anim_struct.spr_type : -1;
++        var _nm = "";
++
++        if (slot_data.anim_struct.char_state == 1 && slot_data.h_step >= 0 && slot_data.h_step < array_length(scr_slot.h))
++            _nm = script_get_name(scr_slot.h[slot_data.h_step]);
++
++        if (_nm == "scr_slot_h_tent_sloop" && _sp != 2 && _w.bad == "")
++            _w.bad = "bad " + string(_sp) + " at frame " + string(slot_data.anim_struct.index);
++
++        if (_w.last == 6 && _sp == 2)
++            _w.hand++;
++
++        _w.last = _sp;
++    }
++
++    if (_w.bad != "")
++        return _w.bad;
++
++    return (_w.hand >= arg1) ? "done" : "watching";
 +}
 +
 +
@@ -85522,7 +85562,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
                  slot_data.anim_struct.sp_index = min(8, slot_data.anim_struct.sp_index + (0.16666666666666666 * global.w_spd));
                  slot_data.anim_struct.sp_timer -= global.w_spd;
                  
-@@ -3261,20 +3449,1705 @@
+@@ -3261,20 +3449,1717 @@
      scr_slot_call_mon(true);
  }
  
@@ -86178,21 +86218,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
 +/// birth frames for birth_rest seconds (default 2) and then goes to idle; a captive still pregnant
 +/// (Bastet) starts the next birth at once.
 +function scr_slot_h_gnx_ug_birth()
- {
--    Value_0,
--    Value_1,
--    Value_2,
--    Value_3,
--    Value_4,
--    Value_5,
--    Value_8 = 8,
--    Value_9,
--    Value_12 = 12,
--    Value_13,
--    Value_27 = 27,
--    Value_28,
--    Value_39 = 39,
--    Value_40
++{
 +    var _cfg = gnx_ug_cfg();
 +    
 +    if (_cfg == undefined)
@@ -86473,7 +86499,21 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
 +/// and speed, loops times; the monsters get their intermission strips and follow the frame. An underground
 +/// scene keeps milking meanwhile. Then gnx_inter_done goes on to the phase it leads into.
 +function gnx_inter_step(arg0)
-+{
+ {
+-    Value_0,
+-    Value_1,
+-    Value_2,
+-    Value_3,
+-    Value_4,
+-    Value_5,
+-    Value_8 = 8,
+-    Value_9,
+-    Value_12 = 12,
+-    Value_13,
+-    Value_27 = 27,
+-    Value_28,
+-    Value_39 = 39,
+-    Value_40
 +    var _ib = gnx_cell_inter(arg0);
 +    // undefined outside underground scenes
 +    var _ug = gnx_ug_cfg();
@@ -86550,6 +86590,18 @@ diff -uN gml_138/gml_GlobalScript_s_slot_state.gml gml/gml_GlobalScript_s_slot_s
 +    
 +    slot_data.h_step++;
 +    slot_data.anim_struct.ff = true;
++    
++    // GNX-FIX (Discord #59): the script it leads into runs now, so its art (the loop, the ej, the birth) is set
++    // before this frame is drawn. Left to the next step, the frame between showed the intermission's art back on
++    // its first frame, or the start art set above (a tentacle scene goes from idle_start straight to its loop).
++    // A start script keeps the start art set above and runs next step as before (&& = and)
++    if (slot_data.h_step < array_length(scr_slot.h) && gnx_script_ok(scr_slot.h[slot_data.h_step]))
++    {
++        var _gnx_nx = script_get_name(scr_slot.h[slot_data.h_step]);
++        
++        if (_gnx_nx != "scr_slot_h_base_start" && _gnx_nx != "scr_slot_h_big_start")
++            script_execute(scr_slot.h[slot_data.h_step]);
++    }
 +}
 +
 +/// GNX-INTER: idle -> start intermission (physical.intermissions.idle_start), art phase_idle_start.

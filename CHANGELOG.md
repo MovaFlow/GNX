@@ -8,6 +8,9 @@
 
 ### Bug Fixes
 
+- When an intermission ended, one frame showed the wrong picture before the next phase: in a tentacle scene, the idle between `idle_start` and the slow loop; elsewhere, the intermission's first frame. The next phase now starts in the same frame. Reported by Dalith.
+- Docs: the `sprite` row of the items table says that an item picture without `xorig` / `yorig` is centred in its slot since 1.6 (on 1.5.x, set them to `"center"` / `"middle"`). Reported by Dalith.
+
 ## v1.6
 
 **Game version:** 1.40

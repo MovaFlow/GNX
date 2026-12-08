@@ -5972,7 +5972,7 @@ Declare the file in `manifest.json` with `"items": "items.json"`. A file may hol
 | Key | What it means | Type | Default |
 |---|---|---|---|
 | `name` | The item's name: shown when the player points at it, and how quests, tools and loot refer to it (`"MOON SHARD"` in your own mod, `"my_mod.MOON SHARD"` from another). | text | required |
-| `sprite` | Its picture, 20 x 20 like the game's items: a `gnx:` key of the file's `sprites` ([5.1](#51-the-sprites-dict)). Only frame 0 is drawn. | text | required |
+| `sprite` | Its picture, 20 x 20 like the game's items: a `gnx:` key of the file's `sprites` ([5.1](#51-the-sprites-dict)). Only frame 0 is drawn. Without `xorig` / `yorig` it is centred in its slot like the game's items (since 1.6; GNX 1.5.x drew it from its top-left corner, so there set `"xorig": "center", "yorig": "middle"`). | text | required |
 | `tower_lure` | While the inventory holds it, each Tower fight surely has this captive, and its other enemies may be her too ([25.3](#253-tower-lures-and-the-raid-shop)). New in 1.6. | object | none |
 | `shop` | Sells it in the raid shop: a number of charges for a price ([25.3](#253-tower-lures-and-the-raid-shop)). New in 1.6. | object | not sold |
 
