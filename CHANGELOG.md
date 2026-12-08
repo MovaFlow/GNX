@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+### Bug Fixes
+
 ## v1.6
 
 **Game version:** 1.40
