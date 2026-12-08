@@ -3088,6 +3088,7 @@ Each value is a `gnx:` key or a game sprite. A strip of one frame is a still ima
 - `check_mod.py` does not check that `max_mon_num` equals the number of seats; the game does when it loads the mod (`[GNX] ERROR: Cell '<name>': physical.prisoners has 3 captives, so max_mon_num must be 3 (one monster place per captive); ignored`).
 
 ---
+- **Each seat on its own:** `remove_spent` ([9.9](#99-optional-keys)) lets a spent captive go when the monster of her own seat leaves; the other seats stay. Cell `triggers` ([29](#29-cell-triggers-reacting-to-events)) run per seat: `on_mon_enter`, `on_ej` and the phase actions (`on_loop_start`, ...) see the captive of that seat as `source.unit_data`, and `payload.placement` / `payload.seat` is her seat (`loop_solo` counts as `loop`). `scene_repeat` and the LOOP row are not offered: like every cell with places, each monster plays one round.
 - **Not yet with seats:** `loop_variants` ([10.11](#1011-loop_variants-other-loop-poses)) and `monsters_join` ([9.11](#911-self-running-cells-the-tentacle-scripts)) in a cell with `prisoners` are a mod error at load (`Cell '<name>': loop_variants does not work with physical.prisoners (several captives) yet; loop_variants ignored`); the cell keeps its seats and drops the other key. The HOME row ([9.4](#94-layers-what-gets-drawn)) is not offered in a cell with seats.
 
 
