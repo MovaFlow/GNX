@@ -1,6 +1,6 @@
 # GNX quests.json reference
 
-Quests, notifications (dialogs), triggers and their conditions, for GNX 1.5. A
+Quests, notifications (dialogs), triggers and their conditions, for GNX 1.6. A
 line that names a GNX version says which version added that part. The general
 mod reference is [GNX_MODDING.md](GNX_MODDING.md).
 

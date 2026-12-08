@@ -416,12 +416,13 @@ This is one event of a mod's `quests.json` (`QUESTS_SCHEMA.md` describes the fil
 
 ### 1.2 Versions covered
 
-- **GNX 1.5** on **Goblin Nest 1.40**. Mods marked for game versions 1.38 and 1.39 are accepted too ([4.2](#42-the-version-check)).
+- **GNX 1.6** on **Goblin Nest 1.40**. Mods marked for game versions 1.38 and 1.39 are accepted too ([4.2](#42-the-version-check)).
 - Features new in 1.5 or later say which GNX added them. Set `min_gnx_version` to the newest you use ([4.2](#42-the-version-check)); `CHANGELOG.md` lists every change.
 - **GNX 1.5.1** adds what [New stuff (GNX 1.5.1)](#new-stuff-gnx-151) lists. Each item there says what GNX 1.5.0 does with the same JSON.
 - **GNX 1.5.2** adds what [New stuff (GNX 1.5.2)](#new-stuff-gnx-152) lists. Each item there says what GNX 1.5.1 does with the same JSON.
-- **GNX 1.5.4** adds what [New stuff (GNX 1.5.4)](#new-stuff-gnx-154) lists.
 - **GNX 1.5.3** adds what [New stuff (GNX 1.5.3)](#new-stuff-gnx-153) lists.
+- **GNX 1.5.4** adds what [New stuff (GNX 1.5.4)](#new-stuff-gnx-154) lists. 1.5.5 only fixes bugs; 1.5.6 adds the items marked "new in 1.5.6".
+- **GNX 1.6** adds what [New stuff (GNX 1.6)](#new-stuff-gnx-16) lists.
 - The statements in this guide were checked against the GNX source code.
 
 ### 1.3 JSON in two minutes
@@ -6522,7 +6523,7 @@ A trigger is `{ "from", "conditions", "side_effects" }`:
 
 **Every built cell of this type runs the trigger once.** With three MILK BARs built, an `"any"` trigger runs three times for one event, once per MILK BAR. That is what you want for a text over each cell, but a side effect on the event's monster then also happens three times: `"multiply"` speed by 2 makes it 8 times faster. Use `"self"` (a monster leaves exactly one cell), or `"set"` instead of `"multiply"`.
 
-Mistakes are mod errors when the mod loads (log, [3.5](#35-the-log-file)), and the entry is skipped: an `on_` key that is no action (`on_scene_begin`), a `from` other than the three words, a trigger without `side_effects`, `triggers` that is not an object.
+Mistakes are mod errors when the mod loads (log, [3.5](#35-the-log-file-gnx_debugtxt)), and the entry is skipped: an `on_` key that is no action (`on_scene_begin`), a `from` other than the three words, a trigger without `side_effects`, `triggers` that is not an object.
 
 ### 29.2 Actions
 
@@ -6630,7 +6631,7 @@ Two side effects act on a `target`: `"slot"` (default, the cell running the trig
 
 ### 29.6 Seeing events
 
-GNX DEBUG > EVENTS writes every event to the log ([3.5](#35-the-log-file)) as `[GNX-EVENT]` lines: its name, the source cell, its monster and how many triggers listen. Each `modify` logs the old and new value. When a mod loads, each of its triggers is logged as `[GNX] cell trigger cell=<name> hook=<event> from=<from> ...`.
+GNX DEBUG > EVENTS writes every event to the log ([3.5](#35-the-log-file-gnx_debugtxt)) as `[GNX-EVENT]` lines: its name, the source cell, its monster and how many triggers listen. Each `modify` logs the old and new value. When a mod loads, each of its triggers is logged as `[GNX] cell trigger cell=<name> hook=<event> from=<from> ...`.
 
 ## Appendix A. Vanilla IDs and cell list
 

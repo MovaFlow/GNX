@@ -1,4 +1,4 @@
-# GNX Modding Tutorial  - Building Your First Mod
+# GNX Modding Tutorial - Building Your First Mod
 
 > **Compatibility:** GNX 1.6 · Game version 1.40 (mods made for 1.38 and 1.39 still load)
 
@@ -18,19 +18,19 @@ worked*.
 - [1. Mod skeleton (no sprites yet)](#1-mod-skeleton-no-sprites-yet)
 - [2. Easiest real change: patch a vanilla cell (no sprites)](#2-easiest-real-change-patch-a-vanilla-cell-no-sprites)
 - [3. Sprite pipeline basics](#3-sprite-pipeline-basics)
-- [4. Custom class  - your own character](#4-custom-class--your-own-character)
-- [5. Custom cell  - your own room](#5-custom-cell--your-own-room)
+- [4. Custom class  - your own character](#4-custom-class---your-own-character)
+- [5. Custom cell  - your own room](#5-custom-cell---your-own-room)
 - [6. Test, debug, iterate](#6-test-debug-iterate)
 - [7. Going further](#7-going-further)
 - [8. A map of your own](#8-a-map-of-your-own)
 - [9. Tooling reference](#9-tooling-reference)
-  - [export_class_sprites.py](#export_class_spritespy--copy--rename-a-vanilla-class)
-  - [scaffold_class.py](#scaffold_classpy--generate-a-classesjson-stub-from-detected-sprites)
-  - [scaffold_cell.py](#scaffold_cellpy--generate-a-cell-stub)
-  - [generate_class.py](#generate_classpy--interactive-classesjson-generator)
-  - [generate_cell.py](#generate_cellpy--interactive-cellsjson-generator)
-  - [check_mod.py](#check_modpy--find-typos-and-wrong-keys)
-  - [build_mod.py](#build_modpy--pack--verify--deploy)
+  - [export_class_sprites.py](#export_class_spritespy---copy--rename-a-vanilla-class)
+  - [scaffold_class.py](#scaffold_classpy---generate-a-classesjson-stub-from-detected-sprites)
+  - [scaffold_cell.py](#scaffold_cellpy---generate-a-cell-stub)
+  - [generate_class.py](#generate_classpy---interactive-classesjson-generator)
+  - [generate_cell.py](#generate_cellpy---interactive-cellsjson-generator)
+  - [check_mod.py](#check_modpy---find-typos-and-wrong-keys)
+  - [build_mod.py](#build_modpy---pack--verify--deploy)
 
 ---
 
@@ -74,7 +74,7 @@ them in alphabetical order. No index file needed.
 
 Everything below happens inside `<game folder>/GNX_mods/`: you edit the mod
 where the game reads it. (You can also keep your mod somewhere else and let
-`build_mod.py` copy it in, see [§9](#build_modpy--pack--verify--deploy).)
+`build_mod.py` copy it in, see [§9](#build_modpy---pack--verify--deploy).)
 
 **Running the commands on Windows:** open PowerShell in a folder (Shift +
 right-click on an empty spot of the folder, "Open PowerShell window here"; on
@@ -190,7 +190,7 @@ documented in [GNX_MODDING.md §5.8](GNX_MODDING.md#58-packing-tool-and-atlas)) 
 PNGs into a single strip image + metadata block.
 
 **Don't have custom art yet?** Use `export_class_sprites.py` (see
-[§9 → export_class_sprites.py](#export_class_spritespy--copy--rename-a-vanilla-class))
+[§9 → export_class_sprites.py](#export_class_spritespy---copy--rename-a-vanilla-class))
 to copy a vanilla class's full sprite set and rename it to your prefix. This
 gives you a working sprite folder you can pack and test immediately, then swap
 for real art later. The script requires a one-time UMT sprite export  - the full
@@ -240,7 +240,7 @@ Two fields matter beyond `xorig`/`yorig`:
 
 ---
 
-## 4. Custom class  - your own character
+## 4. Custom class - your own character
 
 Goal: a new selectable class (ID 14 or higher, given by GNX) that goblins can
 interact with in cells. Add `"classes": "classes.json"` to your manifest.
@@ -248,13 +248,13 @@ interact with in cells. Add `"classes": "classes.json"` to your manifest.
 **Choosing a tool  - pick one:**
 
 - **You copied vanilla sprites in §3** → run `scaffold_class.py` now
-  (see [§9 → scaffold_class.py](#scaffold_classpy--generate-a-classesjson-stub-from-detected-sprites)).
+  (see [§9 → scaffold_class.py](#scaffold_classpy---generate-a-classesjson-stub-from-detected-sprites)).
   It scans your `sprites/` folder and generates a ready-to-fill `classes.json`
   stub with every detected sprite pre-wired and all clothing sections built.
   Merge the output into your `classes.json` array and skip to step 3 below.
 
 - **No sprites yet / using custom art** → run `generate_class.py` instead
-  (see [§9 → generate_class.py](#generate_classpy--interactive-classesjson-generator)).
+  (see [§9 → generate_class.py](#generate_classpy---interactive-classesjson-generator)).
   It walks you through the class fields interactively and writes a stub without
   needing a `sprites/` folder at all. Use `GNX/example_mod/classes.json` as a
   reference for field semantics.
@@ -303,7 +303,7 @@ any vanilla cell its `mon_types`/`required_class` allow.
 
 ---
 
-## 5. Custom cell  - your own room
+## 5. Custom cell - your own room
 
 Goal: a new cell type (ID 100 or higher, given by GNX) with its own
 background, hand-cursor animation, and h-scene sprites.
@@ -311,12 +311,12 @@ background, hand-cursor animation, and h-scene sprites.
 **Choosing a tool  - pick one:**
 
 - **Starting from scratch** → run `scaffold_cell.py`
-  (see [§9 → scaffold_cell.py](#scaffold_cellpy--generate-a-cell-stub)).
+  (see [§9 → scaffold_cell.py](#scaffold_cellpy---generate-a-cell-stub)).
   Generates a complete stub with every sprite key pre-wired and every sprite
   folder named, ready to drop art into.
 
 - **Prefer interactive prompts** → run `generate_cell.py` instead
-  (see [§9 → generate_cell.py](#generate_cellpy--interactive-cellsjson-generator)).
+  (see [§9 → generate_cell.py](#generate_cellpy---interactive-cellsjson-generator)).
   Asks questions and writes the stub; also handles vanilla patches.
 
 **Using scaffold_cell.py:**
@@ -650,7 +650,7 @@ path). Run them with Python 3. All require Pillow (`pip install Pillow`).
 
 ---
 
-### `export_class_sprites.py`  - copy + rename a vanilla class
+### `export_class_sprites.py` - copy + rename a vanilla class
 
 Use this when you want to base a new class on an existing vanilla class's
 sprites. It does the mechanical rename work so you can immediately pack and
@@ -704,7 +704,7 @@ generate the `classes.json` stub, then pack with `gnx_pack_strips.py`.
 
 ---
 
-### `scaffold_class.py`  - generate a classes.json stub from detected sprites
+### `scaffold_class.py` - generate a classes.json stub from detected sprites
 
 Run this immediately after `export_class_sprites.py`, pointing at the same mod
 folder. It scans `sprites/` for all folders matching known sprite key patterns
@@ -726,7 +726,7 @@ Output: `<mod-dir>/class_barbarian_scaffold.json`. Fill in the stat fields
 
 ---
 
-### `scaffold_cell.py`  - generate a cell stub
+### `scaffold_cell.py` - generate a cell stub
 
 Generates a `cells.json` stub for a new cell from scratch  - no existing sprites
 needed. Defines the sprite folder naming convention and pre-wires all `mon_spr`
@@ -754,7 +754,7 @@ together.
 
 ---
 
-### `generate_class.py`  - interactive classes.json generator
+### `generate_class.py` - interactive classes.json generator
 
 An alternative to `scaffold_class.py` for when you have no sprites yet or
 prefer a guided questionnaire over a scan-based stub.
@@ -771,7 +771,7 @@ your mod's `classes.json` array.
 
 ---
 
-### `generate_cell.py`  - interactive cells.json generator
+### `generate_cell.py` - interactive cells.json generator
 
 An alternative to `scaffold_cell.py`, also handles vanilla patches.
 
@@ -797,11 +797,11 @@ if needed; see [GNX_MODDING.md §9](GNX_MODDING.md#9-the-physical-block-how-a-ce
 
 ---
 
-### `check_mod.py`  - find typos and wrong keys
+### `check_mod.py` - find typos and wrong keys
 
 `python <tools>/check_mod.py <your mod folder>` checks every JSON file of the mod against the schemas in `<tools>/schemas/`: unknown keys (usually typos, which GNX silently ignores) and wrong types. `build_mod.py` runs it for you. To get the same warnings while you type, see the modding guide, section 26.
 
-### `build_mod.py`  - pack + verify + deploy
+### `build_mod.py` - pack + verify + deploy
 
 Replaces the manual sprite-packing and deploy steps with one command. Use this
 once your mod is working and you want a clean deployment to the game folder.

@@ -18,7 +18,7 @@ The repository does not hold the GML source. GNX is patched into the game's deco
 belongs to BadColor, so only the changes are public (`GNX/diffs/`, `GNX/gnx.patch`).
 
 Ask for the sources zip of the latest release, `GNX_<version>_sources.zip` (for example
-`GNX_1.5.6_sources.zip` for the tag `v1.5.6`). Two ways:
+`GNX_1.6_sources.zip` for the tag `v1.6.0`). Two ways:
 
 - open a GitHub issue with the **Sources request** template, or
 - ask MovaFlow in the GNX thread on Discord.

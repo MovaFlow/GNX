@@ -6,7 +6,7 @@ labels: sources-request
 
 **What you want to work on:** (a short description, or a link to the issue or Discord post)
 
-**Release you will start from:** (for example v1.5.6)
+**Release you will start from:** (for example v1.6.0)
 
 **How to send you the zip:** (Discord name, or say "reply here" and we will contact you)
 
