@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## v1.6
+
+**Game version:** 1.40
 
 ### New Features
 

@@ -1,9 +1,10 @@
 # GNX Modding Guide
 
-Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.5.x (current release 1.5.6), game version 1.40. Written by Mav. Quests have their own reference in `QUESTS_SCHEMA.md`; a step-by-step walkthrough is in `TUTORIAL.md`.
+Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6, game version 1.40. Written by Mav. Quests have their own reference in `QUESTS_SCHEMA.md`; a step-by-step walkthrough is in `TUTORIAL.md`.
 
 ## Contents
 
+- [New stuff (GNX 1.6)](#new-stuff-gnx-16)
 - [New stuff (GNX 1.5.4)](#new-stuff-gnx-154)
 - [New stuff (GNX 1.5.3)](#new-stuff-gnx-153)
 - [New stuff (GNX 1.5.2)](#new-stuff-gnx-152)
@@ -40,6 +41,19 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.5.x
 - [Appendix A. Vanilla IDs and cell list](#appendix-a-vanilla-ids-and-cell-list)
 - [Appendix B. Troubleshooting](#appendix-b-troubleshooting)
 - [Appendix C. Old monster keys](#appendix-c-old-monster-keys)
+
+## New stuff (GNX 1.6)
+
+**In short:** what GNX 1.6 adds, in one place (most of it by Mav). Set `"min_gnx_version"` to `"1.6"` in a mod that uses any of this ([4.2](#42-the-version-check)): GNX 1.5.1 to 1.5.6 then refuse the mod and ask the player to update.
+
+| What | Details |
+|---|---|
+| Several captives in one cell: `physical.prisoners`, each captive in her own seat with the monster of her own place, `loop_solo` | [11.6](#116-several-captives-physicalprisoners) |
+| Seats with `loop_variants` (a variant's `prisoners`), HOME per seat, `remove_spent` and cell triggers per seat | [11.6](#116-several-captives-physicalprisoners), [10.11](#1011-loop_variants-other-loop-poses) |
+| Tentacle seats: `tent_loop`, `tent_ej`; `monsters_join` in a cell with seats | [11.6](#116-several-captives-physicalprisoners) |
+| Tower lures (`tower_lure`) and mod items in the raid shop (`shop`) | [25.3](#253-tower-lures-and-the-raid-shop) |
+| Tower quest conditions `tower_floor_every`, `tower_climbed_gte` | QUESTS_SCHEMA.md |
+| Saves name the mod items they hold, and the log says when a number changed meaning | [25.1](#251-items) |
 
 ## New stuff (GNX 1.5.4)
 
