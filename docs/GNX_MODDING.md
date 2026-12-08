@@ -2682,6 +2682,13 @@ New in GNX 1.5.6. A mod cell can have more than one loop pose. At the start of e
 - **Only the loop and the ejaculation.** A variant's `human_spr` takes `phase_2` and `phase_3`; its monster blocks take `loop` and `ej`. Anything else is a mod error and the variant is skipped, as is a variant whose art the [10.9](#109-monster_art-reference) rules refuse.
 - A variant's `human_spr` needs the cell's `human_spr` mode `fixed` or `class_map`. In a class_map cell, a variant's `classes` entries are read when the cell loads: name classes of the game or of mods that load before this one.
 - New mod cells only, for now: `loop_variants` in a patch of a vanilla or another mod's cell is not read.
+- **Cells with several captives** ([11.6](#116-several-captives-physicalprisoners), new in 1.6): the captives are drawn from the seats, so a variant has no `human_spr` there (a mod error, the variant is skipped). Its `prisoners` list has one object per seat with that seat's `loop`, `loop_solo` and `ej` (a seat drawn from strips) or `human_spr` with `phase_2`, `phase_3` and `phase_loop_solo` (a seat with `human_spr`); `{}` keeps a seat's own art, and the frame counts are the seat's. Each seat picks its own variant when its pair goes into the loop: one seat can play a variant while the other plays the cell's own art.
+
+```json
+"loop_variants": [
+  { "prisoners": [ { "loop": "gnx:p1_loop_b" }, {} ], "monster_art": { "ogre": { "loop": { "body": "gnx:ogre_loop_b" } } } }
+]
+```
 
 ## 11. Multi-monster cells
 
@@ -3089,7 +3096,8 @@ Each value is a `gnx:` key or a game sprite. A strip of one frame is a still ima
 
 ---
 - **Each seat on its own:** `remove_spent` ([9.9](#99-optional-keys)) lets a spent captive go when the monster of her own seat leaves; the other seats stay. Cell `triggers` ([29](#29-cell-triggers-reacting-to-events)) run per seat: `on_mon_enter`, `on_ej` and the phase actions (`on_loop_start`, ...) see the captive of that seat as `source.unit_data`, and `payload.placement` / `payload.seat` is her seat (`loop_solo` counts as `loop`). `scene_repeat` and the LOOP row are not offered: like every cell with places, each monster plays one round.
-- **Not yet with seats:** `loop_variants` ([10.11](#1011-loop_variants-other-loop-poses)) and `monsters_join` ([9.11](#911-self-running-cells-the-tentacle-scripts)) in a cell with `prisoners` are a mod error at load (`Cell '<name>': loop_variants does not work with physical.prisoners (several captives) yet; loop_variants ignored`); the cell keeps its seats and drops the other key. The HOME row ([9.4](#94-layers-what-gets-drawn)) is not offered in a cell with seats.
+- **loop_variants with seats:** each seat picks its own variant when its pair goes into the loop, and keeps it through that loop and its ejaculation (saved). A variant's `prisoners` gives the seats their loop art ([10.11](#1011-loop_variants-other-loop-poses)).
+- **Not yet with seats:** `monsters_join` ([9.11](#911-self-running-cells-the-tentacle-scripts)) in a cell with `prisoners` is a mod error at load (`Mod '<mod>': cell '<name>': monsters_join does not work with physical.prisoners (several captives) yet; monsters_join ignored`); the cell keeps its seats and drops `monsters_join`. The HOME row ([9.4](#94-layers-what-gets-drawn)) is not offered in a cell with seats.
 
 
 ---

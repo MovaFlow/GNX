@@ -168,7 +168,8 @@ cell = obj({
                       "items": {"type": "object", "properties": {
                           "weight": {"type": "number", "minimum": 0},
                           "human_spr": {"type": "object", "description": "phase_2 / phase_3 tables, or default and classes entries holding them."},
-                          "monster_art": {"type": "object", "description": "Per monster type, loop and ej blocks."}},
+                          "monster_art": {"type": "object", "description": "Per monster type, loop and ej blocks."},
+                          "prisoners": {"type": "array", "items": {"type": "object"}, "description": "In a cell with physical.prisoners: one object per seat, its loop, loop_solo and ej strips (or human_spr phase_2 / phase_3 / phase_loop_solo when the seat has human_spr); {} keeps a seat (guide 10.11)."}},
                           "patternProperties": {"^_": {}}, "additionalProperties": False}},
     "loop_base_weight": {"type": "number", "minimum": 0, "description": "How often the cell's own loop art is picked against its loop_variants; 0 = always a variant."},
     "sfx_type": d(S, "Sound set (guide 18.5)."),

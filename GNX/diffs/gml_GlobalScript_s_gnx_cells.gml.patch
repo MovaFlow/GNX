@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,7080 @@
+@@ -0,0 +1,7299 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4005,12 +4005,18 @@
 +
 +        var _hv = variable_struct_exists(_v, "human_spr");
 +        var _mv = variable_struct_exists(_v, "monster_art");
++        // F1 port: a cell with seats takes its captives' loop art from a variant's "prisoners"
++        var _pv = variable_struct_exists(_v, "prisoners");
++        var _seated = variable_struct_exists(arg1.physical, "gnx_seats");
 +
-+        if (!_hv && !_mv)
++        if (!_hv && !_mv && !_pv)
 +        {
-+            gnx_report_mod_error(_vw + " needs human_spr or monster_art; skipped");
++            gnx_report_mod_error(_vw + " needs human_spr, monster_art" + (_seated ? " or prisoners" : "") + "; skipped");
 +            continue;
 +        }
++
++        if (!gnx_loop_var_seat_keys_ok(_vw, _hv, _pv, _seated))
++            continue;
 +
 +        if (_hv && _hmode != "fixed" && _hmode != "class_map")
 +        {
@@ -4033,6 +4039,9 @@
 +            if (!gnx_loop_frames_ok(arg1.human_spr, _vc.human_spr, _vw))
 +                continue;
 +        }
++
++        if (_pv && !gnx_loop_var_seats(arg0, _v.prisoners, _vc, [arg2, arg3], _vw))
++            continue;
 +
 +        if (_mv)
 +        {
@@ -4064,9 +4073,118 @@
 +}
 +
 +
++/// F1 port: whether loop variant arg0 (its label) may be read with what it has: arg1 human_spr, arg2 prisoners, arg3 the
++/// cell has seats. In a cell with seats the captives are drawn from the seats (prisoners), not from human_spr.
++function gnx_loop_var_seat_keys_ok(arg0, arg1, arg2, arg3)
++{
++    if (arg1 && arg3)
++    {
++        gnx_report_mod_error(arg0 + ": human_spr is not used in a cell with physical.prisoners (put the seats' loop art into the variant's \"prisoners\"); skipped");
++        return false;
++    }
++
++    if (arg2 && !arg3)
++    {
++        gnx_report_mod_error(arg0 + ": prisoners needs a cell with physical.prisoners; skipped");
++        return false;
++    }
++
++    return true;
++}
++
++
++/// F1 port: a loop variant's "prisoners" (arg1) over the cell's own (cell JSON arg0): each seat's loop, loop_solo
++/// and ej art (strips or human_spr phase_2 / phase_3 / phase_loop_solo) replaces the seat's; what it leaves out
++/// stays the seat's. The seats are read again from that (gnx_seats_parse: same frame counts) into variant arg2's
++/// physical.gnx_seats. arg3 = [the cell's sprites, mod dir], arg4 = label. False when it cannot be used.
++function gnx_loop_var_seats(arg0, arg1, arg2, arg3, arg4)
++{
++    var _base = arg0.physical.prisoners;
++    var _who = arg4 + ": prisoners";
++
++    // != : one entry per seat ({} keeps a seat as it is)
++    if (!is_array(arg1) || array_length(arg1) != array_length(_base))
++    {
++        gnx_report_mod_error(_who + " must be a list of " + string(array_length(_base)) + " objects, one per seat ({} keeps a seat); skipped");
++        return false;
++    }
++
++    var _merged = [];
++
++    for (var s = 0; s < array_length(_base); s++)
++    {
++        var _m = gnx_loop_var_seat_merge(_base[s], arg1[s], _who + "[" + string(s) + "]");
++
++        if (_m == undefined)
++            return false;
++
++        array_push(_merged, _m);
++    }
++
++    var _vphys = gnx_struct_copy(arg0.physical);
++    _vphys.prisoners = _merged;
++    var _vcp = gnx_struct_copy(arg2.physical);
++    variable_struct_remove(_vcp, "gnx_seats");
++
++    if (!gnx_seats_parse(arg0, string(gnx_opt(arg0, "name", "?")) + " (loop variant)", _vcp, _vphys, arg3[0], arg3[1]))
++        return false;
++
++    arg2.physical = _vcp;
++    return true;
++}
++
++
++/// F1 port: seat entry arg0 (JSON) with variant entry arg1 over it (arg2 = label), or undefined
++function gnx_loop_var_seat_merge(arg0, arg1, arg2)
++{
++    if (!is_struct(arg1))
++    {
++        gnx_report_mod_error(arg2 + " must be an object ({} keeps the seat); skipped");
++        return undefined;
++    }
++
++    var _out = gnx_struct_copy(arg0);
++    var _k = variable_struct_get_names(arg1);
++    var _hs = variable_struct_exists(arg0, "human_spr");
++
++    for (var i = 0; i < array_length(_k); i++)
++    {
++        var _n = _k[i];
++
++        if (gnx_art_is_comment(_n))
++            continue;
++
++        // a seat drawn from strips takes strips, one with human_spr takes human_spr (|| = or)
++        if ((_n == "loop" || _n == "loop_solo" || _n == "ej") && !_hs)
++        {
++            variable_struct_set(_out, _n, variable_struct_get(arg1, _n));
++        }
++        else if (_n == "human_spr" && _hs)
++        {
++            var _h = gnx_loop_merge_hspr(arg0.human_spr, arg1.human_spr, arg2 + ".human_spr", true);
++
++            if (_h == undefined)
++                return undefined;
++
++            _out.human_spr = _h;
++        }
++        else
++        {
++            gnx_report_mod_error(arg2 + ": takes " + (_hs ? "human_spr (the seat has one)" : "loop, loop_solo and ej (the seat has no human_spr)") + ", not '" + _n + "'; skipped");
++            return undefined;
++        }
++    }
++
++    return _out;
++}
++
++
 +/// F37: the cell's human_spr JSON (arg0) with a variant's phase_2 / phase_3 tables (arg1) over it, or undefined
 +function gnx_loop_merge_hspr(arg0, arg1, arg2)
 +{
++    // argument 3 true: a seat's human_spr (F1 port), which also takes phase_loop_solo
++    var _solo = (argument_count > 3) ? argument[3] : false;
++
 +    if (!is_struct(arg1))
 +    {
 +        gnx_report_mod_error(arg2 + ": human_spr must be an object; skipped");
@@ -4083,14 +4201,14 @@
 +        if (gnx_art_is_comment(_n))
 +            continue;
 +
-+        if (_n == "phase_2" || _n == "phase_3")
++        if (_n == "phase_2" || _n == "phase_3" || (_solo && _n == "phase_loop_solo"))
 +        {
 +            variable_struct_set(_out, _n, variable_struct_get(arg1, _n));
 +        }
 +        else if (_n == "default")
 +        {
 +            // "default" is a GML keyword: read and written by name only
-+            var _d = gnx_loop_merge_phases(variable_struct_exists(arg0, "default") ? variable_struct_get(arg0, "default") : {}, variable_struct_get(arg1, "default"), arg2 + ".default");
++            var _d = gnx_loop_merge_phases(variable_struct_exists(arg0, "default") ? variable_struct_get(arg0, "default") : {}, variable_struct_get(arg1, "default"), arg2 + ".default", _solo);
 +
 +            if (_d == undefined)
 +                return undefined;
@@ -4108,7 +4226,7 @@
 +                    continue;
 +
 +                var _be = variable_struct_exists(_oc, _ck[j]) ? variable_struct_get(_oc, _ck[j]) : {};
-+                var _ce = gnx_loop_merge_phases(_be, variable_struct_get(arg1.classes, _ck[j]), arg2 + ".classes." + _ck[j]);
++                var _ce = gnx_loop_merge_phases(_be, variable_struct_get(arg1.classes, _ck[j]), arg2 + ".classes." + _ck[j], _solo);
 +
 +                if (_ce == undefined)
 +                    return undefined;
@@ -4120,7 +4238,7 @@
 +        }
 +        else
 +        {
-+            gnx_report_mod_error(arg2 + ": human_spr takes phase_2, phase_3, default and classes, not '" + _n + "'; skipped");
++            gnx_report_mod_error(arg2 + ": human_spr takes phase_2, phase_3, " + (_solo ? "phase_loop_solo, " : "") + "default and classes, not '" + _n + "'; skipped");
 +            return undefined;
 +        }
 +    }
@@ -4146,9 +4264,10 @@
 +        if (gnx_art_is_comment(_k[i]))
 +            continue;
 +
-+        if (_k[i] != "phase_2" && _k[i] != "phase_3")
++        // argument 3 true: a seat's entry, which also takes phase_loop_solo (F1 port)
++        if (_k[i] != "phase_2" && _k[i] != "phase_3" && !(argument_count > 3 && argument[3] && _k[i] == "phase_loop_solo"))
 +        {
-+            gnx_report_mod_error(arg2 + " takes phase_2 and phase_3, not '" + _k[i] + "'; skipped");
++            gnx_report_mod_error(arg2 + " takes phase_2 and phase_3" + ((argument_count > 3 && argument[3]) ? " and phase_loop_solo" : "") + ", not '" + _k[i] + "'; skipped");
 +            return undefined;
 +        }
 +
@@ -4260,10 +4379,20 @@
 +        return;
 +    }
 +
++    slot_data.gnx_loop_var = gnx_loop_var_pick(_c);
++}
++
++
++/// F37: a loop pick of registered cell arg0 by weight (0 = the cell's own art, n = loop variant n); 0 without variants
++function gnx_loop_var_pick(arg0)
++{
++    if (arg0 == undefined || !variable_struct_exists(arg0, "gnx_loop_vars"))
++        return 0;
++
 +    var _sum = 0;
 +
-+    for (var i = 0; i < array_length(_c.gnx_loop_w); i++)
-+        _sum += _c.gnx_loop_w[i];
++    for (var i = 0; i < array_length(arg0.gnx_loop_w); i++)
++        _sum += arg0.gnx_loop_w[i];
 +
 +    var _pick = 0;
 +
@@ -4271,9 +4400,9 @@
 +    {
 +        var _r = random(_sum);
 +
-+        for (var j = 0; j < array_length(_c.gnx_loop_w); j++)
++        for (var j = 0; j < array_length(arg0.gnx_loop_w); j++)
 +        {
-+            _r -= _c.gnx_loop_w[j];
++            _r -= arg0.gnx_loop_w[j];
 +
 +            if (_r < 0)
 +            {
@@ -4283,7 +4412,95 @@
 +        }
 +    }
 +
-+    slot_data.gnx_loop_var = _pick;
++    return _pick;
++}
++
++
++/// F1 port: runs in a cell with seats: the loop pick of seat arg0 (0 = the cell's own art), kept in its look
++/// (gnx_seat_v[].lv, saved); one past the cell's variants (a mod changed) counts as 0
++function gnx_seat_lv(arg0)
++{
++    if (arg0 < 0 || arg0 >= array_length(slot_data.gnx_seat_v) || !variable_struct_exists(slot_data.gnx_seat_v[arg0], "lv"))
++        return 0;
++
++    var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
++    var _lv = slot_data.gnx_seat_v[arg0].lv;
++
++    // > : past the variants the cell has now
++    if (_c == undefined || !variable_struct_exists(_c, "gnx_loop_vars") || !is_numeric(_lv) || _lv > array_length(_c.gnx_loop_vars))
++        return 0;
++
++    return max(0, _lv);
++}
++
++
++/// F1 port: runs in a cell with seats: what seat arg0 is drawn with, its own seat or the one of its loop pick
++/// (gnx_seat_lv). A variant's seats differ only in their loop, loop_solo and ej art (gnx_loop_var_seats).
++function gnx_seat_def(arg0)
++{
++    var _seats = gnx_cell_seats(gnx_slot_h_type(id));
++    var _lv = gnx_seat_lv(arg0);
++
++    if (_lv > 0)
++    {
++        var _vc = ds_map_find_value(global.cell_registry, slot_data.h_type).gnx_loop_vars[_lv - 1];
++
++        if (variable_struct_exists(_vc.physical, "gnx_seats"))
++            return _vc.physical.gnx_seats[arg0];
++    }
++
++    return _seats[arg0];
++}
++
++
++/// F1 port: monster arg0's pictures are set for phase arg1 (gnx_places_mon_spr): when its pair goes into the loop
++/// (2, or 11 alone) from another phase, the seat of its place picks its loop variant (gnx_loop_var_pick)
++function gnx_seat_lv_roll(arg0, arg1)
++{
++    var _sl = arg0.mon_data.slot_id;
++    var _p = arg0.mon_data.placement_num;
++
++    // || = or: not into the loop, or no cell
++    if ((arg1 != 2 && arg1 != 11) || _sl == -1 || !instance_exists(_sl))
++        exit;
++
++    var _old = (is_struct(arg0.mon_data.spr_data) && variable_struct_exists(arg0.mon_data.spr_data, "spr_type")) ? arg0.mon_data.spr_data.spr_type : -1;
++
++    // already in its loop or ej: the pick holds
++    if (_old == 2 || _old == 3 || _old == 11)
++        exit;
++
++    with (_sl)
++    {
++        if (gnx_seat_count() > 0 && _p >= 0 && _p < gnx_seat_count())
++        {
++            gnx_seat_init();
++            slot_data.gnx_seat_v[_p].lv = gnx_loop_var_pick(ds_map_find_value(global.cell_registry, slot_data.h_type));
++        }
++    }
++}
++
++
++/// F1 port: the cell whose loop and ej monster art monster place arg2 of slot arg1 uses (cell arg0 = registered):
++/// in a cell with seats its seat's pick, else the slot's (gnx_loop_cell)
++function gnx_loop_cell_seat(arg0, arg1, arg2)
++{
++    var _lv = -1;
++
++    with (arg1)
++    {
++        if (gnx_seat_count() > 0 && arg2 >= 0 && arg2 < gnx_seat_count())
++        {
++            gnx_seat_init();
++            _lv = gnx_seat_lv(arg2);
++        }
++    }
++
++    // -1: no seat; 0: the cell's own art
++    if (_lv == -1)
++        return gnx_loop_cell(arg0, arg1.slot_data);
++
++    return (_lv == 0 || arg0 == undefined) ? arg0 : arg0.gnx_loop_vars[_lv - 1];
 +}
 +
 +/// GNX-UG (Mav 1.5.4.5): the cell whose underground part holds point arg0, arg1 (room coordinates), or -1 when none.
@@ -4696,7 +4913,7 @@
 +/// -1; sp_i = its frame, sp_t = its timer), the squirt ready (sq_on)
 +function gnx_seat_v_blank()
 +{
-+    return { ph: "idle", f: 0, i: 0, te: [-1, -1], sp_st: -1, sp_i: 0, sp_t: 0, sq_on: true };
++    return { ph: "idle", f: 0, i: 0, te: [-1, -1], sp_st: -1, sp_i: 0, sp_t: 0, sq_on: true, lv: 0 };
 +}
 +
 +
@@ -5660,14 +5877,16 @@
 +        var _v = slot_data.gnx_seat_v[s];
 +        // ? : the overlays kept with the seat, else none (a look from an older save)
 +        var _te = variable_struct_exists(_v, "te") ? _v.te : [-1, -1];
-+        
-+        if (is_struct(_seats[s].hs))
++        // F1 port: her seat as her loop pick draws it (gnx_seat_def)
++        var _sd = gnx_seat_def(s);
++
++        if (is_struct(_sd.hs))
 +        {
 +            // ! = not: no anim_struct, so nothing to draw her with
 +            if (!_anim)
 +                continue;
-+            
-+            var _tb = gnx_seat_tb_get(s, _seats[s]);
++
++            var _tb = gnx_seat_tb_get(s, _sd);
 +            
 +            // == : the captive the game sees: the MOD window shows her clothing switches (gnx_seat_mirror)
 +            if (s == slot_data.gnx_seat_at)
@@ -5677,7 +5896,7 @@
 +            continue;
 +        }
 +        
-+        var _ss = _seats[s].spr;
++        var _ss = _sd.spr;
 +        // ? : the sprite of her phase, else her idle
 +        var _spr = variable_struct_exists(_ss, _v.ph) ? variable_struct_get(_ss, _v.ph) : _ss.idle;
 +        var _fr = floor(_v.f);
@@ -5898,7 +6117,7 @@
 +    var _mt = (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data)) ? _m.mon_data.mon_type : -1;
 +    var _leg = variable_struct_exists(_u, "leg") ? _u.leg : -1;
 +    // GNX-FIX: the cell type too, so a slot built again as another cell finds nothing of the last one
-+    var _k = string(slot_data.h_type) + "|" + _v.ph + "|" + string(_u.class) + "|" + string(_leg) + "|" + string(_mt) + "|" + string(_u.skin);
++    var _k = string(slot_data.h_type) + "|" + _v.ph + "|" + string(_u.class) + "|" + string(_leg) + "|" + string(_mt) + "|" + string(_u.skin) + "|" + string(gnx_seat_lv(arg0));
 +    var _c = gnx_seat_tb[arg0];
 +    
 +    // == : the same as last time
@@ -6462,7 +6681,7 @@
 +            
 +            // her tables into the cell's layers now, so the window's rows and buttons are hers from the start
 +            if (is_array(_seats) && is_struct(_seats[_s].hs) && is_struct(gnx_seat_unit(_s)))
-+                gnx_seat_mirror(gnx_seat_tb_get(_s, _seats[_s]));
++                gnx_seat_mirror(gnx_seat_tb_get(_s, gnx_seat_def(_s)));
 +        }
 +    }
 +    
