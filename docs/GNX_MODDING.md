@@ -1156,6 +1156,7 @@ frame number = skin × (frames ÷ 3) + pose
 - Your art takes the game sprite's origin; give `xorig` / `yorig` in an object only to change it.
 - Each frame must have the game sprite's size. Otherwise it is a mod error and the game sprite stays as it is.
 - Another frame count is allowed but logged: the game plays the frames it counts, so frames past the game's count are never shown.
+- A key is a sprite name, never the file name of one frame: an exported `spr_icon_4.png` is frame 4 of `spr_icon`, and `"spr_icon_4"` is a mod error (`is not a game sprite`).
 - Names: UndertaleModTool shows every game sprite's name; [Appendix A](#appendix-a-vanilla-ids-and-cell-list) lists the cells.
 - New in 1.5.2. Set `"min_gnx_version": "1.5.2"` in the manifest ([4.2](#42-the-version-check)): an older GNX does not know `sprite_replace` and would load the mod with no visible change.
 - Turning the mod off in the MODS menu or a travel to a map where the mod is not loaded puts the game's own art back, without a restart.
@@ -1170,6 +1171,86 @@ frame number = skin × (frames ÷ 3) + pose
 - **The frame limit** counts a replaced sprite three times: the frames of your art, the copy in the game's sprite and a backup of the game's own art ([5.8](#58-packing-tool-and-atlas)). An `{"atlas": ...}` entry counts none.
 
 > **When** two mods replace the same game sprite, the one loaded last wins.
+
+### 5.10 Art that changes during play (conditions and sprite_variants)
+
+**In short:** give art conditions, and GNX changes it while the game runs: the shop icon from day 2, a swimsuit on the beach map, a new wall once a quest set a state key. Game sprites use a list of blocks in `sprite_replace`; classes and cells use `sprite_variants` next to their `sprites`. New in 1.6.1: set `"min_gnx_version": "1.6.1"` ([4.2](#42-the-version-check)).
+
+**Game sprites: a list in `sprite_replace`**
+
+```json
+"sprite_replace": [
+  {
+    "name": "Shop icon",
+    "sprites": { "spr_raid_shop_button": "art/shop_icon.png" }
+  },
+  {
+    "name": "Shop icon from day 2",
+    "conditions": [{ "type": "day_gte", "value": 2 }],
+    "sprites": { "spr_raid_shop_button": "art/shop_icon_new.png" }
+  }
+]
+```
+
+| Block key | What it does |
+|---|---|
+| `name` | optional; messages use it |
+| `conditions` | optional; one condition or a list of them, which must all hold. A block without conditions always holds |
+| `sprites` | game sprite name -> art, in every form of [5.9](#59-replacing-game-sprites-sprite_replace); or the name of a JSON file with that object |
+
+- **The last block that holds wins**, sprite by sprite. Write the base look first and the special cases after it.
+- When no block holds, the sprite shows what it showed before: the game's art, or the art of a plain `sprite_replace` of an earlier mod.
+- The old form, one object of sprite name -> art, works as before and is the same as one block without conditions.
+- Between mods, the last loaded mod that has art for a sprite wins.
+- An error in a block (a sprite that does not exist, art of the wrong size) leaves that block out; the others still work.
+
+**Classes and cells: `sprite_variants`**
+
+```json
+{
+  "name": "MILK BAR",
+  "sprites": {
+    "milk_bar_back": { "strip": "strips/spr_milk_bar_back.png", "frames": 1, "yorig": 108 }
+  },
+  "sprite_variants": [
+    {
+      "name": "Night bar",
+      "conditions": [{ "type": "state_equals", "key": "night", "value": 1 }],
+      "sprites": { "milk_bar_back": "strips/spr_milk_bar_back_night.png" }
+    }
+  ]
+}
+```
+
+- `sprite_variants` is a **list** of blocks like the ones above, also for one variant.
+- Its keys are **keys of the entry's own `sprites`** (`milk_bar_back`, `idle_head`), not game sprite names. A key that `sprites` does not have is a mod error.
+- A key no variant names keeps its own art.
+
+| Variant value | What GNX loads |
+|---|---|
+| a file name | the entry's own sprite with only its file changed: `frames`, origin and the rest stay |
+| an object | its fields laid over the entry's own; if it names a file (`strip`, `folder`, `path`), that file replaces the entry's |
+| `{"atlas": "<entry>"}` | that entry of your atlas ([§20](#20-atlas-packing)), with the origin of the key's own sprite. A path such as `"strips/spr_x.png"` names the entry `spr_x` |
+
+- **Keys packed in your atlas:** when the key's own art is in your atlas, its variants must be in the atlas too, on the same page. A file outside the atlas is a mod error. Put the variant's PNG in `strips/`, name it in the variant as a `strip` with its `frames`, and pack again ([5.8](#58-packing-tool-and-atlas)): the packer packs every file of `strips/` and finds the frame count of a strip named anywhere in your JSON, `sprite_variants` too. Another frame count than the key's own is logged.
+- **One file, one sprite:** GNX loads a file once per mod. Two keys that load the same file with the same `frames` and origin share one sprite, and a variant of one changes both. The same holds for two keys drawn from one atlas entry. Give each key its own file when they must change apart.
+- A variant that holds when the game loads shows a moment later, once its strip has loaded.
+
+**Conditions**
+
+- Every quest condition works ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md)): `day_gte`, `on_map`, `state_equals`, `gold_gte`, `cell_built` and the rest. State conditions read your own mod's state; a quest's `set_state` or a tool's `set_state` action ([§17](#17-tools-toolsjson)) changes it.
+- Every change shows on the next frame.
+- A block whose conditions are all of these types is checked only when what they read changes, so it costs nothing in between: `state_equals`, `state_gte`, `state_lte` (your state), `day_gte`, `day_every` (the day), `on_map`, `map_visited`, `map_unlocked` (the maps).
+- A block with any other condition, such as `gold_gte` or `cell_built`, is checked every frame.
+- **Many blocks:** a block checked every frame costs about 0.01 ms per frame, so a hundred cost about 1 ms of each frame. For more, drive the art from a state key that a quest or tool sets.
+- `raid_won` always holds; it means something only in a hook.
+- `chance` and `event_equals` cannot be used, also not inside `and` / `or`: `chance` rolls again at every check, so the art would flicker, and `event_equals` reads the event of a cell trigger, which art never runs in. A block that uses one is a mod error and is left out; the mod's other blocks still work.
+
+> **When** the log says `sprite_variants ... is not a key of the entry's "sprites"`, the variant names a sprite (`spr_..._idle_head`) where the key from `sprites` (`idle_head`) belongs.
+
+> **When** a variant shows nothing new and the log says `sprite_variants must be a list of variants`, it was written as an object; put the block in `[ ... ]`.
+
+> **When** the log says `the entry's own art is in the mod's atlas, so its variant must be in the atlas too`, pack the variant's PNG into the atlas, as above.
 
 ---
 
@@ -1333,6 +1414,7 @@ The ogre's own walking sprite is the `patrol` key of `mon_spr_overrides` ([§16]
 | Key | Purpose | Section |
 |---|---|---|
 | `sprites` | The class's image files | [§5](#5-sprites) |
+| `sprite_variants` | Other art for `sprites` keys while conditions hold (new in 1.6.1) | [5.10](#510-art-that-changes-during-play-conditions-and-sprite_variants) |
 | `clothing_standard`, `clothing_big`, `clothing_tent`, `clothing_giant` | Look in each cell type | [§7](#7-clothing-maps-how-a-class-looks-in-each-cell) |
 | `naked_standard`, `naked_big`, `naked_tent` | Bare body under the clothes | [§7](#7-clothing-maps-how-a-class-looks-in-each-cell) |
 | `raid_spawns`, `trade_stage` | Raid enemies and the trader's shop | [§13](#13-raid-spawns-and-the-trade-shop) |
@@ -1895,6 +1977,8 @@ New in GNX 1.5.6. A class key that changes what a captive of this class pays at 
 ### 8.7 sprites and the wall key
 
 `sprites` is the cell's own sprite list, in the format of [§5](#5-sprites); references work as in [5.4](#54-gnx-references-and-vanilla-sprite-names).
+
+`sprite_variants` next to it changes the art of its keys while conditions hold, such as another wall on one map (new in 1.6.1, [5.10](#510-art-that-changes-during-play-conditions-and-sprite_variants)).
 
 One key is special: `wall`. `scr_draw_slot_gnx` draws it first, under all layers, as the cell's back wall, using the frame of the cell's random background variant (picked when the cell is built). It can replace a type 0 background layer.
 

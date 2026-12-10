@@ -37,10 +37,11 @@ def load_json_loose(path: Path):
 
 
 def art_paths(manifest, mod_dir: Path) -> list[Path]:
-    """Every file the manifest's sprite_replace, monster_art and monsters name. They may live in any folder and the key may be a file
-    name or the object itself, so the fixed folders (strips/, atlas/ ...) do not cover them. Reads the value forms the loader
-    reads (gnx_resolve_sprite_raw): a .png or a folder name, or an object with strip, path, folder or a frames list of files.
-    A path that leaves the mod folder, or names nothing, is skipped. In order, once each."""
+    """Every file the manifest's sprite_replace, monster_art and monsters name, and the files of the sprite_variants of its classes
+    and cells. They may live in any folder and the key may be a file name or the object itself, so the fixed folders (strips/,
+    atlas/ ...) do not cover them. Reads the value forms the loader reads (gnx_resolve_sprite_raw): a .png or a folder name, or an
+    object with strip, path, folder or a frames list of files. sprite_replace may also be a list of blocks with conditions, and
+    sprite_variants is such a list (guide 5.10). A path that leaves the mod folder, or names nothing, is skipped. In order, once each."""
     out, seen = [], set()
     root = mod_dir.resolve()
 
@@ -68,7 +69,7 @@ def art_paths(manifest, mod_dir: Path) -> list[Path]:
                 if isinstance(f, str):
                     add(f)
 
-    def block(key):
+    def block(key, lists=False):
         v = manifest.get(key) if isinstance(manifest, dict) else None
         if isinstance(v, str):
             add(v)
@@ -76,14 +77,40 @@ def art_paths(manifest, mod_dir: Path) -> list[Path]:
                 v = load_json_loose(mod_dir / v)
             except (OSError, ValueError):
                 return {}
-        return v if isinstance(v, dict) else {}
+        return v if isinstance(v, dict) or (lists and isinstance(v, list)) else {}
 
     def entries(node):
         return [v for k, v in node.items() if not str(k).startswith(("_", "//"))] if isinstance(node, dict) else []
 
-    for name, v in block("sprite_replace").items():
-        if not name.startswith("_"):
-            value(v)
+    def blocks(v):  # a list of blocks { name, conditions, sprites }; sprites is an object or the name of a JSON file with one
+        for b in v if isinstance(v, list) else []:
+            spr = b.get("sprites") if isinstance(b, dict) else None
+            if isinstance(spr, str):
+                add(spr)
+                try:
+                    spr = load_json_loose(mod_dir / spr)
+                except (OSError, ValueError):
+                    continue
+            for e in entries(spr):
+                value(e)
+
+    def variants(node):  # every sprite_variants in a classes or cells file, at any depth
+        if isinstance(node, dict):
+            blocks(node.get("sprite_variants"))
+            for k, e in node.items():
+                if k != "sprite_variants":
+                    variants(e)
+        elif isinstance(node, list):
+            for e in node:
+                variants(e)
+
+    replace = block("sprite_replace", lists=True)
+    if isinstance(replace, list):
+        blocks(replace)
+    else:
+        for name, v in replace.items():
+            if not name.startswith("_"):
+                value(v)
     for name, mon in block("monster_art").items():
         if name == "sprites":  # the file's own sprite list: name -> entry
             todo = entries(mon)
@@ -99,6 +126,16 @@ def art_paths(manifest, mod_dir: Path) -> list[Path]:
             for k in ("idle", "walk", "b_walk", "icon", "heads", "infant_head"):
                 if isinstance(mon.get(k), dict):
                     value(mon[k])
+    # classes and cells: a file name, a list of them, or the data itself
+    for role in ("classes", "cells"):
+        v = manifest.get(role) if isinstance(manifest, dict) else None
+        for item in [v] if isinstance(v, (str, dict)) else v if isinstance(v, list) else []:
+            if isinstance(item, str):
+                try:
+                    item = load_json_loose(mod_dir / item)
+                except (OSError, ValueError):
+                    continue
+            variants(item)
     return out
 
 

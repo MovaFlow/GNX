@@ -105,6 +105,23 @@ with tempfile.TemporaryDirectory() as tmp:
         "wolf": {"like": "goblin", "walk": {"folder": "fold"}, "icon": {"strip": "art/s.png", "frames": 1}, "heads": {"frames": ["world/f1.png"]},
                  "infant_head": {"path": "world/p.png"}, "idle": "spr_hobgoblin_idle", "b_walk": {"strip": "world/missing.png"}}}), encoding="utf-8")
     assert rel(art_paths({"monsters": "mon.json"}, d)) == ["art/s.png", "fold/0.png", "fold/1.png", "mon.json", "world/f1.png", "world/p.png"], rel(art_paths({"monsters": "mon.json"}, d))
+    # sprite_replace as a list of blocks (guide 5.10): each block's sprites, inline or in a JSON file; a "_" key, a block that is no
+    # object and a missing sprites file name no art
+    (d / "blk.json").write_text(json.dumps({"spr_b": {"folder": "fold"}, "_n": "art/y1.png"}), encoding="utf-8")
+    blocks = [{"name": "a", "conditions": [{"type": "day_gte", "value": 2}], "sprites": {"spr_a": "art/x.png", "_n": "art/s.png"}},
+              {"sprites": "blk.json"}, {"sprites": "nope.json"}, 5]
+    got = rel(art_paths({"sprite_replace": blocks}, d))
+    assert got == ["art/x.png", "blk.json", "fold/0.png", "fold/1.png"], got
+    (d / "srl.json").write_text(json.dumps(blocks[:1]), encoding="utf-8")
+    assert rel(art_paths({"sprite_replace": "srl.json"}, d)) == ["art/x.png", "srl.json"]
+    # classes and cells: the files their sprite_variants name, from a file name, a list of them or inline data
+    (d / "cl.json").write_text(json.dumps([{"name": "C", "sprites": {"head": {"strip": "strips/h.png", "frames": 1}},
+                                            "sprite_variants": [{"sprites": {"head": "art/s.png"}}, {"sprites": {"head": {"frames": ["world/f1.png"]}}}]}]),
+                               encoding="utf-8")
+    assert rel(art_paths({"classes": "cl.json"}, d)) == ["art/s.png", "world/f1.png"]
+    assert rel(art_paths({"cells": ["cl.json", "nope.json"]}, d)) == ["art/s.png", "world/f1.png"]
+    assert rel(art_paths({"cells": [{"sprite_variants": [{"sprites": {"wall": {"atlas": "spr_x"}}}, {"sprites": {"wall": "world/p.png"}}]}]}, d)) == ["world/p.png"]
+    assert art_paths({"classes": [{"sprite_variants": {"sprites": {"head": "art/s.png"}}}]}, d) == []  # an object, not a list: GNX leaves it out too
 print("art_paths ok")
 
 # the deploy itself, on real test mods: every art file the manifest names is in GNX_mods/<mod>/ with the same bytes, and a file nothing

@@ -14104,7 +14104,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7107 @@
+@@ -0,0 +1,7113 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -15683,6 +15683,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        else
 +        {
 +            scr_gnx_register_cell(_cells[_i], arg0);
++            // GNX-VARIANT: Load its sprite_variants.
++            gnx_variant_own_load(_cells[_i], arg0, "cell");
 +        }
 +    }
 +    
@@ -19496,7 +19498,11 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    var _i = 0;
 +    
 +    repeat (array_length(_defs))
-+        gnx_resolve_class(_defs[_i++], arg0);
++    {
++        gnx_resolve_class(_defs[_i], arg0);
++        // GNX-VARIANT: Load its sprite_variants.
++        gnx_variant_own_load(_defs[_i++], arg0, "class");
++    }
 +    
 +    _i = 0;
 +    
@@ -21215,7 +21221,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw.gml
 --- gml_138/gml_GlobalScript_s_gnx_draw.gml
 +++ gml/gml_GlobalScript_s_gnx_draw.gml
-@@ -0,0 +1,2033 @@
+@@ -0,0 +1,3140 @@
 +// GNX: draw wrappers (atlas-aware SprRefs), sprite helpers
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -22305,6 +22311,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        sprite_set_speed(_pg.spr, _pg.spd[0], _pg.spd[1]);
 +
 +    variable_struct_remove(global.gnx_atlas_pages, arg0);
++    // GNX-VARIANT: A strip finished loading. Check the variants again, because one may have been waiting for it.
++    // See gnx_variant_waits.
++    global.gnx_variant_dirty = true;
 +}
 +
 +
@@ -22692,6 +22701,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +function gnx_sprite_replace_restore()
 +{
 +    global.gnx_sprite_replaced = [];
++    // GNX-VARIANT: Forget every variant. This mod load registers them again.
++    gnx_variant_reset();
 +    // game sprite -> atlas sprite drawn in its place (gnx_swap_from_atlas)
 +    if (variable_global_exists("gnx_draw_swap") && ds_exists(global.gnx_draw_swap, ds_type_map))
 +        ds_map_clear(global.gnx_draw_swap);
@@ -22937,6 +22948,14 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        gnx_log_close(_wl);
 +    }
 +
++    // GNX-VARIANT: The art is loaded and checked. Hand it back in arg4.art.
++    // With prepare_only, stop here and leave the game sprite alone. gnx_variant_prepare uses this.
++    // The art is copied in later, only when it wins. See gnx_replace_assign.
++    arg4.art = _art;
++
++    if (variable_struct_exists(arg4, "prepare_only"))
++        return true;
++
 +    // swap only: the game sprite stays (it is the mask), the art goes in the global swap store, last loaded wins. The store is
 +    // rebuilt with every mod load, so there is nothing to restore. The art is a runtime sprite, counted with gnx_runtime_sprites
 +    if (variable_struct_exists(arg4, "swap_only") && arg4.swap_only)
@@ -22953,6 +22972,23 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        return true;
 +    }
 +
++    gnx_replace_assign(_game, _art, arg1);
++    return true;
++}
++
++
++// GNX-REPLACE: Copies checked art into a game sprite.
++// arg0 is the game sprite.
++// arg1 is the art, already checked by gnx_replace_one.
++// arg2 is the game sprite's name, for the list of replaced sprites.
++// The first time, the game's own art is kept in global.gnx_sprite_backup. Every mod load puts it back.
++// The copy replaces any atlas draw swap of the sprite and keeps the game's collision box.
++// A plain sprite_replace calls this at load. A variant calls it each time it starts to win.
++function gnx_replace_assign(arg0, arg1, arg2)
++{
++    var _game = arg0;
++    var _art = arg1;
++
 +    if (!ds_map_exists(global.gnx_sprite_backup, _game))
 +        ds_map_add(global.gnx_sprite_backup, _game, sprite_duplicate(_game));
 +
@@ -22960,7 +22996,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    sprite_assign(_game, gnx_atlas_page_now(_art));  // GNX-ASYNC: assigning from a strip still loading leaves the game sprite empty for good
 +    ds_map_delete(global.gnx_draw_swap, _game);  // the mod loaded last wins
 +    global.gnx_draw_swap_n = ds_map_size(global.gnx_draw_swap);
-+    global.gnx_assign_frames += gnx_spr_n(_art);
++
++    // GNX-VARIANT: a variant assigns each time it starts to win: list and count a game sprite once per mod load, or
++    // a condition that flips often grows the list and the frame count until the next load
++    var _first = !array_contains(global.gnx_sprite_replaced, arg2);
++
++    if (_first)
++        global.gnx_assign_frames += gnx_spr_n(_art);
 +
 +    // masks follow sprite_index, and instance_place_list against obj_mon drives patrol speed and TRANSFER dispatch: when the art's
 +    // box (what sprite_assign gave) is not the game sprite's own box, measured from the origin, the game's box is put back. A
@@ -22977,15 +23019,20 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    if (sprite_get_bbox_left(_game) != _bl || sprite_get_bbox_top(_game) != _bt || sprite_get_bbox_right(_game) != _br || sprite_get_bbox_bottom(_game) != _bb)
 +        sprite_collision_mask(_game, false, 2, _bl, _bt, _br, _bb, 1, 0);  // kind 1 = bboxkind_rectangular (the constant is not known to the patcher's compiler or the runtime here)
 +
-+    array_push(global.gnx_sprite_replaced, arg1);
-+    return true;
++    if (_first)
++        array_push(global.gnx_sprite_replaced, arg2);
 +}
 +
 +
-+// GNX-REPLACE: sprite_replace { "atlas": entry }: game sprite arg2 is drawn from entry arg3 of the atlas of mod arg1 (folder; arg0 =
-+// "Mod 'folder'"), with the entry's origin. The game sprite itself stays, so this costs no sprite frames; it reaches only what GNX
-+// draws through gnx_draw_sprite_ext / _part_ext: the captives' sprites. Returns true when it is set
-+function gnx_swap_from_atlas(arg0, arg1, arg2, arg3)
++// GNX-REPLACE: Checks a sprite_replace entry that draws a game sprite from the mod's atlas, written { "atlas": entry }.
++// arg0 is the mod's label for messages, such as "Mod 'beach'".
++// arg1 is the mod's folder.
++// arg2 is the game sprite's name.
++// arg3 is the atlas entry's name.
++// The game sprite itself does not change, so this costs no sprite frames.
++// Only captives' sprites can use it, because GNX draws only those through gnx_draw_sprite_ext.
++// Returns the atlas entry, or undefined if the entry has an error.
++function gnx_swap_atlas_ref(arg0, arg1, arg2, arg3)
 +{
 +    var _game = asset_get_index(arg2);
 +    var _lab = arg0 + ": sprite_replace '" + arg2 + "'";
@@ -22993,7 +23040,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    if (_game < 0 || asset_get_type(arg2) != asset_sprite)
 +    {
 +        gnx_report_mod_error(_lab + " is not a game sprite; left out");
-+        return false;
++        return undefined;
 +    }
 +
 +    // monsters and infants share spr_h_, and some are drawn by the game itself (draw_self)
@@ -23009,7 +23056,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    if (!_ok)
 +    {
 +        gnx_report_mod_error(_lab + ": only captives' sprites (spr_h_..., spr_giant_..., spr_ogre_carry_...) can be drawn from an atlas; give it a folder or a strip. Left out");
-+        return false;
++        return undefined;
 +    }
 +
 +    var _ref = gnx_atlas_resolve_ref(arg1, string(arg3));
@@ -23017,7 +23064,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    if (!is_sprref(_ref))
 +    {
 +        gnx_report_mod_error(_lab + ": no entry '" + string(arg3) + "' in the mod's atlas; left out");
-+        return false;
++        return undefined;
 +    }
 +
 +    if (gnx_sprite_get_number(_ref) != sprite_get_number(_game))
@@ -23027,11 +23074,38 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        gnx_log_close(_wl);
 +    }
 +
-+    // the mod loaded last wins: art an earlier mod put in the game sprite is not drawn
-+    ds_map_set(global.gnx_draw_swap, _game, _ref);
-+    global.gnx_draw_swap_n = ds_map_size(global.gnx_draw_swap);
-+    array_push(global.gnx_sprite_replaced, arg2);
++    return _ref;
++}
++
++
++// GNX-REPLACE: Draws a game sprite from the mod's atlas, for a plain sprite_replace entry { "atlas": entry }.
++// The arguments are the same as for gnx_swap_atlas_ref.
++// Returns true if the swap is set.
++function gnx_swap_from_atlas(arg0, arg1, arg2, arg3)
++{
++    var _ref = gnx_swap_atlas_ref(arg0, arg1, arg2, arg3);
++
++    if (is_undefined(_ref))
++        return false;
++
++    gnx_swap_set(asset_get_index(arg2), _ref, arg2);
 +    return true;
++}
++
++
++// GNX-REPLACE: Draws a game sprite from a checked atlas entry from now on.
++// arg0 is the game sprite.
++// arg1 is the atlas entry.
++// arg2 is the game sprite's name.
++// The mod loaded last wins. Art that an earlier mod copied into the game sprite is no longer drawn.
++function gnx_swap_set(arg0, arg1, arg2)
++{
++    ds_map_set(global.gnx_draw_swap, arg0, arg1);
++    global.gnx_draw_swap_n = ds_map_size(global.gnx_draw_swap);
++
++    // GNX-VARIANT: listed once per mod load, as in gnx_replace_assign
++    if (!array_contains(global.gnx_sprite_replaced, arg2))
++        array_push(global.gnx_sprite_replaced, arg2);
 +}
 +
 +
@@ -23066,16 +23140,23 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +            }
 +        }
 +
-+        if (!is_struct(_map))
++        if (!is_struct(_map) && !is_array(_map))
 +        {
-+            gnx_report_mod_error(_who + ": sprite_replace file " + string(arg1) + " is missing or not a JSON object");
++            gnx_report_mod_error(_who + ": sprite_replace file " + string(arg1) + " is missing or not a JSON object or list");
 +            return;
 +        }
 +    }
 +
++    // GNX-VARIANT: A list of blocks, each with optional conditions.
++    if (is_array(_map))
++    {
++        gnx_variant_load(arg0, _map);
++        return;
++    }
++
 +    if (!is_struct(_map))
 +    {
-+        gnx_report_mod_error(_who + ": sprite_replace must be a file name or an object of game sprite name -> art");
++        gnx_report_mod_error(_who + ": sprite_replace must be a file name, an object of game sprite name -> art, or a list of blocks");
 +        return;
 +    }
 +
@@ -23090,20 +23171,1052 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        if (string_char_at(_name, 1) == "_")
 +            continue;
 +
-+        var _val = variable_struct_get(_map, _name);
-+
-+        if (is_struct(_val) && variable_struct_exists(_val, "atlas"))
++        if (gnx_sprite_replace_entry(_who, arg0, _name, variable_struct_get(_map, _name)))
 +        {
-+            if (gnx_swap_from_atlas(_who, arg0, _name, _val.atlas))
-+                _done++;
-+        }
-+        else if (gnx_replace_one(_who, _name, _val, _dir, { allow_size: false, fixed_frames: false }))
 +            _done++;
++            gnx_variant_release(_name);  // GNX-VARIANT: A later plain sprite_replace wins over earlier variants.
++        }
 +    }
 +
 +    var _l = gnx_log_open();
 +    gnx_log_write(_l, "[GNX] " + _who + ": sprite_replace " + string(_done) + " game sprite(s)\n");
 +    gnx_log_close(_l);
++}
++
++
++// GNX-REPLACE: Applies one entry of a plain sprite_replace.
++// arg0 is the mod's label for messages.
++// arg1 is the mod's folder.
++// arg2 is the game sprite's name.
++// arg3 is the entry's value. { "atlas": entry } draws from the mod's atlas. Any other value is copied into the game sprite.
++// Returns true if the entry is applied.
++function gnx_sprite_replace_entry(arg0, arg1, arg2, arg3)
++{
++    if (is_struct(arg3) && variable_struct_exists(arg3, "atlas"))
++        return gnx_swap_from_atlas(arg0, arg1, arg2, arg3.atlas);
++
++    return gnx_replace_one(arg0, arg2, arg3, global.gnx_mods_root + arg1 + "/", { allow_size: false, fixed_frames: false });
++}
++
++
++// GNX-VARIANT: Loads a sprite_replace that is a list of blocks.
++// arg0 is the mod's folder.
++// arg1 is the list of blocks, each written { "name", "conditions", "sprites" }.
++// For each game sprite, the last block whose conditions hold wins. A block with no conditions always holds.
++// So the base look goes first and the special cases follow it.
++// Conditions are quest conditions. They read the mod's own state.
++// This function loads and checks the art of every block once. gnx_variant_check then shows the winners.
++// Between mods, the last mod that offers art for a sprite wins.
++// If no mod offers art, the sprite shows what it showed before variants took it.
++// That is the game's art, or the art of an earlier plain sprite_replace.
++function gnx_variant_load(arg0, arg1)
++{
++    var _who = "Mod '" + arg0 + "'";
++    var _blocks = [];
++
++    for (var _i = 0; _i < array_length(arg1); _i++)
++    {
++        var _b = gnx_variant_block(_who, arg0, arg1[_i], _i + 1);
++
++        if (is_struct(_b))
++            array_push(_blocks, _b);
++    }
++
++    gnx_variant_add_mod(arg0, _blocks);
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX] " + _who + ": sprite_replace " + string(array_length(_blocks)) + " block(s)\n");
++    gnx_log_close(_l);
++}
++
++
++// GNX-VARIANT: Reads one sprite_replace block, checks it and loads its art.
++// arg0 is the mod's label for messages, such as "Mod 'beach'".
++// arg1 is the mod's folder.
++// arg2 is the block from the JSON.
++// arg3 is the block's number in the list, starting at 1.
++// Returns { conds, arts }, where arts maps each game sprite name to its loaded art.
++// Returns undefined if the block has an error. The mod's other blocks still load.
++function gnx_variant_block(arg0, arg1, arg2, arg3)
++{
++    var _lab = arg0 + ": sprite_replace block " + string(arg3);
++
++    // Messages call the block by its name.
++    if (is_struct(arg2) && variable_struct_exists(arg2, "name") && is_string(arg2.name))
++        _lab += " '" + arg2.name + "'";
++
++    if (!is_struct(arg2) || !variable_struct_exists(arg2, "sprites"))
++    {
++        gnx_report_mod_error(_lab + " must be an object with \"sprites\"; left out");
++        return undefined;
++    }
++
++    var _spr = arg2.sprites;
++
++    if (is_string(_spr))
++    {
++        var _rd = gnx_read_json_report(global.gnx_mods_root + arg1 + "/" + _spr, _lab + ": file " + _spr + " is missing; left out", _lab + ": file " + _spr);
++
++        // The file is missing or has bad JSON. That is already reported.
++        if (!_rd[0])
++            return undefined;
++
++        _spr = _rd[1];
++    }
++
++    if (!is_struct(_spr))
++    {
++        gnx_report_mod_error(_lab + ": sprites must be an object of game sprite name -> art, or a JSON file holding one; left out");
++        return undefined;
++    }
++
++    var _conds = variable_struct_exists(arg2, "conditions") ? arg2.conditions : undefined;
++
++    if (!gnx_variant_resolve(_lab, arg1, _conds))
++        return undefined;
++
++    return { conds: _conds, arts: gnx_variant_prepare_all(arg0, arg1, _spr) };
++}
++
++
++// GNX-VARIANT: Condition types that art may not use, each with the reason its mod error gives.
++// To refuse another type, add one line. gnx_variant_rejected also looks inside "and" and "or".
++function gnx_variant_rejected_types()
++{
++    return {
++        chance: "it rolls again at every check, and art is checked every frame, so the art would flicker",
++        event_equals: "it reads the event a trigger runs for, and art is never checked inside a trigger, so it would never hold"
++    };
++}
++
++
++// GNX-VARIANT: Returns the first condition type in the conditions that art may not use, or "" if there is none.
++// arg0 is one condition or a list of them. A condition with its own "conditions", such as "and" or "or", is searched too.
++// arg1 is the rejected types, from gnx_variant_rejected_types.
++function gnx_variant_rejected(arg0, arg1)
++{
++    var _list = is_array(arg0) ? arg0 : [arg0];
++
++    for (var _i = 0; _i < array_length(_list); _i++)
++    {
++        var _c = _list[_i];
++
++        if (!is_struct(_c))
++            continue;
++
++        if (variable_struct_exists(_c, "type") && is_string(_c.type) && variable_struct_exists(arg1, _c.type))
++            return _c.type;
++
++        if (variable_struct_exists(_c, "conditions"))
++        {
++            var _in = gnx_variant_rejected(_c.conditions, arg1);
++
++            if (_in != "")
++                return _in;
++        }
++    }
++
++    return "";
++}
++
++
++// GNX-VARIANT: Checks a block's conditions at load and resolves the cell names in them.
++// arg0 is the block's label for messages.
++// arg1 is the mod's folder.
++// arg2 is the conditions. They can be missing, one condition, or a list of conditions.
++// Returns false if the conditions have an error, or use a type that art may not use (gnx_variant_rejected_types).
++function gnx_variant_resolve(arg0, arg1, arg2)
++{
++    if (is_undefined(arg2))
++        return true;
++
++    if (!is_struct(arg2) && (!is_array(arg2) || array_length(arg2) == 0))
++    {
++        gnx_report_mod_error(arg0 + ": conditions must be a list of conditions like {\"type\": \"on_map\", \"map\": \"outpost\"} or one of them; left out");
++        return false;
++    }
++
++    var _rej = gnx_variant_rejected_types();
++    var _bad = gnx_variant_rejected(arg2, _rej);
++
++    if (_bad != "")
++    {
++        gnx_report_mod_error(arg0 + ": \"" + _bad + "\" cannot be used in art conditions: " + variable_struct_get(_rej, _bad) + "; left out");
++        return false;
++    }
++
++    var _list = is_array(arg2) ? arg2 : [arg2];
++
++    for (var _i = 0; _i < array_length(_list); _i++)
++        scr_gnx_resolve_condition_refs(_list[_i], arg1);
++
++    return true;
++}
++
++
++// GNX-VARIANT: Loads and checks the art of each sprite in a block.
++// arg0 is the mod's label for messages.
++// arg1 is the mod's folder.
++// arg2 is the block's sprites, an object of game sprite name -> art.
++// Returns an object of game sprite name -> loaded art. The art is a sprite or an atlas entry.
++// An entry with an error is reported and left out.
++function gnx_variant_prepare_all(arg0, arg1, arg2)
++{
++    var _arts = {};
++    var _keys = variable_struct_get_names(arg2);
++
++    for (var _k = 0; _k < array_length(_keys); _k++)
++    {
++        var _name = _keys[_k];
++
++        // "_..." keys are comments
++        if (string_char_at(_name, 1) == "_")
++            continue;
++
++        var _art = gnx_variant_prepare(arg0, arg1, _name, variable_struct_get(arg2, _name));
++
++        if (!is_undefined(_art))
++        {
++            variable_struct_set(_arts, _name, _art);
++            gnx_variant_take(_name);
++        }
++    }
++
++    return _arts;
++}
++
++
++// GNX-VARIANT: Loads and checks one entry of a block, with the same checks as a plain sprite_replace.
++// arg0 is the mod's label for messages.
++// arg1 is the mod's folder.
++// arg2 is the game sprite's name.
++// arg3 is the entry's value.
++// Returns the art. That is a sprite, or an atlas entry for { "atlas": entry }.
++// Returns undefined if the entry has an error.
++function gnx_variant_prepare(arg0, arg1, arg2, arg3)
++{
++    if (is_struct(arg3) && variable_struct_exists(arg3, "atlas"))
++        return gnx_swap_atlas_ref(arg0, arg1, arg2, arg3.atlas);
++
++    var _opt = { allow_size: false, fixed_frames: false, prepare_only: true };
++
++    if (gnx_replace_one(arg0, arg2, arg3, global.gnx_mods_root + arg1 + "/", _opt))
++        return _opt.art;
++
++    return undefined;
++}
++
++
++// GNX-VARIANT: Puts a game sprite under the control of variants.
++// arg0 is the game sprite's name.
++// The first time, it keeps what the sprite shows now, so the sprite can go back to it when no variant holds.
++// If an earlier mod replaced the sprite in this load, it keeps a copy of that art. It also keeps any atlas swap.
++function gnx_variant_take(arg0)
++{
++    if (variable_struct_exists(global.gnx_variant_under, arg0))
++        return;
++
++    var _game = asset_get_index(arg0);
++    var _u = { spr: -1, swap: undefined, game: _game, mine: false };
++
++    if (ds_map_exists(global.gnx_draw_swap, _game))
++        _u.swap = ds_map_find_value(global.gnx_draw_swap, _game);
++
++    if (array_contains(global.gnx_sprite_replaced, arg0) && ds_map_exists(global.gnx_sprite_backup, _game))
++        _u.spr = sprite_duplicate(_game);
++
++    variable_struct_set(global.gnx_variant_under, arg0, _u);
++    variable_struct_set(global.gnx_variant_now, arg0, -1);
++}
++
++
++// GNX-VARIANT: Takes a sprite away from variants.
++// arg0 is the sprite's key.
++// A later mod's plain sprite_replace calls this, because it wins over earlier variants.
++// gnx_variant_reset calls it for every sprite.
++function gnx_variant_release(arg0)
++{
++    if (!variable_struct_exists(global.gnx_variant_under, arg0))
++        return;
++
++    var _u = variable_struct_get(global.gnx_variant_under, arg0);
++
++    // An atlas entry outlives a mod load too. Give it its own frames back.
++    if (variable_struct_exists(_u, "rec"))
++        gnx_variant_atlas_show(_u, -1, variable_struct_get(global.gnx_variant_now, arg0));
++
++    // An own sprite stays loaded across mod loads. Put its own art back first.
++    if (_u.mine && _u.spr != -1 && sprite_exists(_u.game))
++        sprite_assign(_u.game, _u.spr);
++
++    if (_u.spr != -1)
++        sprite_delete(_u.spr);
++
++    variable_struct_remove(global.gnx_variant_under, arg0);
++    variable_struct_remove(global.gnx_variant_now, arg0);
++}
++
++
++// GNX-VARIANT: Forgets every variant and frees the copies they made.
++// Every mod load calls this through gnx_sprite_replace_restore. Boot calls it too.
++function gnx_variant_reset()
++{
++    if (variable_global_exists("gnx_variant_under"))
++    {
++        var _names = variable_struct_get_names(global.gnx_variant_under);
++
++        for (var _i = 0; _i < array_length(_names); _i++)
++            gnx_variant_release(_names[_i]);
++    }
++
++    // Free the copies of variant art. See gnx_variant_plain.
++    if (variable_global_exists("gnx_variant_dups"))
++    {
++        var _dk = variable_struct_get_names(global.gnx_variant_dups);
++
++        for (var _d = 0; _d < array_length(_dk); _d++)
++        {
++            var _ds = variable_struct_get(global.gnx_variant_dups, _dk[_d]);
++
++            if (sprite_exists(_ds))
++                sprite_delete(_ds);
++        }
++    }
++
++    global.gnx_variant_dups = {};
++    global.gnx_variant_mods = [];
++    global.gnx_variant_under = {};
++    global.gnx_variant_now = {};
++    global.gnx_variant_dirty = false;
++
++    // n -2 never matches, so the first gnx_variant_watch records the values. See gnx_variant_watch.
++    global.gnx_variant_seen = { day: -1, map: "", maps: undefined, n: -2 };
++}
++
++
++// GNX-VARIANT: Returns true if the conditions hold now.
++// arg0 is the conditions. They can be missing, one condition, or a list that must all hold.
++// arg1 is the mod's folder. State conditions read this mod's state.
++function gnx_variant_holds(arg0, arg1)
++{
++    if (is_undefined(arg0))
++        return true;
++
++    if (!is_array(arg0))
++        return scr_gnx_eval_condition(arg0, arg1);
++
++    for (var _i = 0; _i < array_length(arg0); _i++)
++    {
++        if (!scr_gnx_eval_condition(arg0[_i], arg1))
++            return false;
++    }
++
++    return true;
++}
++
++
++// GNX-VARIANT: Returns true if the conditions read something that nothing reports a change of.
++// arg0 is the conditions. They can be missing, one condition, or a list that must all hold.
++// A change of what these types read sets global.gnx_variant_dirty: a mod's state (scr_gnx_set_state), the day,
++// the active map and the unlocked maps (gnx_variant_watch). A block that reads anything else, such as the gold,
++// is checked every frame instead. A condition of another form counts as live: checking it too often is safe.
++function gnx_variant_reads_live(arg0)
++{
++    if (is_undefined(arg0))
++        return false;
++
++    var _list = is_array(arg0) ? arg0 : [arg0];
++
++    for (var _i = 0; _i < array_length(_list); _i++)
++    {
++        var _c = _list[_i];
++
++        if (!is_struct(_c) || !variable_struct_exists(_c, "type"))
++            return true;
++
++        switch (_c.type)
++        {
++            case "state_equals":
++            case "state_gte":
++            case "state_lte":
++            case "day_gte":
++            case "day_every":
++            case "on_map":
++            case "map_visited":
++            case "map_unlocked":
++                break;
++
++            default:
++                return true;
++        }
++    }
++
++    return false;
++}
++
++
++// GNX-VARIANT: Sets global.gnx_variant_dirty when the day, the active map or the unlocked maps changed since the last call.
++// day_gte and day_every read the day. on_map reads the active map, and so does map_visited: the maps visited change
++// only when the active map does. map_unlocked reads global.unlock.gnx_maps, a list that only grows; a new list, as from
++// a loaded save, counts as a change too. One comparison per value, every frame, instead of checking those blocks.
++function gnx_variant_watch()
++{
++    // Mods can load before the game has made these.
++    if (!variable_global_exists("val") || !variable_global_exists("unlock") || !variable_global_exists("gnx_active_map"))
++        return;
++
++    var _s = global.gnx_variant_seen;
++    var _day = global.val.day;
++    var _map = string(global.gnx_active_map);
++    var _maps = variable_struct_exists(global.unlock, "gnx_maps") ? global.unlock.gnx_maps : undefined;
++    var _n = is_array(_maps) ? array_length(_maps) : -1;
++
++    // The lists are compared only when both are lists: _n is -1 otherwise.
++    if (_day == _s.day && _map == _s.map && _n == _s.n && (_n < 0 || _maps == _s.maps))
++        return;
++
++    global.gnx_variant_seen = { day: _day, map: _map, maps: _maps, n: _n };
++    global.gnx_variant_dirty = true;
++}
++
++
++// GNX-VARIANT: Adds one mod's blocks to the variants and shows the winners.
++// arg0 is the mod's folder.
++// arg1 is the list of blocks, each { conds, arts }.
++// Each block gets held, the result of its last check, and live, from gnx_variant_reads_live.
++// The mod also keeps a list of its live blocks, so a frame without a state change checks only those.
++function gnx_variant_add_mod(arg0, arg1)
++{
++    var _live = [];
++
++    for (var _i = 0; _i < array_length(arg1); _i++)
++    {
++        arg1[_i].held = false;
++
++        if (gnx_variant_reads_live(arg1[_i].conds))
++            array_push(_live, arg1[_i]);
++    }
++
++    array_push(global.gnx_variant_mods, { folder: arg0, blocks: arg1, live: _live });
++
++    // The new blocks have not been checked yet, so check every block.
++    global.gnx_variant_dirty = true;
++    gnx_variant_check();
++}
++
++
++// GNX-VARIANT: Checks the conditions of one mod's blocks and keeps each result in the block's held.
++// arg0 is one entry of global.gnx_variant_mods.
++// arg1 is true to check every block. Otherwise only the live blocks are checked.
++// Returns true if any block's result changed.
++function gnx_variant_eval(arg0, arg1)
++{
++    var _list = arg1 ? arg0.blocks : arg0.live;
++    var _changed = false;
++
++    for (var _b = 0; _b < array_length(_list); _b++)
++    {
++        var _blk = _list[_b];
++        var _h = gnx_variant_holds(_blk.conds, arg0.folder);
++
++        if (_h != _blk.held)
++        {
++            _blk.held = _h;
++            _changed = true;
++        }
++    }
++
++    return _changed;
++}
++
++
++// GNX-VARIANT: Writes the art of each block that held at its last check into a result.
++// arg0 is one entry of global.gnx_variant_mods.
++// arg1 is the result, an object of sprite key -> art.
++// Blocks are written in order, so a later block overwrites an earlier one.
++// The caller goes through the mods in load order for the same reason.
++function gnx_variant_winners(arg0, arg1)
++{
++    for (var _b = 0; _b < array_length(arg0.blocks); _b++)
++    {
++        var _blk = arg0.blocks[_b];
++
++        if (!_blk.held)
++            continue;
++
++        var _keys = variable_struct_get_names(_blk.arts);
++
++        for (var _k = 0; _k < array_length(_keys); _k++)
++            variable_struct_set(arg1, _keys[_k], variable_struct_get(_blk.arts, _keys[_k]));
++    }
++}
++
++
++// GNX-VARIANT: Checks the conditions of the variants and changes each sprite whose winner changed.
++// It runs every frame from the obj_control step, and after each mod's variants load.
++// When global.gnx_variant_dirty is set (a mod's state, the day, the active map or the unlocked maps changed, or a strip
++// finished loading), every block is checked. Otherwise only the live blocks are checked, the ones that read something
++// nothing reports a change of. See gnx_variant_reads_live and gnx_variant_watch.
++// When no block's result changed, no sprite changes, so it stops there.
++function gnx_variant_check()
++{
++    if (array_length(global.gnx_variant_mods) == 0)
++        return;
++
++    gnx_variant_watch();
++    var _full = global.gnx_variant_dirty;
++    global.gnx_variant_dirty = false;
++
++    var _changed = false;
++
++    for (var _m = 0; _m < array_length(global.gnx_variant_mods); _m++)
++    {
++        if (gnx_variant_eval(global.gnx_variant_mods[_m], _full))
++            _changed = true;
++    }
++
++    if (!_changed && !_full)
++        return;
++
++    var _names = variable_struct_get_names(global.gnx_variant_under);
++    var _want = {};
++
++    for (var _m = 0; _m < array_length(global.gnx_variant_mods); _m++)
++        gnx_variant_winners(global.gnx_variant_mods[_m], _want);
++
++    for (var _i = 0; _i < array_length(_names); _i++)
++    {
++        var _n = _names[_i];
++
++        if (gnx_variant_waits(_n))
++            continue;
++
++        var _new = variable_struct_exists(_want, _n) ? variable_struct_get(_want, _n) : -1;
++        var _old = variable_struct_get(global.gnx_variant_now, _n);
++
++        // The winner did not change. -1 means no winner.
++        if (is_struct(_new) == is_struct(_old) && _new == _old)
++            continue;
++
++        gnx_variant_show(_n, _new, _old);
++        variable_struct_set(global.gnx_variant_now, _n, _new);
++    }
++}
++
++
++// GNX-VARIANT: Shows the new winner in a sprite.
++// arg0 is the sprite's key. That is a game sprite's name, or the key of an own sprite.
++// arg1 is the new winner. It is a sprite, an atlas entry, or -1 for what the sprite showed before variants.
++// arg2 is the old winner.
++function gnx_variant_show(arg0, arg1, arg2)
++{
++    var _u = variable_struct_get(global.gnx_variant_under, arg0);
++    var _game = _u.game;
++
++    // An own sprite. Copy in the variant's art, or its own art when no variant wins.
++    if (_u.mine)
++    {
++        // An atlas entry. Change its frames instead.
++        if (variable_struct_exists(_u, "rec"))
++        {
++            gnx_variant_atlas_show(_u, arg1, arg2);
++            return;
++        }
++
++        if (_u.spr == -1)
++            _u.spr = sprite_duplicate(_game);  // Keep its own art. It has finished loading. See gnx_variant_waits.
++
++        sprite_assign(_game, (arg1 == -1) ? _u.spr : gnx_variant_plain(arg1));
++        return;
++    }
++
++    if (is_struct(arg1))
++    {
++        // An atlas winner. First remove any variant copied into the sprite.
++        // The game draws the sprite itself in some places.
++        if (!is_struct(arg2) && arg2 != -1)
++            gnx_variant_restore(arg0, _game);
++
++        gnx_swap_set(_game, arg1, arg0);
++        return;
++    }
++
++    if (arg1 == -1)
++        gnx_variant_restore(arg0, _game);
++    else
++        gnx_replace_assign(_game, gnx_variant_plain(arg1), arg0);
++}
++
++
++// GNX-VARIANT: Returns a plain copy of variant art, made the first time the art wins.
++// arg0 is the art.
++// The copy stays until the next mod load. Art that never wins costs nothing.
++// The copy prevents a leak. A sprite_assign from a strip that sprite_add_ext loaded leaves a full copy in RAM each time.
++// A sprite_assign from a sprite_duplicate of the strip leaves nothing.
++// Measured on 2026-12-04 with a 75-frame 45 x 90 sprite. Each assign from the strip cost about 1.2 MB.
++function gnx_variant_plain(arg0)
++{
++    var _k = string(arg0);
++
++    if (!variable_struct_exists(global.gnx_variant_dups, _k))
++        variable_struct_set(global.gnx_variant_dups, _k, sprite_duplicate(gnx_atlas_page_now(arg0)));  // GNX-ASYNC: The strip may still be loading.
++
++    return variable_struct_get(global.gnx_variant_dups, _k);
++}
++
++
++// GNX-VARIANT: Makes a game sprite show again what it showed before variants took it.
++// arg0 is the game sprite's name.
++// arg1 is the game sprite.
++// See gnx_variant_take.
++function gnx_variant_restore(arg0, arg1)
++{
++    var _u = variable_struct_get(global.gnx_variant_under, arg0);
++
++    if (_u.spr != -1)
++        sprite_assign(arg1, _u.spr);
++    else if (ds_map_exists(global.gnx_sprite_backup, arg1))
++        sprite_assign(arg1, ds_map_find_value(global.gnx_sprite_backup, arg1));
++
++    if (is_undefined(_u.swap))
++        ds_map_delete(global.gnx_draw_swap, arg1);
++    else
++        ds_map_set(global.gnx_draw_swap, arg1, _u.swap);
++
++    global.gnx_draw_swap_n = ds_map_size(global.gnx_draw_swap);
++
++    // The sprite shows the game's own art again, so it is no longer a replaced sprite.
++    if (_u.spr == -1 && is_undefined(_u.swap))
++    {
++        for (var _i = array_length(global.gnx_sprite_replaced) - 1; _i >= 0; _i--)
++        {
++            if (global.gnx_sprite_replaced[_i] == arg0)
++                array_delete(global.gnx_sprite_replaced, _i, 1);
++        }
++    }
++}
++
++
++// GNX-VARIANT: Loads the "sprite_variants" of a class or a cell.
++// arg0 is the class's or cell's JSON entry.
++// arg1 is the mod's folder.
++// arg2 is "class" or "cell".
++// Each variant is written { "name", "conditions", "sprites" }. Its sprites name keys of the entry's own "sprites".
++// A text value swaps only the file of that entry. An object is laid over the entry. Frames, origin and canvas carry over.
++// { "atlas": entry } takes the art from the mod's atlas, with the entry's origin.
++// If the entry's own art is in the mod's atlas, its variants must be in the atlas too. They change the atlas frames in place.
++// Each key's own sprite takes the art of the last variant whose conditions hold. It gets its own art back when none holds.
++// Every table of the class or cell already holds that sprite, so all of them show the change.
++// One file loads into one sprite per mod. So keys of this mod that load the same file, with the same frames and origin,
++// change together.
++function gnx_variant_own_load(arg0, arg1, arg2)
++{
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "sprite_variants"))
++        return;
++
++    var _lab = "Mod '" + arg1 + "': " + arg2 + " '" + string(gnx_opt(arg0, "name", "?")) + "' sprite_variants";
++    var _base = gnx_opt(arg0, "sprites", undefined);
++
++    if (!is_array(arg0.sprite_variants) || !is_struct(_base))
++    {
++        gnx_report_mod_error(_lab + " must be a list of variants, and the entry needs \"sprites\" for them to change; left out");
++        return;
++    }
++
++    var _blocks = [];
++
++    for (var _i = 0; _i < array_length(arg0.sprite_variants); _i++)
++    {
++        var _b = gnx_variant_own_block(_lab + " " + string(_i + 1), arg1, _base, arg0.sprite_variants[_i]);
++
++        if (is_struct(_b))
++            array_push(_blocks, _b);
++    }
++
++    gnx_variant_add_mod(arg1, _blocks);
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX] " + _lab + ": " + string(array_length(_blocks)) + " variant(s)\n");
++    gnx_log_close(_l);
++}
++
++
++// GNX-VARIANT: Reads one variant of a class or a cell, checks it and loads its art.
++// arg0 is the variant's label for messages.
++// arg1 is the mod's folder.
++// arg2 is the entry's own "sprites".
++// arg3 is the variant from the JSON.
++// Returns { conds, arts }, where arts maps each own sprite's key to the variant's art.
++// Returns undefined if the variant has an error. The other variants still load.
++function gnx_variant_own_block(arg0, arg1, arg2, arg3)
++{
++    var _lab = arg0;
++
++    if (is_struct(arg3) && variable_struct_exists(arg3, "name") && is_string(arg3.name))
++        _lab += " '" + arg3.name + "'";
++
++    if (!is_struct(arg3) || !variable_struct_exists(arg3, "sprites") || !is_struct(arg3.sprites))
++    {
++        gnx_report_mod_error(_lab + " must be an object with \"sprites\": { key of the entry's sprites -> file or sprite fields }; left out");
++        return undefined;
++    }
++
++    var _conds = variable_struct_exists(arg3, "conditions") ? arg3.conditions : undefined;
++
++    if (!gnx_variant_resolve(_lab, arg1, _conds))
++        return undefined;
++
++    var _arts = {};
++    var _keys = variable_struct_get_names(arg3.sprites);
++
++    for (var _k = 0; _k < array_length(_keys); _k++)
++    {
++        // "_..." keys are comments
++        if (string_char_at(_keys[_k], 1) == "_")
++            continue;
++
++        var _t = gnx_variant_own_prepare(_lab + ": '" + _keys[_k] + "'", arg1, arg2, _keys[_k], variable_struct_get(arg3.sprites, _keys[_k]));
++
++        if (is_array(_t))
++            variable_struct_set(_arts, _t[0], _t[1]);
++    }
++
++    return { conds: _conds, arts: _arts };
++}
++
++
++// GNX-VARIANT: Loads the art that a variant gives one key of a class or a cell.
++// arg0 is the label for messages.
++// arg1 is the mod's folder.
++// arg2 is the entry's own "sprites".
++// arg3 is the key.
++// arg4 is the variant's value for the key.
++// Returns [own sprite's key, art]. gnx_variant_check knows the own sprite by that key.
++// Returns undefined if the value has an error.
++function gnx_variant_own_prepare(arg0, arg1, arg2, arg3, arg4)
++{
++    if (!variable_struct_exists(arg2, arg3))
++    {
++        gnx_report_mod_error(arg0 + " is not a key of the entry's \"sprites\"; left out");
++        return undefined;
++    }
++
++    var _dir = global.gnx_mods_root + arg1 + "/";
++    var _own = gnx_resolve_sprite_raw(arg2, arg3, _dir, -1);  // The sprite cache returns the same sprite that the tables hold.
++
++    if (is_sprref(_own) && _own.kind == "legacy")
++        _own = _own.spr;
++
++    // The own art is drawn from the mod's atlas.
++    if (is_struct(_own))
++        return gnx_variant_atlas_prepare(arg0, arg1, arg2, arg3, arg4, _own);
++
++    if (_own == -1 || !sprite_exists(_own))
++    {
++        gnx_report_mod_error(arg0 + ": the entry's own sprite did not load, so no variant can change it; left out");
++        return undefined;
++    }
++
++    var _art = gnx_variant_own_art(arg0, arg1, arg2, arg3, arg4, _own);
++
++    if (is_undefined(_art))
++        return undefined;
++
++    if (sprite_get_number(_art) != sprite_get_number(_own))
++    {
++        var _wl = gnx_log_open();
++        gnx_log_write(_wl, "[GNX-WARN] " + arg0 + " has " + string(sprite_get_number(_art)) + " frames, its entry " + string(sprite_get_number(_own)) + "\n");
++        gnx_log_close(_wl);
++    }
++
++    var _key = "gnx#" + string(_own);
++    gnx_variant_own_take(_key, _own);
++    return [_key, _art];
++}
++
++
++// GNX-VARIANT: Loads the art of a variant's value as a real sprite, ready to copy into an own sprite.
++// arg0 is the label for messages.
++// arg1 is the mod's folder.
++// arg2 is the entry's own "sprites".
++// arg3 is the key.
++// arg4 is the variant's value. { "atlas": entry } takes an entry of the mod's atlas. Any other value is a file or sprite fields.
++// arg5 is the own sprite. Atlas art takes its origin, as a text value takes the entry's origin.
++// Returns the art, or undefined after a mod error.
++function gnx_variant_own_art(arg0, arg1, arg2, arg3, arg4, arg5)
++{
++    var _art;
++
++    if (is_struct(arg4) && variable_struct_exists(arg4, "atlas"))
++    {
++        var _ref = gnx_atlas_resolve_ref(arg1, string(arg4.atlas));
++
++        if (!is_sprref(_ref))
++        {
++            gnx_report_mod_error(arg0 + ": no entry '" + string(arg4.atlas) + "' in the mod's atlas; left out");
++            return undefined;
++        }
++
++        if (_ref.kind == "atlas")
++            _ref = gnx_sprref_with_origin(_ref, sprite_get_xoffset(arg5), sprite_get_yoffset(arg5));
++
++        _art = gnx_sprref_bake(_ref);  // The atlas entry becomes a real sprite.
++    }
++    else
++    {
++        var _holder = {};
++        variable_struct_set(_holder, arg3, gnx_variant_own_entry(variable_struct_get(arg2, arg3), arg4));
++        _art = gnx_sprref_bake(gnx_resolve_sprite_raw(_holder, arg3, global.gnx_mods_root + arg1 + "/", -1));  // An atlas entry becomes a real sprite.
++    }
++
++    if (is_struct(_art) || _art == -1 || !sprite_exists(_art))
++    {
++        gnx_report_mod_error(arg0 + ": no art found at " + string(arg4) + "; left out");
++        return undefined;
++    }
++
++    return _art;
++}
++
++
++// GNX-VARIANT: Returns the sprite entry that a variant's value makes from the entry's own one.
++// arg0 is the entry's own value in "sprites".
++// arg1 is the variant's value.
++// A text value replaces only the file, in the strip, folder or path field.
++// An object is laid over the entry. If the object names its own file, the entry's file is removed first.
++function gnx_variant_own_entry(arg0, arg1)
++{
++    // The entry can be a plain file name.
++    var _e = is_struct(arg0) ? gnx_struct_copy(arg0) : { path: arg0 };
++
++    if (!is_struct(arg1))
++    {
++        var _slot = variable_struct_exists(_e, "folder") ? "folder" : (variable_struct_exists(_e, "path") ? "path" : "strip");
++        gnx_variant_own_drop_file(_e);
++        variable_struct_set(_e, _slot, string(arg1));
++        return _e;
++    }
++
++    var _files = ["strip", "folder", "path", "from_game"];
++    var _gives = variable_struct_exists(arg1, "frames") && is_array(arg1.frames);
++
++    for (var _f = 0; _f < array_length(_files); _f++)
++        _gives = _gives || variable_struct_exists(arg1, _files[_f]);
++
++    if (_gives)
++        gnx_variant_own_drop_file(_e);
++
++    var _k = variable_struct_get_names(arg1);
++
++    for (var _i = 0; _i < array_length(_k); _i++)
++        variable_struct_set(_e, _k[_i], variable_struct_get(arg1, _k[_i]));
++
++    return _e;
++}
++
++
++// GNX-VARIANT: Removes the file fields from a sprite entry.
++// arg0 is the entry. The file fields are strip, folder, path, a frames list, from_game and index.
++function gnx_variant_own_drop_file(arg0)
++{
++    var _files = ["strip", "folder", "path", "from_game", "index"];
++
++    for (var _f = 0; _f < array_length(_files); _f++)
++        variable_struct_remove(arg0, _files[_f]);
++
++    if (variable_struct_exists(arg0, "frames") && is_array(arg0.frames))
++        variable_struct_remove(arg0, "frames");
++}
++
++
++// GNX-VARIANT: Puts an own sprite under the control of variants.
++// arg0 is the sprite's key.
++// arg1 is the sprite.
++// A copy of its own art is made later, just before the first variant goes in. See gnx_variant_show.
++function gnx_variant_own_take(arg0, arg1)
++{
++    if (variable_struct_exists(global.gnx_variant_under, arg0))
++        return;
++
++    variable_struct_set(global.gnx_variant_under, arg0, { spr: -1, swap: undefined, game: arg1, mine: true });
++    variable_struct_set(global.gnx_variant_now, arg0, -1);
++}
++
++
++
++// GNX-VARIANT: Prepares a variant for a key whose own art is drawn from the mod's atlas.
++// arg0 is the label for messages.
++// arg1 is the mod's folder.
++// arg2 is the entry's own "sprites".
++// arg3 is the key.
++// arg4 is the variant's value for the key.
++// arg5 is the atlas sprite the tables hold.
++// Every table holds the same list of frames, so a variant changes the frames in that list. Nothing is copied.
++// Returns [the key gnx_variant_check knows the atlas sprite by, the variant's atlas sprite].
++// Returns undefined if the value has an error.
++function gnx_variant_atlas_prepare(arg0, arg1, arg2, arg3, arg4, arg5)
++{
++    var _art = gnx_variant_atlas_art(arg0, arg1, arg2, arg3, arg4);
++
++    if (is_undefined(_art))
++        return undefined;
++
++    var _multi = variable_struct_exists(arg5, "multi");
++
++    if (_multi != variable_struct_exists(_art, "multi") || (!_multi && _art.atlas != arg5.atlas))
++    {
++        gnx_report_mod_error(arg0 + ": its art is on another atlas page than the entry's own art; left out");
++        return undefined;
++    }
++
++    if (array_length(_art.frames) != array_length(arg5.frames))
++    {
++        var _wl = gnx_log_open();
++        gnx_log_write(_wl, "[GNX-WARN] " + arg0 + " has " + string(array_length(_art.frames)) + " frames, its entry " + string(array_length(arg5.frames)) + "\n");
++        gnx_log_close(_wl);
++    }
++
++    // A copy with another origin shares the frames of its atlas entry. The entry is the one to change.
++    var _rec = variable_struct_exists(arg5, "origin_of") ? arg5.origin_of : arg5;
++    var _key = "atlas#" + string(gnx_variant_atlas_id(_rec));
++    gnx_variant_atlas_take(_key, _rec);
++    return [_key, _art];
++}
++
++
++// GNX-VARIANT: Finds the atlas sprite of a variant's value for a key whose own art is in the atlas.
++// arg0 is the label for messages.
++// arg1 is the mod's folder.
++// arg2 is the entry's own "sprites".
++// arg3 is the key.
++// arg4 is the variant's value. { "atlas": entry } names an entry. A file or sprite fields must be packed in the atlas too.
++// Returns the atlas sprite, or undefined after a mod error.
++function gnx_variant_atlas_art(arg0, arg1, arg2, arg3, arg4)
++{
++    var _ref;
++
++    if (is_struct(arg4) && variable_struct_exists(arg4, "atlas"))
++    {
++        _ref = gnx_atlas_resolve_ref(arg1, string(arg4.atlas));
++    }
++    else
++    {
++        var _holder = {};
++        variable_struct_set(_holder, arg3, gnx_variant_own_entry(variable_struct_get(arg2, arg3), arg4));
++        _ref = gnx_resolve_sprite_raw(_holder, arg3, global.gnx_mods_root + arg1 + "/", -1);
++    }
++
++    if (!is_sprref(_ref) || _ref.kind != "atlas")
++    {
++        gnx_report_mod_error(arg0 + ": the entry's own art is in the mod's atlas, so its variant must be in the atlas too. Not in the atlas: " + string(arg4) + "; left out");
++        return undefined;
++    }
++
++    return _ref;
++}
++
++
++// GNX-VARIANT: Returns the number that names atlas entry arg0 in variant keys. The number stays on the entry.
++function gnx_variant_atlas_id(arg0)
++{
++    if (!variable_struct_exists(arg0, "gnx_variant_id"))
++    {
++        global.gnx_variant_atlas_n = (variable_global_exists("gnx_variant_atlas_n") ? global.gnx_variant_atlas_n : 0) + 1;
++        arg0.gnx_variant_id = global.gnx_variant_atlas_n;
++    }
++
++    return arg0.gnx_variant_id;
++}
++
++
++// GNX-VARIANT: Puts an atlas entry under the control of variants.
++// arg0 is the entry's key.
++// arg1 is the atlas entry.
++// The entry keeps a copy of its own frames for good, because the atlas outlives a mod load.
++function gnx_variant_atlas_take(arg0, arg1)
++{
++    if (variable_struct_exists(global.gnx_variant_under, arg0))
++        return;
++
++    if (!variable_struct_exists(arg1, "gnx_variant_frames"))
++    {
++        var _f0 = [];
++        array_copy(_f0, 0, arg1.frames, 0, array_length(arg1.frames));
++        arg1.gnx_variant_frames = _f0;
++        arg1.gnx_variant_bakes = {};
++    }
++
++    variable_struct_set(global.gnx_variant_under, arg0, { spr: -1, swap: undefined, game: -1, mine: true, rec: arg1 });
++    variable_struct_set(global.gnx_variant_now, arg0, -1);
++}
++
++
++// GNX-VARIANT: Shows new art in an atlas entry by changing its frames.
++// arg0 is the entry's record in global.gnx_variant_under.
++// arg1 is the new art. It is a variant's atlas sprite, or -1 for the entry's own frames.
++// arg2 is the art the entry shows now.
++// A real sprite baked from the entry belongs to the art it was baked from. So the entry gives its bakes to the art shown now
++// and takes the new art's bakes. A copy with another origin keeps a bake of its own. That bake follows from the next load.
++function gnx_variant_atlas_show(arg0, arg1, arg2)
++{
++    var _rec = arg0.rec;
++    variable_struct_set(_rec.gnx_variant_bakes, gnx_variant_atlas_tag(arg2), gnx_variant_bakes_take(_rec));
++    var _tag = gnx_variant_atlas_tag(arg1);
++
++    if (variable_struct_exists(_rec.gnx_variant_bakes, _tag))
++        gnx_variant_bakes_put(_rec, variable_struct_get(_rec.gnx_variant_bakes, _tag));
++
++    var _src = (arg1 == -1) ? _rec.gnx_variant_frames : arg1.frames;
++    array_resize(_rec.frames, array_length(_src));
++    array_copy(_rec.frames, 0, _src, 0, array_length(_src));
++}
++
++
++// GNX-VARIANT: Returns the name that the bakes of art arg0 are kept under. -1 is the entry's own art.
++function gnx_variant_atlas_tag(arg0)
++{
++    if (!is_struct(arg0))
++        return "own";
++
++    return "a" + string(gnx_variant_atlas_id(variable_struct_exists(arg0, "origin_of") ? arg0.origin_of : arg0));
++}
++
++
++// GNX-VARIANT: Takes the baked sprites off atlas entry arg0 and returns them.
++function gnx_variant_bakes_take(arg0)
++{
++    var _b = {};
++    var _names = ["baked", "baked_at"];
++
++    for (var _i = 0; _i < 2; _i++)
++    {
++        if (variable_struct_exists(arg0, _names[_i]))
++        {
++            variable_struct_set(_b, _names[_i], variable_struct_get(arg0, _names[_i]));
++            variable_struct_remove(arg0, _names[_i]);
++        }
++    }
++
++    return _b;
++}
++
++
++// GNX-VARIANT: Puts baked sprites arg1 back on atlas entry arg0. See gnx_variant_bakes_take.
++function gnx_variant_bakes_put(arg0, arg1)
++{
++    var _names = variable_struct_get_names(arg1);
++
++    for (var _i = 0; _i < array_length(_names); _i++)
++        variable_struct_set(arg0, _names[_i], variable_struct_get(arg1, _names[_i]));
++}
++
++
++// GNX-VARIANT: Returns true while an own sprite is a strip that is still loading.
++// arg0 is the sprite's key.
++// Pixels that finish loading would land on top of a variant copied in now, and a sprite_assign then can crash the game.
++// gnx_atlas_page_done asks for a new check when the strip is ready.
++function gnx_variant_waits(arg0)
++{
++    var _u = variable_struct_get(global.gnx_variant_under, arg0);
++    return _u.mine && variable_struct_exists(global.gnx_atlas_pages, string(_u.game));
 +}
 +
 +
@@ -24667,7 +25780,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,12525 @@
+@@ -0,0 +1,12568 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -26781,10 +27894,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +}
 +
 +
-+// for {"assert": "fn"}: the colour (BGR number, c_red = 255) of pixel arg2, arg3 of frame arg1 of game sprite arg0
++// for {"assert": "fn"}: the colour (BGR number, c_red = 255) of pixel arg2, arg3 of frame arg1 of game sprite arg0. arg0 can be a name or a sprite.
 +function gnx_scn_sprite_pixel(arg0, arg1, arg2, arg3)
 +{
-+    var _spr = asset_get_index(arg0);
++    var _spr = is_string(arg0) ? asset_get_index(arg0) : arg0;
 +    var _w = sprite_get_width(_spr);
 +    var _h = sprite_get_height(_spr);
 +    var _surf = surface_create(_w, _h);
@@ -26797,6 +27910,49 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    return _c;
 +}
 +
++
++
++// for {"assert": "fn"}. Returns the colour of a pixel in frame 0 of a class's or cell's sprite.
++// arg0 is "class" or "cell".
++// arg1 is the entry, written "mod.name".
++// arg2 is the field that holds the sprite, such as "icon_spr" or "gnx_spr_wall".
++// arg3 and arg4 are the pixel's x and y.
++// An atlas sprite is drawn with its origin at the sprite's own origin, so arg3 and arg4 count from its frame box.
++// Returns -1 if the entry or field does not exist, and -2 if the field is not a sprite.
++function gnx_scn_entry_pixel(arg0, arg1, arg2, arg3, arg4)
++{
++    var _cls = arg0 == "class";
++    var _id = ds_map_find_value(_cls ? global.gnx_class_name_to_id : global.gnx_cell_name_to_id, arg1);
++    var _e = is_undefined(_id) ? undefined : ds_map_find_value(_cls ? global.class_registry : global.cell_registry, _id);
++
++    if (!is_struct(_e) || !variable_struct_exists(_e, arg2))
++        return -1;
++
++    var _spr = variable_struct_get(_e, arg2);
++
++    // An atlas sprite is drawn as GNX draws it, with its origin at arg3 0 and arg4 0 of the result.
++    if (is_sprref(_spr))
++        return gnx_scn_atlas_pixel(_spr, arg3, arg4);
++
++    if (is_struct(_spr) || is_string(_spr) || !sprite_exists(_spr))
++        return -2;
++
++    return gnx_scn_sprite_pixel(_spr, 0, arg3, arg4);
++}
++
++
++// for {"assert": "fn"}. Returns the colour of pixel arg1, arg2 of frame 0 of atlas sprite arg0, drawn at its origin on a 64 x 64 surface.
++function gnx_scn_atlas_pixel(arg0, arg1, arg2)
++{
++    var _surf = surface_create(64, 64);
++    surface_set_target(_surf);
++    draw_clear_alpha(c_black, 0);
++    gnx_draw_sprite_ext(arg0, 0, arg0.xo, arg0.yo, 1, 1, 0, c_white, 1);
++    surface_reset_target();
++    var _c = surface_getpixel(_surf, arg1, arg2);
++    surface_free(_surf);
++    return _c;
++}
 +
 +// Scenario atlas_swap: one draw of kind arg1 of sprite arg0 (a sprite or an atlas sprite), frame arg2, on a 64 x 64 surface, as a buffer
 +function gnx_scn_swap_shot(arg0, arg1, arg2)
@@ -39192,7 +40348,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3346 @@
+@@ -0,0 +1,3348 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -42407,6 +43563,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    var _state = variable_struct_get(global.gnx_mod_state, arg0);
 +    var _prev = variable_struct_exists(_state, arg1) ? variable_struct_get(_state, arg1) : undefined;
 +    variable_struct_set(_state, arg1, arg2);
++    // GNX-VARIANT: Check the sprite variants again, because a state condition may have changed.
++    global.gnx_variant_dirty = true;
 +    return _prev;
 +}
 +
@@ -59760,13 +60918,15 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
      global.base_raid_time = [2760, 3240, 4000, 5100, 4800];
      var _goblin_alpha_c = make_color_rgb(35, 101, 0);
      var _hobgoblin_alpha_c = make_color_rgb(11, 105, 183);
-@@ -167,12 +192,3288 @@
+@@ -167,12 +192,3290 @@
      scr_set_mon_range();
      scr_stage_raid_reward();
      scr_set_trade_list();
 +    global.gnx_trade_list = [[], [], [], [], []];
 +    global.val.gnx_mod_data = {};
 +    global.gnx_mod_state = {};
++    // GNX-VARIANT: No sprite variants exist until mods load.
++    gnx_variant_reset();
 +    variable_struct_set(global.gnx_mod_state, "_gnx", 
 +    {
 +        perf: 0,
@@ -63051,7 +64211,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
  }
  
  enum UnknownEnum
-@@ -183,42 +3484,9 @@
+@@ -183,42 +3486,9 @@
      Value_3,
      Value_4,
      Value_5,
@@ -73577,7 +74737,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1177,479 @@
+@@ -654,8 +1177,482 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -73643,7 +74803,10 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +        }
 +        
 +        scr_gnx_restore_quest_state();
-+        
++
++        // GNX-VARIANT: the save's mod state is back: art blocks that read state keys are checked again
++        global.gnx_variant_dirty = true;
++
 +        if (global.gnx_has_sounds)
 +        {
 +            for (var _ui = 0; _ui < ds_list_size(global.unit_list); _ui++)
@@ -74057,7 +75220,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      }
      
      return _load;
-@@ -663,6 +1657,7 @@
+@@ -663,6 +1660,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -74065,7 +75228,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1677,25 @@
+@@ -682,33 +1680,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -74110,7 +75273,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
  }
  
  enum UnknownEnum
-@@ -733,3 +1720,119 @@
+@@ -733,3 +1723,119 @@
      Value_40 = 40,
      Value_52 = 52
  }
@@ -93496,7 +94659,7 @@ diff -uN gml_138/gml_Object_obj_bg_Draw_0.gml gml/gml_Object_obj_bg_Draw_0.gml
 diff -uN gml_138/gml_Object_obj_control_Step_0.gml gml/gml_Object_obj_control_Step_0.gml
 --- gml_138/gml_Object_obj_control_Step_0.gml
 +++ gml/gml_Object_obj_control_Step_0.gml
-@@ -1 +1,143 @@
+@@ -1 +1,149 @@
 +if (global.gnx_multimap_enabled && variable_global_exists("gnx_trigger_load") && global.gnx_trigger_load)
 +{
 +    global.gnx_trigger_load = false;
@@ -93607,6 +94770,12 @@ diff -uN gml_138/gml_Object_obj_control_Step_0.gml gml/gml_Object_obj_control_St
 +
 +if (instance_exists(obj_slot) && (global.gnx_map_unlock_tick mod 60) == 0)  // GNX-STAGE: mod stages whose unlock now holds
 +    scr_gnx_check_stage_unlocks();
++
++// GNX-VARIANT: Check the sprite variants every frame. Blocks that read only the mod's state, the day or the maps are
++// checked again only when one of those changes; blocks that read anything else, such as the gold, are checked each
++// time. See gnx_variant_check.
++if (instance_exists(obj_slot))
++    gnx_variant_check();
 +
 +if (instance_exists(obj_slot) && (global.gnx_map_unlock_tick mod 60) == 0)  // mod raid loot this save has not had yet
 +    gnx_loot_sync();
