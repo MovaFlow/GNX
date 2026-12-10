@@ -6,6 +6,7 @@
 
 - Travel type `"none"`: a map mod's `map_info.travel` can be `"none"`. Nothing (gold, food, monsters, prisoners) is taken along on a trip to or from that map, whatever the other map allows; items still travel. `raise_travel` with `"simple"` or higher lifts it. A `travel` value GNX does not know is now a mod error (it still works as `"simple"`). See GNX_MODDING.md sections 21.2 and 21.4.
 - Squirt and splash per monster placement: `physical.place_fx` gives each placement of a cell its own squirt and splash spot, or none (`false`). The squirt comes from the placements with a monster inside, an ejaculation's from its monster's placement, the splash from the placements used in the scene. Asked for by B-Imp.
+- Item costs for cells: `item_price` makes a cell cost items on top of its gold, such as a mod item dropped by a raid, or COW BELL, HELL ORB and MILK (of any grade or a set `lvl`). The build button needs every item; the price tag shows each one with its icon, and `have/need` when short. The cell remembers what it took (saved), and selling it gives back `refund` of each (default: all), shown as floating item icons. COPY DOWN takes the items of every cell it copies (none with FREE COPY). Works through a patch on vanilla cells too. Guide 8.8.
 
 ### Bug Fixes
 

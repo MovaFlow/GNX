@@ -1770,6 +1770,7 @@ A standard-size breeding cell that reuses the vanilla WALL 1 body pose, with its
 | `mon_types` | Monster types the cell calls in ([8.5](#85-mon_types-which-monsters-come)). | list | goblins and hobgoblins |
 | `slot_type` | Leave it out and set `base_body` in `human_spr`. It does not set the cell size. Only when `base_body` is left out, GNX reads `2` as `"big"` and `3` as `"tent"` ([10.1](#101-human_spr-the-three-modes)); `1`, the number of the vanilla big cells, does not mean big here. | number | `0` |
 | `price` | Build cost in gold. | number | `100` |
+| `item_price` | Items the build costs on top of the gold, such as a raid drop ([8.8](#88-item_price-items-a-build-costs)). New after 1.6. | list | none |
 | `code_text` | Short code on the cell's blueprint item (vanilla WALL 1: `"A"`). | text | `-1` (none) |
 | `spawn_info` | Gold and mood paid when a scene ends ([8.6](#86-spawn_info-gold-and-mood)). | object | `-1` (no payout); give it to any cell with a scene |
 | `physical` | How the cell behaves ([§9](#9-the-physical-block-how-a-cell-behaves)). | object | required |
@@ -1815,7 +1816,7 @@ If you do write `h_type`:
 **The CUSTOM list.** A pillar's NEW menu gets a sixth entry, **CUSTOM**, once at least one modded cell (`h_type` above 42) is unlocked.
 
 - It lists every unlocked modded cell: standard, big, tentacle, XL, then underground. XL cells are left out when the floor has no room for a 150 px slot.
-- One click builds a slot of the right size next to the pillar with the cell in it, for the slot price (CELL 100, BIG CELL 300, TENTACLE 150, XL CELL 500; an underground cell takes a big slot) plus the cell's `price`. The `cell_built` quest hooks fire as for a normal build.
+- One click builds a slot of the right size next to the pillar with the cell in it, for the slot price (CELL 100, BIG CELL 300, TENTACLE 150, XL CELL 500; an underground cell takes a big slot) plus the cell's `price` and its `item_price` ([8.8](#88-item_price-items-a-build-costs)). The `cell_built` quest hooks fire as for a normal build.
 - The normal lists show vanilla cells only; newly unlocked modded cells mark CUSTOM as new.
 
 - The menu of an existing empty slot (BREED / UTILITY / …) also ends with CUSTOM when a modded cell fits that slot's size, and puts the cell into that slot for its `price` only (new in 1.5).
@@ -1913,6 +1914,38 @@ One key is special: `wall`. `scr_draw_slot_gnx` draws it first, under all layers
 - `wall_2` works only in mod cells. A patch of a vanilla cell ignores it: `[GNX-WARN] mod 'my_mod': sprites.wall_2 works only for mod cells, not vanilla cell h=<N>; ignored`
 
 > **When** a layer shows nothing, check the log line `[GNX] cell sprites h=<id>: [0]=… [1]=…`: it lists the resolved sprite of every layer, and `-1` there means a broken name.
+
+### 8.8 item_price: items a build costs
+
+`item_price` makes a cell cost items as well as gold: a trophy from a raid, cow bells, milk. New after 1.6.
+
+```json
+{
+  "name": "MINOTAUR_CELL",
+  "price": 500,
+  "item_price": [
+    { "item": "Minotaur", "num": 1 },
+    { "item": 4, "lvl": 2, "num": 3, "refund": 0 }
+  ]
+}
+```
+
+| Key | What it means | Type | Default |
+|-----|---------------|------|---------|
+| `item` | A mod item by name ([25.1](#251-items)): `"Minotaur"` in your own mod, `"other_mod.Minotaur"` from another; or a vanilla item number: `2` COW BELL, `3` HELL ORB, `4` MILK. | text or number | required |
+| `num` | How many the build takes, 1 or more. | whole number | required |
+| `lvl` | MILK only: the grade, 0–4. Without it, any grade counts. | whole number | any grade |
+| `refund` | How many come back when the cell is sold, 0 up to `num`. | whole number | `num` (all of them) |
+
+- **Building.** The build button needs the gold *and* every item. When something is missing, nothing is taken and the build does not happen. Gold and items are taken on the same click.
+- **The price tag** lists the gold (left out when `price` is 0) and then each item as `+ <num> <icon>`. A missing item shows `have/need` in dark text, such as `0/1`.
+- **Milk.** A MILK entry without `lvl` takes the lowest grades first. Entries with a `lvl` are taken before it, so `{ "item": 4, "lvl": 2, "num": 2 }` together with `{ "item": 4, "num": 3 }` needs five MILK, two of them of grade 2.
+- **Selling.** The cell remembers what it took (saved with the game). Selling it gives back `refund` of each item, shown as floating item icons over the cell; milk comes back at the grades that were paid, highest first. Items of a mod that is no longer loaded are not given back.
+- **COPY DOWN** takes the items of every cell it copies, in one go, and refuses with `Not enough items to copy this floor: <item> have/need, ...` when they are short. With FREE COPY on, it takes no items, as it takes no gold. Each copied cell remembers its own items.
+- Works on a patch of a vanilla cell too ([12.2](#122-what-a-patch-changes)): the vanilla WALL 1 can cost a mod item.
+- Blueprints and other vanilla items that do not stack cannot be a price.
+
+> **When** an entry is wrong, the cell still loads, but its build button stays locked and the tag shows `?` for that entry, with a mod error: an unknown item name, a vanilla number other than 2–4, a missing `item` or `num`, or `item_price` that is not a list. Smaller mistakes are mod errors that leave the entry usable: an item listed twice (its counts are added up), `lvl` on an item that is not MILK (ignored), and a `lvl` or `refund` out of range (cut to the nearest allowed value).
 
 ---
 
@@ -3206,6 +3239,7 @@ An entry is a patch when it has an explicit `h_type` that is already registered:
 | Part | Fields a patch applies | Notes |
 |------|------------------------|-------|
 | top level | `name`, `price`, `code_text`, `spawn_info`, `slot_type`, `mon_types`, `sfx_type` | `name`, `price`, `spawn_info`, `code_text`: **no visible effect** on vanilla cells (built-in text). |
+| item cost (new after 1.6) | `item_price` | Replaced as a whole, and works on vanilla cells: their build button takes the items too ([8.8](#88-item_price-items-a-build-costs)). Item names are read as the patching mod's. |
 | monster sprites | `mon_spr`, `mon_spr_hob`, `mon_spr_ogr` | Replaced as a whole. On vanilla cells they affect only captives of class 14 or higher. |
 | monster sprites (1.5.2) | `monster_art` | The block of each monster type that the patch names is replaced as a whole. On vanilla cells it affects every captive, vanilla classes included, in the cells where it is drawn ([10.10](#1010-anal-scenes-places-vanilla-cells-and-where-art-is-not-drawn)). |
 | sprites | `sprites.wall`, `sprites.wall_2` (mod cells only, [8.7](#87-sprites-and-the-wall-key)) | Also used to resolve `gnx:` keys inside the patch. |
@@ -5978,7 +6012,7 @@ Declare the file in `manifest.json` with `"items": "items.json"`. A file may hol
 | `shop` | Sells it in the raid shop: a number of charges for a price ([25.3](#253-tower-lures-and-the-raid-shop)). New in 1.6. | object | not sold |
 
 - An item stacks: the inventory shows one slot with the count, like the game's own items. It is saved with the game and travels between maps with the rest of the inventory ([21](#21-multi-map-travel)).
-- An item does nothing by itself, except a Tower lure ([25.3](#253-tower-lures-and-the-raid-shop)). Quests give it, count it and take it ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md): reward `item`, condition `has_item`, side effects `give_item` and `take_item`); tools give it (`give_item` with `item`, [17.6](#176-action-reference)).
+- An item does nothing by itself, except a Tower lure ([25.3](#253-tower-lures-and-the-raid-shop)) and as a build cost (`item_price`, [8.8](#88-item_price-items-a-build-costs)). Quests give it, count it and take it ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md): reward `item`, condition `has_item`, side effects `give_item` and `take_item`); tools give it (`give_item` with `item`, [17.6](#176-action-reference)).
 - Its name follows the player's language when your mod translates it ([4.6](#46-translations-lang)).
 - Items are new in GNX 1.5.1: set `"min_gnx_version": "1.5.1"`, so an older GNX tells the player to update instead of loading the mod without its items ([4.2](#42-the-version-check)).
 

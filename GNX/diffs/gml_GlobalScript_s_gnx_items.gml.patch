@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
 +++ gml/gml_GlobalScript_s_gnx_items.gml
-@@ -0,0 +1,1287 @@
+@@ -0,0 +1,1992 @@
 +// GNX: mod items (items.json): registry, raid loot, inventory counts for quests
 +// (the functions are global, callable from any script)
 +
@@ -1281,6 +1281,711 @@
 +    
 +    if (_l != -1)
 +        gnx_log_close(_l);
++}
++
++
++// GNX-ITEMCOST: cells.json "item_price": [{ "item": "NAME" | "Mod.NAME" | 2-4, "num": n, "refund"?: 0-n, "lvl"?: 0-4 }]
++// is paid on top of "price" when the cell is built from the build menu. The cell keeps the raw list
++// (gnx_item_price_raw, gnx_item_price_mod); gnx_itemcost_resolve turns it into gnx_item_cost once every mod has
++// loaded (an entry may name another mod's item). A built cell remembers what it took in slot_data.gnx_items_paid.
++
++// vanilla item types that are kept as inventory stacks: 2 COW BELL, 3 HELL ORB, 4 MILK (grades 0-4 in index)
++function gnx_itemcost_vanilla_ok(arg0)
++{
++    return arg0 == 2 || arg0 == 3 || arg0 == 4;
++}
++
++
++// why vanilla item type arg0 cannot be a cell cost ("" when it can)
++function gnx_itemcost_vanilla_why(arg0)
++{
++    if (gnx_itemcost_vanilla_ok(arg0))
++        return "";
++
++    if (arg0 == 0 || arg0 == 1)
++        return "gold and food are not items (use \"price\" for gold)";
++
++    if (arg0 >= 5 && arg0 <= 7)
++        return "blueprints are used up when picked up, never kept as items";
++
++    if (arg0 == 8 || arg0 == 9)
++        return "monsters and captives are not inventory items";
++
++    return "it is not an item type (vanilla stacks are 2 COW BELL, 3 HELL ORB, 4 MILK; mod items by \"Mod.NAME\")";
++}
++
++
++// item reference arg0 of a cost of mod arg1 -> item_type, or -1 with a mod error (who = arg2)
++function gnx_itemcost_item(arg0, arg1, arg2)
++{
++    if (is_numeric(arg0))
++    {
++        var _why = gnx_itemcost_vanilla_why(arg0);
++
++        if (_why == "")
++            return arg0;
++
++        gnx_report_mod_error_once(arg2 + "#" + string(arg0), arg2 + ": item " + string(arg0) + " can't be a cost: " + _why);
++        return -1;
++    }
++
++    if (!is_string(arg0))
++    {
++        gnx_report_mod_error_once(arg2 + "#?", arg2 + " needs \"item\": an item name (\"Mod.NAME\") or 2-4 for a vanilla stack");
++        return -1;
++    }
++
++    var _full = (string_pos(".", arg0) == 0) ? (arg1 + "." + arg0) : arg0;
++
++    if (variable_struct_exists(global.gnx_item_name_to_id, _full))
++        return variable_struct_get(global.gnx_item_name_to_id, _full);
++
++    gnx_report_mod_error_once(arg2 + "#" + _full, arg2 + ": item '" + _full + "' is not an item of any loaded mod (items.json \"name\")");
++    return -1;
++}
++
++
++// whole number field arg1 of entry arg0 in [arg2, arg3], default arg4; out of range = mod error (who arg5), clamped
++function gnx_itemcost_whole(arg0, arg1, arg2, arg3, arg4, arg5)
++{
++    if (!variable_struct_exists(arg0, arg1))
++        return arg4;
++
++    var _v = variable_struct_get(arg0, arg1);
++
++    if (!is_numeric(_v) || _v != floor(_v) || _v < arg2 || _v > arg3)
++    {
++        gnx_report_mod_error_once(arg5 + "." + arg1, arg5 + ": \"" + arg1 + "\" must be a whole number from " + string(arg2) + " to " + string(arg3) + ", not " + string(_v));
++        return is_numeric(_v) ? clamp(floor(_v), arg2, arg3) : arg4;
++    }
++
++    return _v;
++}
++
++
++// one item_price entry arg0 of mod arg1 (who arg2) -> { item_type, lvl, num, refund, bad }. A bad entry keeps the cell
++// from being built (a typo never makes a cell free); its tag shows a red "?"
++function gnx_itemcost_read(arg0, arg1, arg2)
++{
++    var _c = { item_type: -1, lvl: -1, num: 1, refund: 1, bad: true };
++
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "item"))
++    {
++        gnx_report_mod_error_once(arg2, arg2 + " needs \"item\" and \"num\"");
++        return _c;
++    }
++
++    _c.item_type = gnx_itemcost_item(arg0.item, arg1, arg2);
++
++    if (!variable_struct_exists(arg0, "num") || !is_numeric(arg0.num) || arg0.num < 1)
++    {
++        gnx_report_mod_error_once(arg2 + ".num", arg2 + " needs \"num\": how many, 1 or more");
++        return _c;
++    }
++
++    _c.num = gnx_itemcost_whole(arg0, "num", 1, 9999, 1, arg2);
++    _c.refund = gnx_itemcost_whole(arg0, "refund", 0, _c.num, _c.num, arg2);
++
++    if (variable_struct_exists(arg0, "lvl"))
++    {
++        if (_c.item_type == 4)
++            _c.lvl = gnx_itemcost_whole(arg0, "lvl", 0, 4, -1, arg2);
++        else
++            gnx_report_mod_error_once(arg2 + ".lvl", arg2 + ": \"lvl\" is the MILK grade (item 4) only; ignored");
++    }
++
++    _c.bad = (_c.item_type == -1);
++    return _c;
++}
++
++
++// adds entry arg1 to cost list arg0; the same item (and grade) twice = mod error (who arg2), the counts are added
++function gnx_itemcost_add(arg0, arg1, arg2)
++{
++    for (var i = 0; i < array_length(arg0); i++)
++    {
++        var _o = arg0[i];
++
++        if (!arg1.bad && !_o.bad && _o.item_type == arg1.item_type && _o.lvl == arg1.lvl)
++        {
++            gnx_report_mod_error_once(arg2 + " twice", arg2 + ": item listed twice; the counts are added");
++            _o.num += arg1.num;
++            _o.refund += arg1.refund;
++            return;
++        }
++    }
++
++    array_push(arg0, arg1);
++}
++
++
++// resolves every cell's item_price (runs after all mods load, as gnx_cell_bonus_resolve)
++function gnx_itemcost_resolve()
++{
++    var _k = ds_map_find_first(global.cell_registry);
++
++    while (_k != undefined)
++    {
++        var _cell = ds_map_find_value(global.cell_registry, _k);
++
++        if (is_struct(_cell) && variable_struct_exists(_cell, "gnx_item_price_raw") && _cell.gnx_item_price_raw != undefined)
++        {
++            var _raw = _cell.gnx_item_price_raw;
++            var _mod = _cell.gnx_item_price_mod;
++            var _who = "Mod '" + _mod + "' cell " + string(variable_struct_exists(_cell, "name") ? _cell.name : _k) + ": item_price";
++            var _list = [];
++
++            if (!is_array(_raw))
++            {
++                gnx_report_mod_error_once(_who, _who + " must be a list: [{ \"item\": \"NAME\", \"num\": 1 }]");
++                array_push(_list, { item_type: -1, lvl: -1, num: 1, refund: 1, bad: true });
++            }
++            else
++            {
++                for (var i = 0; i < array_length(_raw); i++)
++                    gnx_itemcost_add(_list, gnx_itemcost_read(_raw[i], _mod, _who + " " + string(i + 1)), _who);
++            }
++
++            _cell.gnx_item_cost = _list;
++        }
++
++        _k = ds_map_find_next(global.cell_registry, _k);
++    }
++}
++
++
++// the item cost of cell type arg0, or -1 when it has none
++function gnx_itemcost_of(arg0)
++{
++    if (!ds_map_exists(global.cell_registry, arg0))
++        return -1;
++
++    var _cell = ds_map_find_value(global.cell_registry, arg0);
++
++    if (!is_struct(_cell) || !variable_struct_exists(_cell, "gnx_item_cost") || array_length(_cell.gnx_item_cost) == 0)
++        return -1;
++
++    return _cell.gnx_item_cost;
++}
++
++
++// how many of cost entry arg0's item the inventory holds (MILK with a grade: that grade only)
++function gnx_itemcost_have(arg0)
++{
++    if (arg0.bad)
++        return 0;
++
++    var _n = 0;
++
++    for (var i = 0; i < ds_list_size(global.inv_list); i++)
++    {
++        var _it = ds_list_find_value(global.inv_list, i);
++
++        if (_it.item_type == arg0.item_type && (arg0.lvl == -1 || _it.index == arg0.lvl))
++            _n += _it.num;
++    }
++
++    return _n;
++}
++
++
++// the name an item cost shows in a message: a mod item's name, a vanilla stack's name, "MILK (grade n)"
++function gnx_itemcost_name(arg0, arg1)
++{
++    var _e = gnx_item_entry(arg0);
++
++    if (_e != undefined)
++        return gnx_tr(_e.name);
++
++    var _n = string(scr_set_item_data(arg0, 1, max(0, arg1)).item_name);
++    return (arg1 != -1) ? (_n + " (grade " + string(arg1) + ")") : _n;
++}
++
++
++// adds cost list arg1 (-1 = none) to needs arg0 ([{ item_type, lvl, num }], the same item and grade added up); false
++// when it has a bad entry
++function gnx_itemcost_needs_add(arg0, arg1)
++{
++    for (var i = 0; is_array(arg1) && i < array_length(arg1); i++)
++    {
++        var _e = arg1[i];
++
++        if (_e.bad)
++            return false;
++
++        var _found = false;
++
++        for (var j = 0; j < array_length(arg0) && !_found; j++)
++        {
++            if (arg0[j].item_type == _e.item_type && arg0[j].lvl == _e.lvl)
++            {
++                arg0[j].num += _e.num;
++                _found = true;
++            }
++        }
++
++        if (!_found)
++            array_push(arg0, { item_type: _e.item_type, lvl: _e.lvl, num: _e.num, bad: false });
++    }
++
++    return true;
++}
++
++
++// what is missing to pay every cost list in arg0 (an array of cost lists, -1 = none) at once: "" when all can be paid,
++// else "NAME have/need" items joined by ", ". The needs are added up first; an any-grade MILK need counts only the
++// MILK the named-grade needs leave over (they are taken first, gnx_itemcost_take_list)
++function gnx_itemcost_short(arg0)
++{
++    var _needs = [];
++
++    for (var i = 0; i < array_length(arg0); i++)
++    {
++        if (!gnx_itemcost_needs_add(_needs, arg0[i]))
++            return "a cell's item_price is broken (see the mod errors)";
++    }
++
++    var _s = "";
++
++    for (var i = 0; i < array_length(_needs); i++)
++    {
++        var _n = _needs[i];
++        var _have = gnx_itemcost_have(_n);
++
++        for (var j = 0; j < array_length(_needs) && _n.lvl == -1; j++)
++        {
++            if (_needs[j].item_type == _n.item_type && _needs[j].lvl != -1)
++                _have -= _needs[j].num;
++        }
++
++        if (_have < _n.num)
++            _s += ((_s == "") ? "" : ", ") + gnx_itemcost_name(_n.item_type, _n.lvl) + " " + string(max(0, _have)) + "/" + string(_n.num);
++    }
++
++    return _s;
++}
++
++
++// true when cost list arg0 (-1 = none) can be paid now
++function gnx_itemcost_can_pay(arg0)
++{
++    return !is_array(arg0) || gnx_itemcost_short([arg0]) == "";
++}
++
++
++// true when button arg0 needs no items (every button but a cell's build button) or its cell's items can be paid
++function gnx_itemcost_button_ok(arg0)
++{
++    return !variable_instance_exists(arg0, "gnx_item_cost") || gnx_itemcost_can_pay(arg0.gnx_item_cost);
++}
++
++
++// adds arg2 (negative takes) items of type arg0, stack index arg1 (the MILK grade), to the inventory. A COW BELL
++// added through scr_add_item plays the cow's intro, so its stack is changed here directly
++function gnx_itemcost_stack(arg0, arg1, arg2)
++{
++    if (arg0 != 2)
++    {
++        scr_add_item(scr_set_item_data(arg0, arg2, (arg0 == 4) ? arg1 : 0));
++        return;
++    }
++
++    for (var i = 0; i < ds_list_size(global.inv_list); i++)
++    {
++        var _it = ds_list_find_value(global.inv_list, i);
++
++        if (_it.item_type == 2)
++        {
++            _it.num = max(0, _it.num + arg2);
++
++            if (_it.num <= 0)
++                ds_list_delete(global.inv_list, i);
++
++            return;
++        }
++    }
++
++    if (arg2 > 0)
++        ds_list_add(global.inv_list, scr_set_item_data(2, arg2, 0));
++}
++
++
++// takes cost entry arg0 out of the inventory; returns what was taken: [{ item_type, index, num }] (one row per MILK
++// grade, lowest grades first when the cost names no grade)
++function gnx_itemcost_take_one(arg0)
++{
++    var _out = [];
++    var _left = arg0.num;
++
++    if (arg0.item_type != 4)
++    {
++        gnx_itemcost_stack(arg0.item_type, 0, -_left);
++        var _row = { item_type: arg0.item_type, index: 0, num: _left };
++
++        // a mod item keeps its name too: its number may name another item once the mods change (gnx_itemcost_refund)
++        var _e = (arg0.item_type >= 100) ? gnx_item_entry(arg0.item_type) : undefined;
++
++        if (_e != undefined)
++            _row.name = _e.full_name;
++
++        array_push(_out, _row);
++        return _out;
++    }
++
++    for (var _g = 0; _g <= 4 && _left > 0; _g++)
++    {
++        if (arg0.lvl != -1 && _g != arg0.lvl)
++            continue;
++
++        var _n = min(_left, gnx_itemcost_have({ item_type: 4, lvl: _g, bad: false }));
++
++        if (_n > 0)
++        {
++            gnx_itemcost_stack(4, _g, -_n);
++            array_push(_out, { item_type: 4, index: _g, num: _n });
++            _left -= _n;
++        }
++    }
++
++    return _out;
++}
++
++
++// takes the entries of cost list arg0 of pass arg1 (0 = those naming a MILK grade, 1 = the others: named grades go
++// first, so an any-grade entry cannot take the grade another entry needs); returns the rows taken
++function gnx_itemcost_take_list(arg0, arg1)
++{
++    var _out = [];
++
++    for (var i = 0; i < array_length(arg0); i++)
++    {
++        if ((arg0[i].lvl != -1) != (arg1 == 0))
++            continue;
++
++        var _rows = gnx_itemcost_take_one(arg0[i]);
++
++        for (var j = 0; j < array_length(_rows); j++)
++            array_push(_out, _rows[j]);
++    }
++
++    return _out;
++}
++
++
++// GNX-FLOOR COPY DOWN: replaces its gold check (gold arg1, the cells of source floor list arg0): "" = go on, else why
++// not. Unless FREE COPY is on, every cell's items are checked together, then taken (named MILK grades of all cells
++// first) and kept per source slot in global.gnx_itemcost_copy until the cell below is set (gnx_itemcost_copy_record)
++function gnx_itemcost_copy_pay(arg0, arg1)
++{
++    global.gnx_itemcost_copy = [];
++
++    if (global.val.money < arg1)
++        return "Not enough gold to copy this floor: " + string(arg1) + " needed.";
++
++    if (global.gnx_free_floor_copy)
++        return "";
++
++    var _costs = [];
++
++    for (var i = 0; i < ds_list_size(arg0); i++)
++    {
++        var _h = gnx_opt(ds_list_find_value(arg0, i).slot_data, "h_type", -1);
++        _costs[i] = (_h != -1) ? gnx_itemcost_of(_h) : -1;
++    }
++
++    var _s = gnx_itemcost_short(_costs);
++
++    if (_s != "")
++        return "Not enough items to copy this floor: " + _s + ".";
++
++    for (var _pass = 0; _pass < 2; _pass++)
++    {
++        for (var i = 0; i < array_length(_costs); i++)
++        {
++            if (_pass == 0)
++                global.gnx_itemcost_copy[i] = [];
++
++            if (!is_array(_costs[i]))
++                continue;
++
++            var _rows = gnx_itemcost_take_list(_costs[i], _pass);
++
++            for (var j = 0; j < array_length(_rows); j++)
++                array_push(global.gnx_itemcost_copy[i], _rows[j]);
++        }
++    }
++
++    return "";
++}
++
++
++// COPY DOWN set the cell of source slot arg1 into slot arg0: it remembers the items taken for it
++function gnx_itemcost_copy_record(arg0, arg1)
++{
++    if (!variable_global_exists("gnx_itemcost_copy") || arg1 >= array_length(global.gnx_itemcost_copy))
++        return;
++
++    var _rows = global.gnx_itemcost_copy[arg1];
++
++    if (is_array(_rows) && array_length(_rows) > 0)
++        arg0.slot_data.gnx_items_paid = _rows;
++
++    global.gnx_itemcost_copy[arg1] = -1;
++}
++
++
++// COPY DOWN is done: the items taken for cells it could not set go back
++function gnx_itemcost_copy_end()
++{
++    if (!variable_global_exists("gnx_itemcost_copy"))
++        return;
++
++    for (var i = 0; i < array_length(global.gnx_itemcost_copy); i++)
++    {
++        var _rows = global.gnx_itemcost_copy[i];
++
++        for (var j = 0; is_array(_rows) && j < array_length(_rows); j++)
++            gnx_itemcost_stack(_rows[j].item_type, _rows[j].index, _rows[j].num);
++    }
++
++    global.gnx_itemcost_copy = [];
++}
++
++
++// build button arg0 was clicked and its gold is paid: takes its cell's items and keeps what was taken on the button
++// (gnx_items_taken) until the cell is built (gnx_itemcost_record)
++function gnx_itemcost_pay(arg0)
++{
++    if (!variable_instance_exists(arg0, "gnx_item_cost") || !is_array(arg0.gnx_item_cost))
++        return;
++
++    var _taken = gnx_itemcost_take_list(arg0.gnx_item_cost, 0);
++    var _any = gnx_itemcost_take_list(arg0.gnx_item_cost, 1);
++
++    for (var j = 0; j < array_length(_any); j++)
++        array_push(_taken, _any[j]);
++
++    arg0.gnx_items_taken = _taken;
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX-ITEMCOST] build of cell " + string(arg0.button_num) + " took " + string(_taken) + "\n");
++    gnx_log_close(_l);
++}
++
++
++// the cell of build button arg1 is now built in slot arg0: it remembers the items the button took (saved with slot_data)
++function gnx_itemcost_record(arg0, arg1)
++{
++    if (variable_instance_exists(arg1, "gnx_items_taken") && instance_exists(arg0))
++        arg0.slot_data.gnx_items_paid = arg1.gnx_items_taken;
++}
++
++
++// gives back cost entry arg0's refund from paid rows arg1 (copies, counted down as they are given): the rows of the
++// same item (and grade, when the entry names one), highest MILK grade first; returns how many came back
++function gnx_itemcost_refund_entry(arg0, arg1)
++{
++    var _left = arg0.refund;
++    var _n = 0;
++
++    for (var _g = 4; _g >= 0 && _left > 0; _g--)
++    {
++        for (var i = 0; i < array_length(arg1) && _left > 0; i++)
++        {
++            var _r = arg1[i];
++
++            if (_r.item_type != arg0.item_type || _r.index != _g || _r.num <= 0 || (arg0.lvl != -1 && _g != arg0.lvl))
++                continue;
++
++            var _k = min(_left, _r.num);
++            gnx_itemcost_stack(_r.item_type, _g, _k);
++            _r.num -= _k;
++            _left -= _k;
++            _n += _k;
++        }
++    }
++
++    return _n;
++}
++
++
++// cell arg0 is being sold: each entry of its cell's item cost gives back min(refund, what this cell paid), from the
++// record its build left (slot_data.gnx_items_paid). No record (built before the cost existed, by map_start, by the
++// harness) = nothing back; an item whose mod is not loaded is skipped. Returns how many items came back.
++function gnx_itemcost_refund(arg0)
++{
++    if (!variable_struct_exists(arg0.slot_data, "gnx_items_paid") || !is_array(arg0.slot_data.gnx_items_paid))
++        return 0;
++
++    var _cost = gnx_itemcost_of(arg0.slot_data.h_type);
++    var _paid = [];
++
++    for (var i = 0; i < array_length(arg0.slot_data.gnx_items_paid); i++)
++    {
++        var _r = arg0.slot_data.gnx_items_paid[i];
++        var _t = _r.item_type;
++
++        // a mod item paid by name comes back as the item of that name now, whatever its number is after the mods
++        // changed; a name no loaded mod has is skipped
++        if (variable_struct_exists(_r, "name"))
++            _t = variable_struct_exists(global.gnx_item_name_to_id, _r.name) ? variable_struct_get(global.gnx_item_name_to_id, _r.name) : -1;
++
++        // an item of a mod that is not loaded now cannot be given (scr_set_item_data would draw it as nothing)
++        if (_t >= 0 && (_t < 100 || gnx_item_entry(_t) != undefined))
++            array_push(_paid, { item_type: _t, index: _r.index, num: _r.num, paid: _r.num });
++    }
++
++    var _n = 0;
++
++    // entries naming a MILK grade first, so an any-grade entry cannot use up the rows they paid
++    for (var _pass = 0; _pass < 2; _pass++)
++    {
++        for (var i = 0; is_array(_cost) && i < array_length(_cost); i++)
++        {
++            if (!_cost[i].bad && ((_cost[i].lvl != -1) == (_pass == 0)))
++                _n += gnx_itemcost_refund_entry(_cost[i], _paid);
++        }
++    }
++
++    gnx_itemcost_refund_pop(arg0, _paid);
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX-ITEMCOST] sold cell " + string(arg0.slot_data.h_type) + ": " + string(_n) + " item(s) back of " + string(arg0.slot_data.gnx_items_paid) + "\n");
++    gnx_log_close(_l);
++    variable_struct_remove(arg0.slot_data, "gnx_items_paid");
++    return _n;
++}
++
++
++// the sale of cell arg0 shows each item that came back (rows arg1: paid, num = what is left) as the game's floating item
++// popup ("+" and the icon with its count), one under the other below the gold's
++function gnx_itemcost_refund_pop(arg0, arg1)
++{
++    var _k = 0;
++
++    for (var i = 0; i < array_length(arg1); i++)
++    {
++        var _back = arg1[i].paid - arg1[i].num;
++
++        if (_back <= 0)
++            continue;
++
++        _k++;
++        var _t = arg1[i].item_type;
++        scr_item_pop_up_create(arg0.x + (arg0.image_xscale * 0.5), arg0.y - 50 + (_k * 18), scr_set_item_data(_t, _back, (_t == 4) ? arg1[i].index : 0), false, true);
++    }
++}
++
++
++// --- the build button's price tag: "500 + 10 [icon]", the item icon at full size overhanging the 12 px tag ---
++
++// draws price tag arg0 (an obj_button made by scr_create_price_button) of a cell with an item cost: tag, text, icons.
++// A vanilla tag slides 34 px back behind its button (x + 22 out, x - 12 in, scr_price_button_step) and hides there; an
++// item tag is longer than the button, so its alpha follows the slide: whole when out, gone when back in. The middle is
++// stretched to the width gnx_itemcost_tag_draw used last frame.
++function gnx_itemcost_tag(arg0)
++{
++    var _a = 1;
++
++    if (variable_instance_exists(arg0, "gnx_tag_owner") && instance_exists(arg0.gnx_tag_owner))
++        _a = clamp((arg0.x - (arg0.gnx_tag_owner.x - 12)) / 34, 0, 1);
++
++    if (_a <= 0)
++        return;
++
++    var _x = arg0.x;
++    var _y = arg0.y;
++    var _old = draw_get_alpha();
++    draw_sprite_ext(spr_price_tag, 0, _x, _y, 1, 1, 0, c_white, _a);
++    draw_sprite_ext(spr_price_tag_mid, 0, _x + 4, _y, arg0.text_length, arg0.image_yscale, arg0.image_angle, arg0.image_blend, _a);
++    // the end cap's columns 0-3 are its "$" (drawn after the gold by gnx_itemcost_tag_draw), 4-11 the pointed end
++    draw_sprite_part_ext(spr_price_tag, 1, 4, 0, 8, 12, _x + 4 + arg0.text_length, _y, 1, 1, c_white, _a);
++    draw_set_halign(fa_left);
++    draw_set_alpha(_a);
++    arg0.text_length = 3 + gnx_itemcost_tag_draw(_x + 6, _y, arg0.price, arg0.gnx_item_cost);
++    draw_set_alpha(_old);
++}
++
++
++// the count the tag shows for cost entry arg0: "?" for a bad entry, "have/need" when short, else how many
++function gnx_itemcost_tag_count(arg0)
++{
++    if (arg0.bad)
++        return "?";
++
++    var _have = gnx_itemcost_have(arg0);
++    return (_have < arg0.num) ? (string(_have) + "/" + string(arg0.num)) : string(arg0.num);
++}
++
++
++// the icon of cost entry arg0: [sprite, frame], sprite -1 when unknown
++function gnx_itemcost_icon(arg0)
++{
++    if (arg0.bad)
++        return [-1, 0];
++
++    var _d = scr_set_item_data(arg0.item_type, 1, (arg0.item_type == 4) ? max(0, arg0.lvl) : 0);
++    return [_d.spr, _d.index];
++}
++
++
++// draws the tag's text and icons from x arg0 (text start), tag top arg1, for gold arg2 and cost list arg3; returns the
++// width used. Short or bad entries are drawn dark
++function gnx_itemcost_tag_draw(arg0, arg1, arg2, arg3)
++{
++    var _x = arg0;
++    var _col = draw_get_colour();
++
++    // the gold and its "$" (the end cap's first 4 columns, where vanilla's tag has it: right after the number). An
++    // items-only cell (price 0) shows neither
++    if (arg2 > 0 || !is_array(arg3))
++    {
++        draw_text(_x, arg1 + 3, arg2);
++        _x += 1 + (4 * string_length(string(arg2)));  // the gap vanilla's tag leaves (text_length = 3 + 4 per digit)
++        draw_sprite_part_ext(spr_price_tag, 1, 0, 0, 4, 12, _x, arg1, 1, 1, c_white, draw_get_alpha());
++        _x += 4;
++    }
++
++    if (!is_array(arg3))
++        return _x - arg0;
++
++    for (var i = 0; i < array_length(arg3); i++)
++    {
++        var _e = arg3[i];
++
++        if (_x > arg0)
++        {
++            draw_text(_x + 2, arg1 + 3, "+");
++            _x += string_width("+") + 4;
++        }
++
++        var _t = gnx_itemcost_tag_count(_e);
++
++        // the tag is red with light text: a short or bad entry is drawn dark
++        if (_e.bad || gnx_itemcost_have(_e) < _e.num)
++            draw_set_colour(make_colour_rgb(40, 8, 8));
++
++        draw_text(_x, arg1 + 3, _t);
++        draw_set_colour(_col);
++        _x += string_width(_t) + 1;
++        _x += gnx_itemcost_tag_icon(_e, _x, arg1);
++    }
++
++    return _x - arg0;
++}
++
++
++// draws cost entry arg0's item icon at full size from x arg1, centred on the 12 px tag whose top is arg2 (vanilla icons
++// are 20x19 and overhang it; mod icons have any size and origin); returns its width (0 when it has no icon)
++function gnx_itemcost_tag_icon(arg0, arg1, arg2)
++{
++    var _ic = gnx_itemcost_icon(arg0);
++
++    if (_ic[0] == -1)
++        return 0;
++
++    var _w = gnx_sprite_get_width(_ic[0]);
++    var _h = gnx_sprite_get_height(_ic[0]);
++    gnx_draw_sprite_ext(_ic[0], _ic[1], arg1 + gnx_sprite_get_xoffset(_ic[0]), floor(arg2 + 6 - (_h / 2)) + gnx_sprite_get_yoffset(_ic[0]), 1, 1, 0, c_white, draw_get_alpha());
++    return _w;
 +}
 +
 +

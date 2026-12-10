@@ -164,6 +164,7 @@ cell = obj({
     "tentacle_type": {"oneOf": [{"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}, {"const": 2}], "description": "A tentacle cell's tentacle: a monster type whose monsters.json \"like\" is \"tentacle\". Births in the cell are of that type and its moving tentacle is drawn with the type's tent / tent_ej art (tinted without). Works on vanilla tentacle cells through a patch (since 1.5.4, guide 28)."},
     "slot_type": d(INT, "Only affects the default base_body (guide 8.4)."),
     "price": N,
+    "item_price": {"type": "array", "items": obj({"item": {"oneOf": [{"type": "string", "minLength": 1}, {"enum": [2, 3, 4]}]}, "num": {"type": "integer", "minimum": 1}, "lvl": {"type": "integer", "minimum": 0, "maximum": 4}, "refund": {"type": "integer", "minimum": 0}}, required=["item", "num"]), "description": "Items the build costs on top of the gold: a mod item name (\"Minotaur\", \"other_mod.Minotaur\") or 2 COW BELL, 3 HELL ORB, 4 MILK; lvl is the MILK grade; refund (default num) comes back on a sale (guide 8.8)."},
     "code_text": S,
     "spawn_info": obj({"coin": N, "mood": N, "coin_mul": B, "mood_mul": B}, "Gold and mood (guide 8.6)."),
     "physical": physical,

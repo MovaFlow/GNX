@@ -55,3 +55,4 @@ Go support the developer:
 
 - Cell triggers through the `gnx_emit` event bus: cells react to monsters arriving or leaving, scenes, phases, births and milking with conditions and side effects, plus the `chance`, `event_equals`, `and` and `or` quest conditions (PR 9).
 - Travel type `"none"`: a map mod can keep players from carrying gold, food, monsters or prisoners to or from its map.
+- Cell item costs (`item_price`): cells that cost items on top of gold, refunded on sell.

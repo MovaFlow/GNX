@@ -41,6 +41,8 @@ EXPECTED = {
     ("harness_f4_tower", "quests.json", "events.climb_text.completion"),  # value "abc"
     ("harness_f4_tower", "quests.json", "events.climb_ok.completion"),  # "3": the game reads it, the schema wants a number
     ("harness_spawn_bad", "cells.json", "[0].spawn_info"),
+    ("harness_itemcost", "cells.json", "[1].item_price[1].item"),  # broken on purpose: item 5 (a blueprint)
+    ("harness_itemcost", "cells.json", "[2].item_price"),  # broken on purpose: an object, not a list
     ("harness_mav1505", "classes.json", "[2].milk_lvl"),
     ("harness_mav1515", "cells.json", "[1].h_type"),
     ("harness_mav1505", "quests.json", "events.count_no_h.completion"),

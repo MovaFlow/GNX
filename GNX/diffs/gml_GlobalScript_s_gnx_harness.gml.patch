@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,12379 @@
+@@ -0,0 +1,12525 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -3632,6 +3632,152 @@
 +function gnx_scn_item_count(arg0)
 +{
 +    return gnx_item_count(gnx_scn_item_type(arg0));
++}
++
++
++// GNX-ITEMCOST: {"assert": "fn"}: the paying part of a click on build button type arg0 number arg1, as the mouse code
++// runs it (scenario presses skip the mouse code): 1 = gold and items taken, 0 = refused (nothing taken), -1 = no button
++function gnx_scn_itemcost_click(arg0, arg1)
++{
++    var _r = -1;
++
++    with (obj_button)
++    {
++        if (_r == -1 && interact_type == arg0 && button_num == arg1)
++        {
++            _r = 0;
++
++            if (global.val.money >= price && gnx_itemcost_button_ok(id))
++            {
++                global.val.money -= max(0, price);
++                gnx_itemcost_pay(id);
++                _r = 1;
++            }
++        }
++    }
++
++    return _r;
++}
++
++
++// GNX-ITEMCOST: {"assert": "fn"}: the items the first cell of type arg0 paid, as "item:index:num" rows joined by ","
++// (mod items as "folder.NAME"); "-" = no record, "no cell" = no such cell. arg1 = only on that floor (-1 = any)
++function gnx_scn_itemcost_paid(arg0, arg1 = -1)
++{
++    var _c = -1;
++
++    with (obj_slot)
++    {
++        if (_c == -1 && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == arg0 && (arg1 == -1 || slot_data.slot_floor == arg1))
++            _c = id;
++    }
++
++    if (_c == -1)
++        return "no cell";
++
++    if (!variable_struct_exists(_c.slot_data, "gnx_items_paid"))
++        return "-";
++
++    var _s = "";
++    var _p = _c.slot_data.gnx_items_paid;
++
++    for (var i = 0; i < array_length(_p); i++)
++    {
++        var _e = gnx_item_entry(_p[i].item_type);
++        _s += ((i > 0) ? "," : "") + ((_e != undefined) ? _e.full_name : string(_p[i].item_type)) + ":" + string(_p[i].index) + ":" + string(_p[i].num);
++    }
++
++    return _s;
++}
++
++
++// GNX-ITEMCOST: {"assert": "fn"}: cell type arg0's resolved item cost as "item/lvl/num/refund" rows joined by ","
++// (mod items as "folder.NAME", a bad entry as "BAD"); "-" = none
++function gnx_scn_itemcost_of(arg0)
++{
++    var _cost = gnx_itemcost_of(arg0);
++
++    if (!is_array(_cost))
++        return "-";
++
++    var _s = "";
++
++    for (var i = 0; i < array_length(_cost); i++)
++    {
++        var _c = _cost[i];
++        var _e = gnx_item_entry(_c.item_type);
++        var _n = _c.bad ? "BAD" : ((_e != undefined) ? _e.full_name : string(_c.item_type));
++        _s += ((i > 0) ? "," : "") + _n + "/" + string(_c.lvl) + "/" + string(_c.num) + "/" + string(_c.refund);
++    }
++
++    return _s;
++}
++
++
++// GNX-ITEMCOST: {"call"}: shows the price tag of build button type arg0 number arg1 slid out, as hovering does, and
++// keeps it there (scenarios have no mouse) so a screenshot shows it; arg2 = where it sits (22 = slid out, -12 = back
++// behind the button); 1 = shown, 0 = no button
++function gnx_scn_itemcost_tag(arg0, arg1, arg2 = 22)
++{
++    var _r = 0;
++
++    with (obj_button)
++    {
++        if (_r == 0 && interact_type == arg0 && button_num == arg1)
++        {
++            var _t = scr_create_button(-12, -5, depth + 1, -1, -1, source_id, scr_create_price_button, gnx_scn_itemcost_tag_step, scr_draw_price, 0, 0);
++            price_id = -1;  // the button no longer slides it back in
++
++            if (_t != -1)
++            {
++                _t.scr_empty_step = gnx_scn_itemcost_tag_step;
++                _t.x = x + arg2;
++                _t.xto = _t.x;
++                _r = 1;
++            }
++        }
++    }
++
++    return _r;
++}
++
++
++// the kept tag's step: stays where gnx_scn_itemcost_tag put it
++function gnx_scn_itemcost_tag_step()
++{
++}
++
++
++// GNX-ITEMCOST: {"call"}: opens the window of the first empty cell of type arg0 (its sell button is type 36, num 0, as a
++// click on the cell shows it); 1 when found
++function gnx_scn_itemcost_window(arg0)
++{
++    with (obj_window)
++    {
++        if (!gui)
++            instance_destroy();
++    }
++
++    var _hit = 0;
++
++    with (obj_slot)
++    {
++        if (_hit == 0 && unit_data == -1 && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == arg0)
++        {
++            scr_create_window_slot_mod(id, x, y, false);
++            _hit = 1;
++        }
++    }
++
++    return _hit;
++}
++
++
++// GNX-ITEMCOST: {"assert": "fn"}: how much MILK of grade arg0 the inventory holds
++// I know it's a specific case, but it's the only thing that uses levels at the moment...
++function gnx_scn_milk_count(arg0)
++{
++    return gnx_itemcost_have({ item_type: 4, lvl: arg0, bad: false });
 +}
 +
 +
