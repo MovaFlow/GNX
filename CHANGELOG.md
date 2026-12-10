@@ -4,6 +4,7 @@
 
 ### New Features
 
+- Travel type `"none"`: a map mod's `map_info.travel` can be `"none"`. Nothing (gold, food, monsters, prisoners) is taken along on a trip to or from that map, whatever the other map allows; items still travel. `raise_travel` with `"simple"` or higher lifts it. A `travel` value GNX does not know is now a mod error (it still works as `"simple"`). See GNX_MODDING.md sections 21.2 and 21.4.
 - Squirt and splash per monster placement: `physical.place_fx` gives each placement of a cell its own squirt and splash spot, or none (`false`). The squirt comes from the placements with a monster inside, an ejaculation's from its monster's placement, the splash from the placements used in the scene. Asked for by B-Imp.
 
 ### Bug Fixes

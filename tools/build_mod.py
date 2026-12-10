@@ -186,8 +186,8 @@ def check_map(manifest, mod_dir):
                         out.append(("WARN", f"map_info.travel_cost.{k} is not used (gold, food, days)"))
                     elif not isinstance(v, (int, float)) or v < 0:
                         out.append(("ERROR", f"map_info.travel_cost.{k} must be a number >= 0, got {v!r}"))
-        if "travel" in mb and mb["travel"] not in ("simple", "advanced", "complex"):
-            out.append(("ERROR", f"map_info.travel must be simple, advanced or complex, got {mb['travel']!r}"))
+        if "travel" in mb and mb["travel"] not in ("none", "simple", "advanced", "complex"):
+            out.append(("ERROR", f"map_info.travel must be none, simple, advanced or complex, got {mb['travel']!r}"))
         if "map_sprite" in mb and not (mod_dir / "sprites" / mb["map_sprite"]).is_file():
             out.append(("WARN", f"map_info.map_sprite: sprites/{mb['map_sprite']} not found (the default button is used)"))
         if "unlock" in mb:

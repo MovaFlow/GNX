@@ -82,7 +82,7 @@ side_effect = typed({
     "add_food": ({"amount": AMOUNT}, ["amount"], "Adds food."),
     "give_item": ({"item": S, "amount": {"type": "integer", "minimum": 1}}, ["item"], "Puts that many (default 1) of a mod item into the inventory."),
     "lock_class": ({"class": REF}, ["class"], "Undoes unlock_class: class_unlocked is false again (saved, shared by every map)."),
-    "raise_travel": ({"map": S, "travel": {"enum": ["simple", "advanced", "complex"]}}, ["map", "travel"], "Raises a mod map's travel tier for good (never lowers it)."),
+    "raise_travel": ({"map": S, "travel": {"enum": ["simple", "advanced", "complex"]}}, ["map", "travel"], "Raises a mod map's travel tier for good (never lowers it; \"simple\" lifts a \"none\" map, \"none\" is no raise)."),
     "take_item": ({"item": S, "amount": {"type": "integer", "minimum": 1}}, ["item"], "Takes that many (default 1) out."),
     "unlock_cell": ({"h_type": {"$ref": C + "ref"}}, ["h_type"], "Unlocks a cell in the build menu."),
     "unlock_class": ({"class": {"$ref": C + "ref"}}, ["class"], "Unlocks a class (saved, shared by every map); gate raid_spawns entries or quests on it with the condition class_unlocked."),

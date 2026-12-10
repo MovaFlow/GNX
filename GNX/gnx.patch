@@ -38312,7 +38312,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3338 @@
+@@ -0,0 +1,3345 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -41144,6 +41144,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    _tl.y = gnx_opt(_mb, "y", 70);
 +    _tl.mod_name = arg0;
 +    _tl.travel = variable_struct_exists(_mb, "travel") ? string(_mb.travel) : "simple";  // pre-travel selector tier
++
++    // GNX-NONETRAVEL: a typo must not quietly allow carrying on a map meant to be "none"
++    if (is_undefined(gnx_travel_tier_of(_tl.travel)))
++    {
++        gnx_report_mod_error("Mod '" + string(arg0) + "': map_info.travel must be none, simple, advanced or complex (got " + _tl.travel + "); simple is used");
++        _tl.travel = "simple";
++    }
 +    var _tc = (variable_struct_exists(_mb, "travel_cost") && is_struct(_mb.travel_cost)) ? _mb.travel_cost : {};
 +    _tl.cost = { gold: variable_struct_exists(_tc, "gold") ? max(0, gnx_json_num(_tc.gold, 0)) : 0, food: variable_struct_exists(_tc, "food") ? max(0, gnx_json_num(_tc.food, 0)) : 0, days: variable_struct_exists(_tc, "days") ? max(0, floor(gnx_json_num(_tc.days, 0))) : 0 };
 +    _tl.unlock = -1;
@@ -55414,7 +55421,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_travel.gml
 --- gml_138/gml_GlobalScript_s_gnx_travel.gml
 +++ gml/gml_GlobalScript_s_gnx_travel.gml
-@@ -0,0 +1,2586 @@
+@@ -0,0 +1,2671 @@
 +// GNX: multi-map travel: maps, selector, carry, troops
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -56030,36 +56037,64 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +}
 +
 +
-+function gnx_travel_tier(arg0)
++// GNX-NONETRAVEL: the tier of a map_info.travel name: -1 "none", 0 "simple", 1 "advanced", 2 "complex";
++// undefined for any other value
++function gnx_travel_tier_of(arg0)
 +{
-+    var _tier = 0;
-+    var _names = ["simple", "advanced", "complex"];
++    var _names = ["none", "simple", "advanced", "complex"];
++
++    for (var _k = 0; _k < 4; _k++)
++    {
++        if (_names[_k] == arg0)
++            return _k - 1;
++    }
++
++    return undefined;
++}
++
++
++// GNX-NONETRAVEL: one map's own tier: its map_info.travel (an unknown value counts as "simple"), raised by the
++// side effect raise_travel (F54, "map=tier" in global.unlock.gnx_travel). undefined for the village and for a map
++// with no travel entry: they leave the trip to the other map.
++function gnx_travel_map_tier(arg0)
++{
++    if (!is_string(arg0) || arg0 == "vanilla")
++        return undefined;
++
++    var _tier = undefined;
 +
 +    for (var _i = 0; _i < array_length(global.gnx_travel_locations); _i++)
 +    {
 +        var _tl = global.gnx_travel_locations[_i];
 +
-+        if ((_tl.target == arg0 || _tl.target == global.gnx_active_map) && _tl.target != "vanilla" && variable_struct_exists(_tl, "travel"))
++        if (_tl.target == arg0 && variable_struct_exists(_tl, "travel"))
 +        {
-+            for (var _k = 0; _k < 3; _k++)
-+            {
-+                if (_names[_k] == _tl.travel)
-+                    _tier = max(_tier, _k);
-+            }
++            var _t = gnx_travel_tier_of(_tl.travel);
++
++            if (is_undefined(_t))
++                _t = 0;
++
++            _tier = is_undefined(_tier) ? _t : max(_tier, _t);
 +        }
 +    }
 +
-+    // F54: tiers raised during play (side effect raise_travel), "map=tier" in global.unlock.gnx_travel
++    if (is_undefined(_tier))
++        return undefined;
++
 +    if (variable_struct_exists(global.unlock, "gnx_travel") && is_array(global.unlock.gnx_travel))
 +    {
++        var _pre = arg0 + "=";
++
 +        for (var _r = 0; _r < array_length(global.unlock.gnx_travel); _r++)
 +        {
-+            for (var _k = 0; _k < 3; _k++)
-+            {
-+                var _e = global.unlock.gnx_travel[_r];
++            var _e = global.unlock.gnx_travel[_r];
 +
-+                if ((arg0 != "vanilla" && _e == arg0 + "=" + _names[_k]) || (global.gnx_active_map != "vanilla" && _e == global.gnx_active_map + "=" + _names[_k]))
-+                    _tier = max(_tier, _k);
++            if (is_string(_e) && string_pos(_pre, _e) == 1)
++            {
++                var _t = gnx_travel_tier_of(string_delete(_e, 1, string_length(_pre)));
++
++                if (!is_undefined(_t))
++                    _tier = max(_tier, _t);
 +            }
 +        }
 +    }
@@ -56068,8 +56103,29 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +}
 +
 +
-+/// F54: raises the travel tier of mod map arg0 to arg1 ("advanced" or "complex"; "simple" changes nothing) for
-+/// the rest of the game: saved in global.unlock.gnx_travel (shared by every map, as gnx_maps). Never lowers it.
++// The tier of a trip between this map and map arg0: -1 when either map is "none" (nothing is taken along, either
++// way), else the higher of the two (0 when neither has a tier, as a trip between the village and nothing)
++function gnx_travel_tier(arg0)
++{
++    var _a = gnx_travel_map_tier(arg0);
++    var _b = gnx_travel_map_tier(global.gnx_active_map);
++
++    if (is_undefined(_a))
++        _a = 0;
++
++    if (is_undefined(_b))
++        _b = 0;
++
++    if (_a == -1 || _b == -1)
++        return -1;
++
++    return max(_a, _b);
++}
++
++
++/// F54: raises the travel tier of mod map arg0 to arg1 ("simple", "advanced" or "complex") for the rest of the
++/// game: saved in global.unlock.gnx_travel (shared by every map, as gnx_maps). Never lowers it: a lower tier changes
++/// nothing. GNX-NONETRAVEL: "simple" lifts a "none" map; "none" itself is refused (it would lower).
 +/// arg2 = the mod, for errors. True when it was recorded.
 +function gnx_travel_raise(arg0, arg1, arg2)
 +{
@@ -56401,7 +56457,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +
 +    if (tab == 0)
 +    {
-+        var _rows = (tier == 0) ? 3 : 2;  // gold, food (+ goblins on simple maps)
++        var _rows = (tier < 0) ? 0 : ((tier == 0) ? 3 : 2);  // gold, food (+ goblins on simple maps); GNX-NONETRAVEL: none
 +        var _steps = ["-100", "-10", "-1", "+1", "+10", "+100"];
 +        var _sx = [-124, -96, -68, 42, 70, 98];
 +
@@ -56578,6 +56634,65 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +}
 +
 +
++// The selector's BASIC tab (gold, food, goblins), run by the selector window; returns the hint line.
++// arg0 = dim colour, arg1 = faint colour. GNX-NONETRAVEL: on a "none" trip, a note instead of the rows.
++function gnx_draw_travel_sel_basic(arg0, arg1)
++{
++    var _dim = arg0;
++    var _faint = arg1;
++
++    if (tier < 0)
++    {
++        // a trip to or from a "none" map takes nothing along; only the shared inventory comes
++        draw_set_halign(fa_center);
++        draw_set_color(c_white);
++        gnx_ui_text(240, 104, "Nothing can be taken along.");
++        draw_set_color(_dim);
++        gnx_ui_text(240, 122, "Gold, food, monsters and prisoners stay here.");
++        gnx_ui_text(240, 136, "Items travel with you.");
++        return "";
++    }
++
++    var _labels = ["Gold", "Food", "Goblins"];
++    var _vals = [carry_gold, carry_food, carry_goblins];
++    var _maxs = [max_gold, max_food, max_goblins];
++    var _colors = [make_color_rgb(255, 220, 100), make_color_rgb(140, 200, 100), make_color_rgb(180, 180, 255)];
++    var _rows = (tier == 0) ? 3 : 2;
++
++    for (var _r = 0; _r < _rows; _r++)
++    {
++        var _ry = 92 + (_r * 26);
++        gnx_sel_section(58, _ry - 11, 420, _ry + 11, "");
++        draw_set_halign(fa_left);
++        draw_set_color(_colors[_r]);
++        gnx_ui_text(64, _ry - 5, _labels[_r]);
++        draw_set_halign(fa_right);
++        draw_set_color(c_white);
++        gnx_ui_text(222, _ry - 5, gnx_short_num(_vals[_r]));
++        draw_set_halign(fa_left);
++        draw_set_color(_faint);
++        gnx_ui_text(225, _ry - 5, "/ " + gnx_short_num(_maxs[_r]));
++    }
++
++    var _stay = "Stays here: " + gnx_short_num(max_gold - carry_gold) + " gold, " + gnx_short_num(max_food - carry_food) + " food";
++
++    if (tier == 0)
++        _stay += ", " + string(max_goblins - carry_goblins) + " goblins";
++
++    draw_set_halign(fa_center);
++    draw_set_color(_dim);
++    gnx_ui_text(240, 88 + (_rows * 26), _stay);
++
++    if (tier == 1)
++        return "Goblins, hobgoblins and ogres travel from the TROOPS tab.";
++
++    if (tier == 2)
++        return "Troops: TROOPS tab.  Prisoners: CAPTIVES tab.";
++
++    return "";
++}
++
++
 +function scr_gnx_draw_travel_selector()
 +{
 +    scr_draw_backdrop();
@@ -56602,40 +56717,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +
 +    if (tab == 0)
 +    {
-+        var _labels = ["Gold", "Food", "Goblins"];
-+        var _vals = [carry_gold, carry_food, carry_goblins];
-+        var _maxs = [max_gold, max_food, max_goblins];
-+        var _colors = [make_color_rgb(255, 220, 100), make_color_rgb(140, 200, 100), make_color_rgb(180, 180, 255)];
-+        var _rows = (tier == 0) ? 3 : 2;
-+
-+        for (var _r = 0; _r < _rows; _r++)
-+        {
-+            var _ry = 92 + (_r * 26);
-+            gnx_sel_section(58, _ry - 11, 420, _ry + 11, "");
-+            draw_set_halign(fa_left);
-+            draw_set_color(_colors[_r]);
-+            gnx_ui_text(64, _ry - 5, _labels[_r]);
-+            draw_set_halign(fa_right);
-+            draw_set_color(c_white);
-+            gnx_ui_text(222, _ry - 5, gnx_short_num(_vals[_r]));
-+            draw_set_halign(fa_left);
-+            draw_set_color(_faint);
-+            gnx_ui_text(225, _ry - 5, "/ " + gnx_short_num(_maxs[_r]));
-+        }
-+
-+        var _stay = "Stays here: " + gnx_short_num(max_gold - carry_gold) + " gold, " + gnx_short_num(max_food - carry_food) + " food";
-+
-+        if (tier == 0)
-+            _stay += ", " + string(max_goblins - carry_goblins) + " goblins";
-+
-+        draw_set_halign(fa_center);
-+        draw_set_color(_dim);
-+        gnx_ui_text(240, 88 + (_rows * 26), _stay);
-+
-+        if (tier == 1)
-+            _hint = "Goblins, hobgoblins and ogres travel from the TROOPS tab.";
-+        else if (tier == 2)
-+            _hint = "Troops: TROOPS tab.  Prisoners: CAPTIVES tab.";
++        _hint = gnx_draw_travel_sel_basic(_dim, _faint);
 +    }
 +    else if (tab == 1)
 +    {
@@ -56923,6 +57005,16 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +
 +function scr_gnx_travel_selector_enter()
 +{
++    // GNX-NONETRAVEL: a "none" trip takes nothing along, whatever was chosen
++    if (tier < 0)
++    {
++        carry_gold = 0;
++        carry_food = 0;
++        carry_goblins = 0;
++        party = [];
++        captives = [];
++    }
++
 +    var _cg = carry_gold;
 +    var _cf = carry_food;
 +

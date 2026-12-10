@@ -29,6 +29,7 @@ EXPECTED = {
     ("harness_lang", "de.json", "LANG CELL"),
     ("harness_map_nocap", "manifest.json", "map_info.no_capture[3].stage"),
     ("harness_map_start", "manifest.json", "map_start.troops[3].type"),
+    ("harness_map_typo", "manifest.json", "map_info.travel"),  # "nnone": a mod error on purpose
     ("harness_props_bad", "props.json", "props[0].category"),
     ("harness_bad_spr", "cells.json", "[0].human_spr.phase_1.spr_array"),
     ("harness_type_mav", "monsters.json", "mavbad"),  # an unknown key inside a type entry is still reported
