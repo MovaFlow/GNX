@@ -727,6 +727,7 @@ What this example does:
 | `monster_art` | Your monster sprites for every class, and how monsters stand and walk: a file name or the object itself ([16.7](#167-monster_art-by-class-and-for-all-monsters)). New in 1.5.2. | text or object | — |
 | `min_gnx_version` | The oldest GNX your mod works with, for example `"1.5.2"` when it uses keys new in 1.5.2. Works from GNX 1.5.1 on ([4.2](#42-the-version-check)). | text | — |
 | `map`, `map_info`, `map_start` | Which map(s) the mod belongs to, and your own map for multi-map travel ([§21](#21-multi-map-travel)). `map_info` was called `map_button` before 1.4.9; the old name is still read. | — | — |
+| `disabled_cells` | Cells left out of the build menu on the maps the mod loads on, or on one map with `{ "<map>": [cells] }` ([21.5](#215-disabled_cells-cells-left-out-of-the-build-menu-on-a-map)). New in 1.6.1. | list | — |
 
 ### 4.2 The version check
 
@@ -5642,6 +5643,28 @@ Numbers in `map_start` and `travel_cost` may also be written as text (`"400"`); 
 - **Tool action** `travel_map` with `"target": "<map ID>"` opens the selector for that map ([§17](#17-tools-toolsjson)).
 - **Quests** can follow the player between maps (new in 1.5): the trigger hook `map_arrive` runs once after every trip, the conditions `on_map`, `map_visited` and `map_unlocked` tell where the player is and has been, and the side effect `unlock_map` opens a map from a quest. A mod's save state is kept per map, so a storyline that spans maps reads `map_visited` / `map_unlocked` instead of state keys. Details: [QUESTS_SCHEMA.md](QUESTS_SCHEMA.md).
 - **Limits:** one map per mod. A map's nest uses the vanilla backgrounds and walls; only the raid panel's world map can be replaced (`map_sprite`).
+
+### 21.5 disabled_cells: cells left out of the build menu on a map
+
+New in 1.6.1. `disabled_cells` in `manifest.json` lists cells the player cannot build on the maps your mod loads on: they are missing from the build menu tabs and from CUSTOM. Any mod can use it, map mod or not.
+
+```json
+{
+  "map": ["vanilla", "outpost"],
+  "disabled_cells": [
+    "my_mod.OLD CELL",
+    { "outpost": [25, 37, "MY CELL", "other_mod.PIT"] }
+  ]
+}
+```
+
+**What this example does:** `my_mod.OLD CELL` is left out on both maps the mod loads on. On the Outpost, CLONE (25), GIANT (37), the mod's own `MY CELL` and another mod's `PIT` are left out too; in the village they stay in the build menu.
+
+- **An entry** is a cell, or an object `{ "<map ID>": [cells] }`. A cell on its own counts on every map the mod loads on (`map`, [21.1](#211-map)); the cells in an object count only on the map they are listed under. `"vanilla"` is the village. A one-map mod needs only the plain list: `"disabled_cells": [25, 37]`.
+- **Cells:** vanilla cells by number ([Appendix A](#appendix-a-vanilla-ids-and-cell-list)); names such as `"GIANT"` are not read, because some vanilla cells have another name inside the game than in the build menu (CLONE is `CLONE_B`). Mod cells as `"mod.NAME"`, or your own cells as `"NAME"`.
+- **Nothing else changes:** the cells stay unlocked (they show on other maps, and `unlock_cell` still unlocks them), cells already built keep working, `map_start.cells` still builds them, and COPY DOWN still copies them. Nothing is saved: the list is read again at every mod load, so an edit takes effect at the next start or trip.
+- **Several mods** on one map: every cell any of them lists is left out.
+- **Mod errors** (`Mod loading problem(s)` box, the rest of the list still counts): `disabled_cells` that is no list (ignored), a cell that does not exist (skipped), a map that is not one of the mod's `map` values, or a map whose value is no list.
 
 ---
 

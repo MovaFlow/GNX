@@ -30,6 +30,8 @@ EXPECTED = {
     ("harness_map_nocap", "manifest.json", "map_info.no_capture[3].stage"),
     ("harness_map_start", "manifest.json", "map_start.troops[3].type"),
     ("harness_map_typo", "manifest.json", "map_info.travel"),  # "nnone": a mod error on purpose
+    ("harness_celldisable_bad", "manifest.json", "disabled_cells[3]"),  # a map with no list: a mod error on purpose
+    ("harness_celldisable_notlist", "manifest.json", "disabled_cells"),  # a number, not a list: a mod error on purpose
     ("harness_props_bad", "props.json", "props[0].category"),
     ("harness_ext_variants", "cells.json", "[0].extend"),  # extend by number with sprite_variants: a mod error on purpose
     ("harness_bad_spr", "cells.json", "[0].human_spr.phase_1.spr_array"),

@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3348 @@
+@@ -0,0 +1,3499 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1717,6 +1717,7 @@
 +    scr_gnx_deferred_resolve_class_map();
 +    gnx_cell_bonus_resolve();  // F50: class cell_bonus may name cells of any mod
 +    gnx_itemcost_resolve();  // GNX-ITEMCOST: a cell's item_price may name items of any mod
++    gnx_celldisable_resolve();  // GNX-CELLDISABLE: disabled_cells may name cells of any mod
 +    gnx_loot_resolve();  // mod raid loot may name items and cells of any mod
 +    gnx_stage_events_check();  // GNX-FIX (Outlands review G5): on_discover names an event
 +    var _cp = gnx_log_open();
@@ -1771,6 +1772,9 @@
 +    global.gnx_map_deferred_mods = [];
 +    global.gnx_ref_report_only = -1;  // GNX-FIX: -1 = report every missing cell name (gnx_cell_ref_missing)
 +    global.gnx_mod_map_decl = {};
++    global.gnx_celldisable_decl = {};  // GNX-CELLDISABLE: mod -> its manifest's disabled_cells as written
++    global.gnx_cells_disabled = {};  // GNX-CELLDISABLE: string(h_type) -> mod hiding it on this map
++    global.gnx_cells_disabled_n = 0;  // GNX-CELLDISABLE: how many (0 = gnx_cell_disabled answers at once)
 +    global.gnx_multimap_enabled = true;
 +    
 +    if (variable_global_exists("gnx_in_travel") && global.gnx_in_travel)
@@ -2750,7 +2754,9 @@
 +            exit;
 +        }
 +    }
-+    
++
++    gnx_celldisable_note(arg0, _manifest);  // GNX-CELLDISABLE: only mods loaded on this map get here
++
 +    // Mav (1.4.7.5): in a staged load (scr_gnx_load_mod_list) phase 1 (the manifest) ends here.
 +    // The manifest is kept; scr_gnx_load_mod_stage loads monsters, classes, cells and the rest once every
 +    // manifest is read (GNX-TYPES: classes were phase 1 before, they are stage 1 now, after monsters)
@@ -2792,6 +2798,151 @@
 +        gnx_report_mod_error("Mod '" + arg0 + "': incompatible with game version " + _game_ver + " (compatible: " + string(_versions) + ")");
 +
 +    return _ok;
++}
++
++// GNX-CELLDISABLE: manifest "disabled_cells" lists cells the build menu leaves out (vanilla tabs, CUSTOM, an empty
++// slot's CUSTOM entry) on the maps the mod loads on, or per map with { "<map>": [cells] } entries. The lists are kept as written while the mods load
++// (scr_gnx_load_mod, mods of the map the player is on only) and resolved once every cell exists
++// (gnx_celldisable_resolve). Nothing is saved: unlocks stay as they are, built cells keep working, and every mod
++// load (boot, travel, MODS reload) starts again from no hidden cells (gnx_loader_reset_globals).
++function gnx_celldisable_note(arg0, arg1)
++{
++    if (variable_struct_exists(arg1, "disabled_cells"))
++        variable_struct_set(global.gnx_celldisable_decl, arg0, arg1.disabled_cells);
++}
++
++// GNX-CELLDISABLE: the cells hidden on this map: global.gnx_cells_disabled, string(h_type) -> the first mod that
++// named it. disabled_cells is a list: a plain entry counts on every map the mod loads on, an object
++// { "<map>": [cells] } only on the maps it names. Anything wrong is a mod error and left out; the rest still counts.
++function gnx_celldisable_resolve()
++{
++    global.gnx_cells_disabled = {};  // the last load's struct is dropped whole: the GC frees it, nothing to destroy
++    global.gnx_cells_disabled_n = 0;
++    var _mods = variable_struct_get_names(global.gnx_celldisable_decl);
++
++    for (var i = 0; i < array_length(_mods); i++)
++    {
++        var _raw = variable_struct_get(global.gnx_celldisable_decl, _mods[i]);
++
++        if (!is_array(_raw))
++        {
++            gnx_celldisable_error(_mods[i], "", "Mod '" + _mods[i] + "': disabled_cells must be a list, such as [25, \"MY CELL\", { \"my_map\": [37] }]; it is ignored");
++            continue;
++        }
++
++        for (var j = 0; j < array_length(_raw); j++)
++        {
++            if (is_struct(_raw[j]))
++                gnx_celldisable_maps(_raw[j], _mods[i]);
++            else
++                gnx_celldisable_add(_raw[j], _mods[i]);
++        }
++    }
++}
++
++// GNX-CELLDISABLE: entry arg0 { "<map>": [cells], ... } of mod arg1: the list of the map the player is on is hidden.
++// A map the mod does not load on ("map"), or a value that is no list, is a mod error, reported on every map.
++function gnx_celldisable_maps(arg0, arg1)
++{
++    var _maps = variable_struct_get_names(arg0);
++    var _decl = variable_struct_get(global.gnx_mod_map_decl, arg1);
++
++    for (var i = 0; i < array_length(_maps); i++)
++    {
++        var _v = variable_struct_get(arg0, _maps[i]);
++
++        if (!gnx_map_decl_has(_decl, _maps[i]))
++        {
++            gnx_celldisable_error(arg1, "", "Mod '" + arg1 + "': disabled_cells: map '" + _maps[i] + "' is not one of the mod's maps (\"map\"), so its cells are never hidden");
++        }
++        else if (!is_array(_v))
++        {
++            gnx_celldisable_error(arg1, "", "Mod '" + arg1 + "': disabled_cells: map '" + _maps[i] + "' must have a list of cells, such as [25]; it is ignored");
++        }
++        else if (_maps[i] == global.gnx_active_map)
++        {
++            for (var j = 0; j < array_length(_v); j++)
++                gnx_celldisable_add(_v[j], arg1);
++        }
++    }
++}
++
++// GNX-CELLDISABLE: hides cell ref arg0 named by mod arg1 (gnx_celldisable_resolve)
++function gnx_celldisable_add(arg0, arg1)
++{
++    var _h = gnx_celldisable_ref(arg0, arg1);
++
++    if (_h == -1)
++    {
++        var _dot = is_string(arg0) ? string_pos(".", arg0) : 0;
++        var _folder = (_dot > 0) ? string_copy(arg0, 1, _dot - 1) : "";
++        gnx_celldisable_error(arg1, _folder, "Mod '" + arg1 + "': disabled_cells: no cell " + (is_string(arg0) ? "'" + arg0 + "'" : string(arg0)) + " (vanilla cells by number, mod cells as \"mod.NAME\" or the mod's own \"NAME\"); it is skipped");
++        return;
++    }
++
++    var _key = string(_h);
++
++    if (!variable_struct_exists(global.gnx_cells_disabled, _key))
++    {
++        variable_struct_set(global.gnx_cells_disabled, _key, arg1);
++        global.gnx_cells_disabled_n++;
++    }
++
++    var _log = gnx_log_open();
++    gnx_log_write(_log, "[GNX-CELLDISABLE] cell " + string(arg0) + " (h=" + string(_h) + ") hidden from the build menu on map '" + global.gnx_active_map + "' by mod '" + arg1 + "'\n");
++    gnx_log_close(_log);
++}
++
++// GNX-CELLDISABLE: reports mod arg0's disabled_cells mistake arg2 (arg1 = the folder of the cell named, "" if none),
++// by gnx_ref_missing's rules: the boot load resolves the list again after a map's mods load late, so a late re-read
++// reports only for the mods it loaded (gnx_ref_report_only), and a cell of a mod that is not installed or not loaded
++// on this map is only logged
++function gnx_celldisable_error(arg0, arg1, arg2)
++{
++    var _only = global.gnx_ref_report_only;
++
++    if (is_array(_only) && !array_contains(_only, arg0) && !array_contains(_only, arg1))
++        exit;
++
++    var _away = arg1 != "" && (!array_contains(global.gnx_indexed_mods, arg1) || (array_contains(global.gnx_map_deferred_mods, arg1) && !gnx_map_decl_has(variable_struct_get(global.gnx_mod_map_decl, arg1), global.gnx_active_map)));
++
++    if (!_away)
++    {
++        gnx_report_mod_error(arg2);
++        exit;
++    }
++
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX] " + arg2 + " (its mod is not installed or not loaded on this map)\n");
++    gnx_log_close(_l);
++}
++
++// GNX-CELLDISABLE: h_type of cell ref arg0 as mod arg1 names it, -1 = no such cell. A number is an h_type (the only
++// way to name a vanilla cell); text is "mod.NAME" or the mod's own "NAME".
++function gnx_celldisable_ref(arg0, arg1)
++{
++    if (is_real(arg0))
++        return (arg0 == floor(arg0) && ds_map_exists(global.cell_registry, arg0)) ? arg0 : -1;
++
++    if (!is_string(arg0))
++        return -1;
++
++    var _named = ds_map_find_value(global.gnx_cell_name_to_id, arg0);
++
++    if (_named == undefined)
++        _named = ds_map_find_value(global.gnx_cell_name_to_id, arg1 + "." + arg0);
++
++    return (_named == undefined) ? -1 : _named;
++}
++
++// GNX-CELLDISABLE: true when a mod of this map hides cell type arg0 from the build menu. Called for every cell each
++// time a build menu fills: with nothing hidden (most games) it returns before making the key string
++function gnx_cell_disabled(arg0)
++{
++    if (!variable_global_exists("gnx_cells_disabled_n") || global.gnx_cells_disabled_n == 0)
++        return false;
++
++    return variable_struct_exists(global.gnx_cells_disabled, string(arg0));
 +}
 +
 +// scr_gnx_load_mod: claim the map for this mod; true when another mod owns it (reported)

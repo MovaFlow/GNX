@@ -57,3 +57,4 @@ Go support the developer:
 - Travel type `"none"`: a map mod can keep players from carrying gold, food, monsters or prisoners to or from its map.
 - Cell item costs (`item_price`): cells that cost items on top of gold, refunded on sell.
 - Art that changes during play: `sprite_replace` blocks with quest conditions, and `sprite_variants` for cells and classes.
+- Cells left out of the build menu per map (`disabled_cells` in `manifest.json`).
