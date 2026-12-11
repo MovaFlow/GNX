@@ -31,6 +31,7 @@ EXPECTED = {
     ("harness_map_start", "manifest.json", "map_start.troops[3].type"),
     ("harness_map_typo", "manifest.json", "map_info.travel"),  # "nnone": a mod error on purpose
     ("harness_props_bad", "props.json", "props[0].category"),
+    ("harness_ext_variants", "cells.json", "[0].extend"),  # extend by number with sprite_variants: a mod error on purpose
     ("harness_bad_spr", "cells.json", "[0].human_spr.phase_1.spr_array"),
     ("harness_type_mav", "monsters.json", "mavbad"),  # an unknown key inside a type entry is still reported
     ("harness_type_voice_bad", "sounds.json", "ambience.species"),  # ambience.species as a list: a mod error on purpose
