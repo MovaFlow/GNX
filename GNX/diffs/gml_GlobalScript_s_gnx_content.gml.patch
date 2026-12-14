@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7117 @@
+@@ -0,0 +1,7175 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4306,6 +4306,25 @@
 +}
 +
 +
++// GNX-FIX: special class struct arg0 with none of clothing_standard, clothing_big, clothing_tent, clothing_giant
++function gnx_class_undressed(arg0)
++{
++    return arg0.is_special && !variable_struct_exists(arg0, "clothing_standard") && !variable_struct_exists(arg0, "clothing_big") && !variable_struct_exists(arg0, "clothing_tent") && !variable_struct_exists(arg0, "clothing_giant");
++}
++
++
++// GNX-FIX: does cell type arg0 draw its captive itself (human_spr mode fixed or class_map), not from her clothes?
++function gnx_cell_own_art(arg0)
++{
++    var _c = ds_map_find_value(global.cell_registry, arg0);
++
++    if (_c == undefined || !variable_struct_exists(_c, "human_spr") || !is_struct(_c.human_spr) || !variable_struct_exists(_c.human_spr, "mode"))
++        return false;
++
++    return _c.human_spr.mode == "fixed" || _c.human_spr.mode == "class_map";
++}
++
++
 +// Czy klasa arg1 moze wejsc do celi typu arg0 (h_type).
 +// Klasa z "only_listed_cells": true - tylko do cel, ktorych required_class ja wymienia (jak wanilowa gigantka).
 +function gnx_class_cell_listed_ok(arg0, arg1)
@@ -4315,9 +4334,31 @@
 +
 +    var _rc = ds_map_find_value(global.class_registry, arg1);
 +
-+    if (_rc == undefined || !variable_struct_exists(_rc, "only_listed_cells") || !_rc.only_listed_cells)
++    if (_rc == undefined)
 +        return true;
 +
++    // GNX-FIX (Dalith, Outlands): a special class with no clothing map has no art for a cell drawn from the class's
++    // clothes (every vanilla captive cell, base+class mod cells): scr_set_class_spr_data stopped the game there.
++    // She enters only cells that draw her themselves (fixed or class_map mode), or whose required_class names her
++    var _listed = gnx_cell_lists_class(arg0, arg1);
++
++    if (!_listed && gnx_class_undressed(_rc) && !gnx_cell_own_art(arg0))
++        return false;
++
++    if (!variable_struct_exists(_rc, "only_listed_cells") || !_rc.only_listed_cells)
++        return true;
++
++    // GNX-FREE: its free_cells_when holds (a quest lifted the limit)
++    if (variable_struct_exists(_rc, "free_cells_when") && variable_struct_exists(_rc, "mod_name") && scr_gnx_eval_condition(_rc.free_cells_when, _rc.mod_name))
++        return true;
++
++    return _listed;
++}
++
++
++// does the required_class of cell type arg0 name class arg1?
++function gnx_cell_lists_class(arg0, arg1)
++{
 +    if (!ds_map_exists(global.cell_registry, arg0))
 +        return false;
 +
@@ -4634,6 +4675,23 @@
 +        var _tbc = arg0.tower_boss_condition;
 +        scr_gnx_resolve_condition_refs(_tbc, arg1);
 +        _rclass.tower_boss_condition = _tbc;
++    }
++
++    // GNX-FREE (Dalith, Outlands): "free_cells_when": a condition; while it holds, only_listed_cells is lifted
++    // (a quest sets a state and the class may enter every cell). Read live, so it is saved with the mod's state
++    if (variable_struct_exists(arg0, "free_cells_when"))
++    {
++        if (is_struct(arg0.free_cells_when) && variable_struct_exists(arg0.free_cells_when, "type") && gnx_cond_required(arg0.free_cells_when.type) != undefined)
++        {
++            scr_gnx_resolve_condition_refs(arg0.free_cells_when, arg1);
++            _rclass.free_cells_when = arg0.free_cells_when;
++        }
++        else
++        {
++            _log = gnx_log_open();
++            gnx_log_write(_log, "[GNX-WARN] Mod '" + string(arg1) + "' class " + string(_class_id) + ": free_cells_when is not a condition with a known type; ignored\n");
++            gnx_log_close(_log);
++        }
 +    }
 +    gnx_class_merge_base(arg0, _base, _is_merge, _rclass);
 +    
@@ -5230,7 +5288,7 @@
 +            _prov.gnx_cell_bonus = true;
 +        }
 +
-+        var _condk = ["clothing_standard", "clothing_big", "clothing_tent", "clothing_giant", "only_listed_cells", "naked_standard", "naked_big", "naked_tent", "carry_base_spr", "gb1_breast_d2", "mon_spr_overrides", "mon_sprite_swap", "preg_mon_type_override", "birth_classes", "birth_class", "default_leg", "birth_spr", "post_raid", "scr_unit", "tower_boss_condition"];
++        var _condk = ["clothing_standard", "clothing_big", "clothing_tent", "clothing_giant", "only_listed_cells", "naked_standard", "naked_big", "naked_tent", "carry_base_spr", "gb1_breast_d2", "mon_spr_overrides", "mon_sprite_swap", "preg_mon_type_override", "birth_classes", "birth_class", "default_leg", "birth_spr", "post_raid", "scr_unit", "tower_boss_condition", "free_cells_when"];
 +        
 +        for (var _pki = 0; _pki < array_length(_condk); _pki++)
 +        {

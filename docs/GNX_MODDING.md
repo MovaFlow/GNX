@@ -1372,7 +1372,26 @@ On vanilla classes (0–13) these keys have **no effect**; the game's built-in r
 | `default_leg` | Fixed [leg variant](#2-glossary) for the class: `1` or `2` (normal poses) or `0` (kneeling body of vanilla Shaman, Warrior and Bastet). | number | random 1 or 2 |
 | `scr_unit` | Passive effect in a cell: `0` = milk refills over time like Hathor, `1` = remaining pregnancies slowly refill to the starting number like Selene, `-1` = none. | number | `-1` |
 | `only_listed_cells` | `true` = enters only cells whose `required_class` lists it ([§8](#8-cells-cellsjson)); vanilla cells must be patched to allow it ([§12](#12-patching-vanilla-cells-and-classes)). IDs ≥ 14 only. | true/false | `false` |
+| `free_cells_when` | A quest condition ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md)), e.g. `{ "type": "state_equals", "key": "dael_free", "value": 1 }`. While it holds, `only_listed_cells` is lifted: the class may enter every cell. Checked each time, so a quest's `set_state` side effect frees her at once, and the save keeps it with the mod's state. New in GNX 1.6.1. | object | none |
 | `voice` | Fixed moan voice, e.g. `{ "bank": "soft", "pitch": 1.0 }`, with a bank from your own `sounds.json` ([§18](#18-sounds-soundsjson)). | object | random voice |
+
+> **When** a special class (`is_special: true`) has none of `clothing_standard`, `clothing_big`, `clothing_tent` and `clothing_giant`, she has no pictures for cells that draw the captive from her clothes: every vanilla captive cell and mod cells in `base+class` mode. Since 1.6.1 GNX keeps her out of those cells (before, she crashed the game with `clothing_standard not set before reading it`). She still enters cells that draw her themselves (`fixed` or `class_map` mode, [§10](#10-cell-sprites-human_spr-and-monster_art)) and cells whose `required_class` lists her; `free_cells_when` does not change that.
+
+**One cell only, then everywhere.** To keep a class in her own cell until a quest frees her:
+
+```json
+// classes.json
+{ "name": "Dael", "is_special": true, "only_listed_cells": true,
+  "free_cells_when": { "type": "state_equals", "key": "dael_free", "value": 1 } }
+
+// cells.json, her desk: "required_class" goes in "physical"
+"physical": { "required_class": ["my_mod.Dael"], ... }
+
+// quests.json, the reward event, and dael_free in the manifest's save_state fields
+"side_effects": [ { "type": "set_state", "key": "dael_free", "value": 1 } ]
+```
+
+The desk's `required_class` also keeps every other class out of the desk. After the quest she can enter any cell that has pictures for her: give her clothing maps ([§7](#7-clothing-maps-how-a-class-looks-in-each-cell)) for the vanilla cells.
 
 ### 6.4 Raid strength and pregnancy
 
