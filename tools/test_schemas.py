@@ -33,6 +33,7 @@ EXPECTED = {
     ("harness_celldisable_bad", "manifest.json", "disabled_cells[3]"),  # a map with no list: a mod error on purpose
     ("harness_celldisable_notlist", "manifest.json", "disabled_cells"),  # a number, not a list: a mod error on purpose
     ("harness_props_bad", "props.json", "props[0].category"),
+    ("harness_music_drop", "sounds.json", "music.drop_vanilla[2]"),  # track 4: a mod error on purpose
     ("harness_ext_variants", "cells.json", "[0].extend"),  # extend by number with sprite_variants: a mod error on purpose
     ("harness_bad_spr", "cells.json", "[0].human_spr.phase_1.spr_array"),
     ("harness_type_mav", "monsters.json", "mavbad"),  # an unknown key inside a type entry is still reported

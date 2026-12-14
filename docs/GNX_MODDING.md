@@ -4461,6 +4461,7 @@ A button list whose buttons include one starting with `create_unit` (also in you
 | RELOAD MODS | A button, not a switch. Saves the game to the autosave slot, reads every mod's files again (JSON, sprites, sounds) and loads the autosave back, without the menu: edit a mod, press it, see the change. Refused while a raid is out or during a trip. The autosave it replaces is kept as `save_file_a.json.bak_reload`. The previous load's images and sounds stay in memory (a cell loaded back mid-scene can still show one until its next phase), so restart the game after many reloads. |
 | NEW VOICES | A button, not a switch. Gives every captive (prison, cage, cells) a new moan voice, picked as when she first got one: her class's `voice_map` / `voice_bank` when it has one, otherwise a random voice; bosses always random. Use it after installing or updating a moan mod: captives keep the voice they got, so new voices are otherwise heard only from new captives. A captive whose voice belongs to a removed mod gets a new one by herself. Needs at least one sound mod. |
 | FREE COPY | `Floor copies are free`: COPY DOWN in a floor's FLOOR menu (on its starting pillar) costs nothing. |
+| SELL ANY | `The trader buys every captive`: every captive can be sold, whatever her class's `sell_lvl` or `is_special` says. For a player stuck with captives no rule lets him sell (a full cage, a full prison). Off by default, and off again at each start. New in 1.6.1. |
 | CAPT100 | `Raid capture rate forced to 100%`: every capture roll succeeds (except in `no_capture` encounters, [21.2](#212-map_info)). |
 | RAID ROUTES | `Mod raid routes shown on the raid map`: draws every mod stage's cart route, path points and button area on the raid map ([27.4](#274-cart-routes)). |
 | TRACE | `Entity lifecycle tracing ON (gnx_debug.txt)` |
@@ -5039,8 +5040,10 @@ Class 13 always gets `my_mod.loud` at pitch 1.1, others their class `voice` or a
 |---|---|---|---|
 | `tracks` | File names inside `sounds/`. | list | required |
 | `replace` | `true`: only the mods' tracks play, not the game's own. | true / false | `false` |
+| `drop_vanilla` | Game tracks left out of the rotation, by number 1–3: `[1, 3]` keeps only track 2. With `drop_vanilla`, `tracks` is optional. New in 1.6.1. | list | none |
 
 - In a map mod ([§21](#21-multi-map-travel)) the tracks play on that map only, so a map can have its own music: with `replace`, the game's tracks stop on arrival and come back on the return trip.
+- `drop_vanilla` works like `replace` but per track: in a map mod, those game tracks stop on that map only. When every game track is dropped and no mod adds a track, the game's 3 tracks play anyway. A number other than 1–3 is a mod error and skipped.
 - The tracks use the game's music volume (BGM in the options). The title screen keeps the game's music.
 - A quest dialog can have its own music: the event key `music` in quests.json plays an OGG from `sounds/` while that dialog is open, then the gameplay track goes on (new in 1.5.3, [QUESTS_SCHEMA](QUESTS_SCHEMA.md)). It needs no sounds.json.
 - New in 1.5.1. Set `"min_gnx_version": "1.5.1"` in the manifest ([4.2](#42-the-version-check)).
@@ -5640,6 +5643,7 @@ Not set or `"vanilla"`: the mod belongs to the village map. `"all"`: it loads on
 | `troop_size` | Troop size upgrades bought, 0–7 (the raid troop limit 10, 25, 50, 90, 150, 220, 320, no limit). New in 1.5.6. | number | 0 |
 | `cages` | Cage places on the raid cart, 1–4. New in 1.5.6. | number | 1 |
 | `cart_speed` | Raid cart speed, 1.0–1.5 (the shop adds 0.1 per purchase). New in 1.5.6. | number | 1.0 |
+| `floors_allowed` | How many floors the raid shop sells on this map without the Tower's conditions (beating the Tower boss and climbing it), at the usual price; at most 10. For a map with no Tower, which would otherwise stop at 5 floors. Only raises the map's value; the quest side effect `allow_floors` raises it later. New in 1.6.1. | number | 0 |
 | `cells` | Cells built at the start: `{ "h_type": …, "slot_type": …, "floor": … }` each. `h_type` is a number or a cell reference (`"my_mod.MY CELL"`, or `"MY CELL"` for your own cells). `slot_type` and `floor` default to 0; a floor that does not exist is skipped. | list | none |
 | `unlock_cells` | Cells unlocked in the build menu from the start: `[2, "my_mod.MY CELL"]`, also cells with `"locked": true`. | list | none |
 

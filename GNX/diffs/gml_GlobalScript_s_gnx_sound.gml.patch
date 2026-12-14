@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_sound.gml
 +++ gml/gml_GlobalScript_s_gnx_sound.gml
-@@ -0,0 +1,789 @@
+@@ -0,0 +1,839 @@
 +// GNX: sounds.json, voices, sfx, ambience
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -51,10 +51,25 @@
 +    if (!variable_global_exists("gnx_bgm_pool") || !is_array(global.gnx_bgm_pool))
 +    {
 +        var _mods = variable_global_exists("gnx_music") ? global.gnx_music : [];
-+        global.gnx_bgm_pool = (array_length(_mods) > 0 && global.gnx_music_replace) ? [] : [snd_bgm_gameplay_1, snd_bgm_gameplay_2, snd_bgm_gameplay_3];
++        var _vanilla = [snd_bgm_gameplay_1, snd_bgm_gameplay_2, snd_bgm_gameplay_3];
++        global.gnx_bgm_pool = [];
++
++        // F65: the vanilla tracks a mod did not drop (drop_vanilla), none when a mod replaces them
++        if (!(array_length(_mods) > 0 && global.gnx_music_replace))
++        {
++            for (var _v = 0; _v < 3; _v++)
++            {
++                if (!array_contains(global.gnx_music_drop, _v + 1))
++                    array_push(global.gnx_bgm_pool, _vanilla[_v]);
++            }
++        }
 +
 +        for (var _i = 0; _i < array_length(_mods); _i++)
 +            array_push(global.gnx_bgm_pool, _mods[_i]);
++
++        // F65: every track dropped and none added: the game's own tracks, so the rotation never runs dry
++        if (array_length(global.gnx_bgm_pool) == 0)
++            global.gnx_bgm_pool = _vanilla;
 +    }
 +
 +    return global.gnx_bgm_pool;
@@ -466,6 +481,31 @@
 +    }
 +}
 +
++// F65: sounds.json music "drop_vanilla" of mod arg0: a list of vanilla gameplay track numbers (1-3) left out of the
++// rotation wherever the mod loads (a map mod: its map only). Anything else is a mod error and skipped.
++function gnx_music_drop_vanilla(arg0, arg1)
++{
++    if (!is_array(arg1))
++    {
++        gnx_report_mod_error("Mod '" + arg0 + "': sounds.json music \"drop_vanilla\" must be a list of track numbers 1-3, such as [1, 3]; ignored");
++        exit;
++    }
++
++    for (var i = 0; i < array_length(arg1); i++)
++    {
++        var _n = arg1[i];
++
++        if (!is_real(_n) || _n != floor(_n) || _n < 1 || _n > 3)
++        {
++            gnx_report_mod_error("Mod '" + arg0 + "': sounds.json music \"drop_vanilla\": " + string(_n) + " is not a vanilla track (1-3); skipped");
++            continue;
++        }
++
++        if (!array_contains(global.gnx_music_drop, _n))
++            array_push(global.gnx_music_drop, _n);
++    }
++}
++
 +// sounds.json music tracks
 +function gnx_sounds_music(arg0, _data, _base_dir)
 +{
@@ -473,7 +513,17 @@
 +    {
 +        var _mu = _data.music;
 +
-+        if (!is_struct(_mu) || !variable_struct_exists(_mu, "tracks") || !is_array(_mu.tracks))
++        // F65: "drop_vanilla" alone (no tracks) only takes vanilla tracks out of the rotation
++        var _drops = is_struct(_mu) && variable_struct_exists(_mu, "drop_vanilla");
++
++        if (_drops)
++            gnx_music_drop_vanilla(arg0, _mu.drop_vanilla);
++
++        if (_drops && !variable_struct_exists(_mu, "tracks"))
++        {
++            global.gnx_bgm_pool = undefined;
++        }
++        else if (!is_struct(_mu) || !variable_struct_exists(_mu, "tracks") || !is_array(_mu.tracks))
 +        {
 +            gnx_report_mod_error("Mod '" + arg0 + "': sounds.json \"music\" must be { \"tracks\": [\"file.ogg\", ...] }");
 +        }
