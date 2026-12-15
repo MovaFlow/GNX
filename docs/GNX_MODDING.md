@@ -3626,7 +3626,7 @@ New in 1.6.1. Four class keys for breeding rules. Monster types are written by n
 | Key | What it means | Type | Default |
 |---|---|---|---|
 | `always_preg` | `true`: every pregnancy roll succeeds, as the game's Morrigan. | true / false | `false` |
-| `birth_class_by_father` | Monster type of the father -> troop type 0–3 of the child. Checked before `birth_class` ([14.2](#142-birth_class-which-troop-the-child-joins)), which still decides for a father the table does not list. The father is the monster that made her pregnant, kept even when `preg_mon_type_override` changes the child's type; in a tentacle or underground cell he is the tentacle. | object | none |
+| `birth_class_by_father` | Monster type of the father -> troop type 0–3 of the child. Checked before `birth_class` ([14.2](#142-birth_class-which-troop-the-child-joins)), which still decides for a father the table does not list. The father is the monster that made her pregnant, kept even when `preg_mon_type_override` changes the child's type; in a tentacle or underground cell he is the tentacle. He is kept only for classes with `birth_class_by_father` or `milk_by_father`. | object | none |
 | `birth_count` | Children per birth: a number, or `{ "min", "max", "chance" }`: `min` children, then each next one up to `max` with `chance` % (the first failed roll ends it). 1–20. How many births she has is still `preg_c_override` ([14.1](#141-pregnancy-preg_c_override-and-preg_mon_type_override)). The birth animation and the newborn's prop show once. | number or object | 1 |
 | `milk_by_father` | Monster type of the father -> an offset (-4 to 4) added to her milk level (`milk_lvl`), kept in 0–4. The father of her current pregnancy, or of the last one once she has given birth; none before her first pregnancy. | object | none |
 
@@ -4489,7 +4489,7 @@ A button list whose buttons include one starting with `create_unit` (also in you
 | RELOAD MODS | A button, not a switch. Saves the game to the autosave slot, reads every mod's files again (JSON, sprites, sounds) and loads the autosave back, without the menu: edit a mod, press it, see the change. Refused while a raid is out or during a trip. The autosave it replaces is kept as `save_file_a.json.bak_reload`. The previous load's images and sounds stay in memory (a cell loaded back mid-scene can still show one until its next phase), so restart the game after many reloads. |
 | NEW VOICES | A button, not a switch. Gives every captive (prison, cage, cells) a new moan voice, picked as when she first got one: her class's `voice_map` / `voice_bank` when it has one, otherwise a random voice; bosses always random. Use it after installing or updating a moan mod: captives keep the voice they got, so new voices are otherwise heard only from new captives. A captive whose voice belongs to a removed mod gets a new one by herself. Needs at least one sound mod. |
 | FREE COPY | `Floor copies are free`: COPY DOWN in a floor's FLOOR menu (on its starting pillar) costs nothing. |
-| SELL ANY | `The trader buys every captive`: every captive can be sold, whatever her class's `sell_lvl` or `is_special` says. For a player stuck with captives no rule lets him sell (a full cage, a full prison). Off by default, and off again at each start. New in 1.6.1. |
+| SELL ANY | `The trader buys every captive`: every captive can be sold one by one, whatever her class's `sell_lvl` or `is_special` says (the prison's and cage's SELL ALL keep their own rules). For a player stuck with captives no rule lets him sell (a full cage, a full prison). Off by default, and off again at each start. New in 1.6.1. |
 | CAPT100 | `Raid capture rate forced to 100%`: every capture roll succeeds (except in `no_capture` encounters, [21.2](#212-map_info)). |
 | RAID ROUTES | `Mod raid routes shown on the raid map`: draws every mod stage's cart route, path points and button area on the raid map ([27.4](#274-cart-routes)). |
 | TRACE | `Entity lifecycle tracing ON (gnx_debug.txt)` |
@@ -6561,7 +6561,7 @@ The key of an entry is the type's name: `a-z`, `0-9` and `_`, starting with a le
 | `name` | The name shown in the tool menu. | text | the key with a capital first letter |
 | `food` | Food eaten per unit and day. | number, 0 or more | the like's (goblin 0.5, hobgoblin 0.7, ogre 1, tentacle 0.5) |
 | `stat` | Raid AP of the four troop types. | 4 numbers | the like's |
-| `speed` | Walking speed `[min, max]`; each monster rolls one value. | 2 numbers, `0 < min <= max` | the like's |
+| `speed` | Walking speed `[min, max]`; each monster rolls one value. A TRANSFER carrier and a PATROL walker keep the speed of their job (1 and 0.5). | 2 numbers, `0 < min <= max` | the like's |
 | `range` | The raid rows each troop type may stand in: one list per troop type, of `0` (front) and `1` (back). | 4 lists | the like's |
 | `skills` | The raid skill of each troop type, as a skill ID 0–15. It reuses the game's effects, icons and texts; a new effect needs code. Two rows of troops that share one ID do not stack. | 4 integers | the like's |
 | `idle`, `walk`, `b_walk` | The nest sprites: standing, walking, and walking away from the viewer. | sprite | the like's, tinted |
