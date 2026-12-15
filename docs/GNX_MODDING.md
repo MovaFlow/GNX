@@ -1915,6 +1915,8 @@ If you do write `h_type`:
 | `xl_breed` | XL breeding | XL, 150 px | none |
 | `ug_breed` | none, NEW → CUSTOM only | big, 77 px, with a pit below the floor line ([§24](#24-underground-cells), new in 1.5) | none |
 
+**Blueprint colour.** A modded cell's blueprint takes the colour of its `category`, as in the base game: blue for `breed`, `utility` and `pleasure`, red for `b_breed`, `b_utility`, `xl_breed` and `ug_breed`, green for `t_breed` and `t_utility`, and the special print for `b_other` (new in 1.6.1; before, every modded cell showed the shrine marble).
+
 **The CUSTOM list.** A pillar's NEW menu gets a sixth entry, **CUSTOM**, once at least one modded cell (`h_type` above 42) is unlocked.
 
 - It lists every unlocked modded cell: standard, big, tentacle, XL, then underground. XL cells are left out when the floor has no room for a 150 px slot.

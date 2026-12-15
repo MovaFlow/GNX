@@ -13,8 +13,8 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 185 | 7453 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 108 | 3159 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 40 | 1412 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 581 | 12833 |
-| `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 72 | 2008 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 582 | 12844 |
+| `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 74 | 2047 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 85 | 3532 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 70 | 1691 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2480 |
@@ -151,6 +151,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_birth_names_warn` | `s_gnx_content.gml` |
 | `gnx_birth_spr_lookup` | `s_gnx_content.gml` |
 | `gnx_birth_step` | `s_gnx_cells.gml` |
+| `gnx_blueprint_spr_of` | `s_gnx_items.gml` |
 | `gnx_bmt_entry` | `s_gnx_content.gml` |
 | `gnx_boot_finish` | `s_gnx_draw.gml` |
 | `gnx_boss_cage_settle` | `s_gnx_raid.gml` |
@@ -174,6 +175,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cat_known` | `s_gnx_quests.gml` |
 | `gnx_cell_add_to_category` | `s_gnx_content.gml` |
 | `gnx_cell_base_body` | `s_gnx_content.gml` |
+| `gnx_cell_blueprint_spr` | `s_gnx_items.gml` |
 | `gnx_cell_bonus_mul` | `s_gnx_content.gml` |
 | `gnx_cell_bonus_resolve` | `s_gnx_content.gml` |
 | `gnx_cell_built` | `s_gnx_quests.gml` |
@@ -929,6 +931,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_birth_early` | `s_gnx_harness.gml` |
 | `gnx_scn_birth_early_sample` | `s_gnx_harness.gml` |
 | `gnx_scn_birth_spr` | `s_gnx_harness.gml` |
+| `gnx_scn_blueprint_spr` | `s_gnx_harness.gml` |
 | `gnx_scn_boss_unlock` | `s_gnx_harness.gml` |
 | `gnx_scn_box_same` | `s_gnx_harness.gml` |
 | `gnx_scn_br_has` | `s_gnx_harness.gml` |
