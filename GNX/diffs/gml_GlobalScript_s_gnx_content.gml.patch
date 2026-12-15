@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7202 @@
+@@ -0,0 +1,7290 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -596,6 +596,87 @@
 +    return (_t >= 0) ? global.gnx_mon_types[_t] : undefined;
 +}
 +
++// jobs: monsters.json "jobs" of type arg1 (like id arg3) for the error prefix arg2: a list of "carry" (TRANSFER) and
++// "patrol" (PATROL). A type does the job of its like without listing it. A tentacle type has no body to walk with, so
++// it takes none; an unknown job is a mod error and skipped.
++function gnx_mon_jobs_parse(_d, arg1, arg2, arg3)
++{
++    var _out = [];
++
++    if (!variable_struct_exists(_d, "jobs"))
++        return _out;
++
++    if (!is_array(_d.jobs))
++    {
++        gnx_report_mod_error(arg2 + "'" + arg1 + "': jobs must be a list, such as [\"carry\", \"patrol\"]; ignored");
++        return _out;
++    }
++
++    for (var i = 0; i < array_length(_d.jobs); i++)
++    {
++        var _j = _d.jobs[i];
++
++        if (_j != "carry" && _j != "patrol")
++        {
++            gnx_report_mod_error(arg2 + "'" + arg1 + "': jobs: '" + string(_j) + "' is not a job (\"carry\" for TRANSFER, \"patrol\" for PATROL); skipped");
++            continue;
++        }
++
++        if (arg3 == 2)
++        {
++            gnx_report_mod_error(arg2 + "'" + arg1 + "': jobs: a tentacle type has no walking body, so it cannot " + _j + "; skipped");
++            continue;
++        }
++
++        if (!array_contains(_out, _j))
++            array_push(_out, _j);
++    }
++
++    return _out;
++}
++
++// jobs: whether monsters.json entry _d with like id arg1 has job arg2 (while it loads, before its entry exists)
++function gnx_mon_json_has_job(_d, arg1, arg2)
++{
++    if ((arg2 == "carry" && arg1 == 1) || (arg2 == "patrol" && arg1 == 3))
++        return true;
++
++    return arg1 != 2 && variable_struct_exists(_d, "jobs") && is_array(_d.jobs) && array_contains(_d.jobs, arg2);
++}
++
++// jobs: whether monster type arg0 does job arg1: "carry" = TRANSFER (hobgoblins and hobgoblin-like types, or a type
++// listing it in "jobs"), "patrol" = PATROL (ogres, ogre-like types, or listed)
++function gnx_mon_has_job(arg0, arg1)
++{
++    if (!is_real(arg0) || arg0 < 0 || arg0 >= gnx_mon_type_count())
++        return false;
++
++    var _lk = gnx_mon_like(arg0);
++
++    if ((arg1 == "carry" && _lk == 1) || (arg1 == "patrol" && _lk == 3))
++        return true;
++
++    var _def = (arg0 >= 4) ? gnx_mon_type_def(arg0) : undefined;
++    return !is_undefined(_def) && variable_struct_exists(_def, "jobs") && array_contains(_def.jobs, arg1);
++}
++
++// jobs: the game monster whose code type arg0 runs in a cell of h_type arg1 (scr_create_mon): in TRANSFER (17) the
++// hobgoblin's carry code when it has the carry job, in PATROL (24) the ogre's patrol code when it has the patrol job,
++// anywhere else its like
++function gnx_mon_like_at(arg0, arg1)
++{
++    if (arg0 >= 4)
++    {
++        if (arg1 == 17 && gnx_mon_has_job(arg0, "carry"))
++            return 1;
++
++        if (arg1 == 24 && gnx_mon_has_job(arg0, "patrol"))
++            return 3;
++    }
++
++    return gnx_mon_like(arg0);
++}
++
 +// worker monsters: true when monster type arg0 is a custom type with "mood": false in monsters.json
 +function gnx_mon_mood_off(arg0)
 +{
@@ -913,7 +994,7 @@
 +    var _like_walk = [spr_goblin_walk, spr_hobgoblin_walk, spr_ogre_walk, spr_goblin_walk];
 +    // F56: tent / tent_ej = the moving tentacle of the vanilla tentacle cells (sheets laid out as spr_h_tent_mon / _ej_mon)
 +    // F69: carry / log = the TRANSFER carry walk and pole of a hobgoblin-like type (laid out as spr_hobgoblin_carry / _log)
-+    var _spr_keys = ["idle", "walk", "b_walk", "icon", "heads", "infant_head", "tent", "tent_ej", "carry", "log"];
++    var _spr_keys = ["idle", "walk", "b_walk", "icon", "heads", "infant_head", "tent", "tent_ej", "carry", "log", "patrol"];
 +    var _base_dir = global.gnx_mods_root + arg0 + "/";
 +    var _names = variable_struct_get_names(_defs);
 +    array_sort(_names, true);  // numbering does not depend on the runtime's struct order
@@ -947,7 +1028,7 @@
 +        }
 +
 +        // title: the display name for menus (monsters.json "name"), "" when there is none
-+        var _entry = {name: _k, title: (variable_struct_exists(_d, "name") && is_string(_d.name)) ? _d.name : "", like: _like_ids[_lk], food: variable_struct_exists(_d, "food") ? _d.food : _like_food[_lk], stat: variable_struct_exists(_d, "stat") ? [_d.stat[0], _d.stat[1], _d.stat[2], _d.stat[3]] : -1, speed: variable_struct_exists(_d, "speed") ? [_d.speed[0], _d.speed[1]] : -1, spr_idle: -1, spr_walk: -1, spr_b_walk: -1, spr_icon: -1, spr_heads: -1, spr_infant_head: -1, spr_tent: -1, spr_tent_ej: -1, spr_carry: -1, spr_log: -1, range: _range, skills: _skills, mood_x: _mood[0], mood_y: _mood[1], own_art: false};
++        var _entry = {name: _k, title: (variable_struct_exists(_d, "name") && is_string(_d.name)) ? _d.name : "", like: _like_ids[_lk], food: variable_struct_exists(_d, "food") ? _d.food : _like_food[_lk], stat: variable_struct_exists(_d, "stat") ? [_d.stat[0], _d.stat[1], _d.stat[2], _d.stat[3]] : -1, speed: variable_struct_exists(_d, "speed") ? [_d.speed[0], _d.speed[1]] : -1, spr_idle: -1, spr_walk: -1, spr_b_walk: -1, spr_icon: -1, spr_heads: -1, spr_infant_head: -1, spr_tent: -1, spr_tent_ej: -1, spr_carry: -1, spr_log: -1, spr_patrol: -1, jobs: [], range: _range, skills: _skills, mood_x: _mood[0], mood_y: _mood[1], own_art: false};
 +
 +        for (var _s = 0; _s < array_length(_spr_keys); _s++)
 +        {
@@ -961,10 +1042,13 @@
 +                continue;
 +            }
 +
-+            // F69: only a hobgoblin-like type carries for TRANSFER
-+            if ((_sk == "carry" || _sk == "log") && variable_struct_exists(_d, _sk) && _like_ids[_lk] != 1)
++            // F69 / jobs: carry and log need the carry job (like hobgoblin, or "jobs": ["carry"]), patrol the patrol job
++            // (like ogre, or "jobs": ["patrol"])
++            var _job = (_sk == "carry" || _sk == "log") ? "carry" : ((_sk == "patrol") ? "patrol" : "");
++
++            if (_job != "" && variable_struct_exists(_d, _sk) && !gnx_mon_json_has_job(_d, _like_ids[_lk], _job))
 +            {
-+                gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": only a type with \"like\": \"hobgoblin\" carries for TRANSFER; left out\n");
++                gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": the type has no " + _job + " job (\"like\": \"" + ((_job == "carry") ? "hobgoblin" : "ogre") + "\" or \"jobs\": [\"" + _job + "\"]); left out\n");
 +                continue;
 +            }
 +
@@ -978,6 +1062,7 @@
 +        }
 +
 +        _entry.own_art = _entry.spr_idle != -1 && _entry.spr_walk != -1;
++        _entry.jobs = gnx_mon_jobs_parse(_d, _k, _p, _like_ids[_lk]);
 +        // worker monsters: "mood": false = this type never moves the nest's mood (scr_mood_value_set)
 +        _entry.mood_off = variable_struct_exists(_d, "mood") && !gnx_json_bool(_d.mood, true, _p + "'" + _k + "'", "mood");
 +        variable_struct_set(_entry, "mod", arg0);
@@ -1073,7 +1158,7 @@
 +// monsters.json: no unknown key, and food / stat / speed have their shape (else a mod error)
 +function gnx_mon_type_fields_ok(_d, _k, _p)
 +{
-+    var _known = ["like", "name", "food", "stat", "speed", "idle", "walk", "b_walk", "icon", "heads", "infant_head", "range", "skills", "mood_shift_x", "mood_shift_y", "raid_cat_spacing", "tent", "tent_ej", "carry", "log", "mood"];
++    var _known = ["like", "name", "food", "stat", "speed", "idle", "walk", "b_walk", "icon", "heads", "infant_head", "range", "skills", "mood_shift_x", "mood_shift_y", "raid_cat_spacing", "tent", "tent_ej", "carry", "log", "patrol", "mood", "jobs"];
 +
 +    var _keys = variable_struct_get_names(_d);
 +    var _unknown = "";
@@ -1203,11 +1288,11 @@
 +
 +    // F56: a tentacle sheet has a row of frames per vanilla tentacle cell, as the game's sheet
 +    // F69: the carry walk draws frame +4 for the back carrier, so it needs the game sheet's 8 frames
-+    var _tvan = (_sk == "tent") ? spr_h_tent_mon : ((_sk == "tent_ej") ? spr_h_tent_ej_mon : ((_sk == "carry") ? spr_hobgoblin_carry : -1));
++    var _tvan = (_sk == "tent") ? spr_h_tent_mon : ((_sk == "tent_ej") ? spr_h_tent_ej_mon : ((_sk == "carry") ? spr_hobgoblin_carry : ((_sk == "patrol") ? spr_ogre_walk_carry : -1)));
 +
 +    if (_tvan != -1 && gnx_spr_n(_spr) < sprite_get_number(_tvan))
 +    {
-+        gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": needs " + string(sprite_get_number(_tvan)) + " frames (as " + sprite_get_name(_tvan) + "), " + ((_sk == "carry") ? "the hobgoblin's carry walk" : "the tinted tentacle") + " used\n");
++        gnx_log_write(_log, "[GNX-WARN] monsters.json '" + _k + "' " + _sk + ": needs " + string(sprite_get_number(_tvan)) + " frames (as " + sprite_get_name(_tvan) + "), " + ((_sk == "carry") ? "the hobgoblin's carry walk" : ((_sk == "patrol") ? "the ogre's patrol walk" : "the tinted tentacle")) + " used\n");
 +        return -1;
 +    }
 +
@@ -1252,15 +1337,18 @@
 +            // left corner), for every object form (strip, path, folder, frames). Like the branch above, this sets the
 +            // origin on the shared cached handle
 +            // F69: carry / log take the origin of spr_hobgoblin_carry / spr_hobgoblin_log
-+            var _vans = [-1, -1, -1, spr_mon_icon, spr_mon_icon_head, spr_infant_ui_head, spr_h_tent_mon, spr_h_tent_ej_mon, spr_hobgoblin_carry, spr_hobgoblin_log];
++            var _vans = [-1, -1, -1, spr_mon_icon, spr_mon_icon_head, spr_infant_ui_head, spr_h_tent_mon, spr_h_tent_ej_mon, spr_hobgoblin_carry, spr_hobgoblin_log, spr_ogre_walk_carry];
 +            var _van = _vans[_s];
 +            var _iox = (_ofr || variable_struct_exists(_v, "xorig")) ? gnx_spr_xo(_spr) : sprite_get_xoffset(_van);
 +            var _ioy = (_ofr || variable_struct_exists(_v, "yorig")) ? gnx_spr_yo(_spr) : sprite_get_yoffset(_van);
 +            gnx_set_offset(_spr, _iox, _ioy);
 +
 +            // F69: the carry walk is the monster's sprite_index while it carries: the game sheet's frame speed
-+            if (_s == 8)
-+                gnx_set_speed(_spr, sprite_get_speed(spr_hobgoblin_carry), sprite_get_speed_type(spr_hobgoblin_carry));
++            if (_s == 8 || _s == 10)
++            {
++                var _sv = (_s == 8) ? spr_hobgoblin_carry : spr_ogre_walk_carry;  // the game walk this one stands in for
++                gnx_set_speed(_spr, sprite_get_speed(_sv), sprite_get_speed_type(_sv));
++            }
 +        }
 +    }
 +
