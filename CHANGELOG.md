@@ -13,6 +13,7 @@
 - More floors on a map without the Tower: `map_start.floors_allowed` and the quest side effect `allow_floors` let the raid shop sell floors up to that count (10 at most) without the Tower's conditions, at the usual price. Kept per map. Asked for by PJ.
 - Music per map, track by track: sounds.json `music.drop_vanilla` leaves single game tracks (1-3) out of the rotation where the mod loads, with or without tracks of its own. If nothing would be left to play, the game's tracks play. Guide 18.9. Asked for by PJ.
 - GNX DEBUG toggle SELL ANY: the trader buys every captive, for a player stuck with captives that no class rule lets him sell. Asked for by PJ.
+- Custom monster types in TRANSFER: the TRANSFER cell's `mon_types` (a patch of the vanilla cell, or a mod cell with its scripts) chooses which monsters carry captives, in order of preference; a custom type `like` a hobgoblin can carry, with its own carry walk and pole (`monsters.json` keys `carry` and `log`). Without `mon_types` hobgoblins carry, as before. Guide 28.2 and 28.5. Asked for by MyDude.
 
 ### Bug Fixes
 
