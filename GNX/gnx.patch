@@ -14163,7 +14163,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7190 @@
+@@ -0,0 +1,7202 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -14759,6 +14759,16 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    return (_t >= 0) ? global.gnx_mon_types[_t] : undefined;
 +}
 +
++// worker monsters: true when monster type arg0 is a custom type with "mood": false in monsters.json
++function gnx_mon_mood_off(arg0)
++{
++    if (!is_real(arg0) || arg0 < 4)
++        return false;
++
++    var _def = gnx_mon_type_def(arg0);
++    return !is_undefined(_def) && variable_struct_exists(_def, "mood_off") && _def.mood_off;
++}
++
 +
 +// GNX-TYPES: a monster type written in a mod's JSON (arg0), for the message prefix arg1: a game number 0-3 (also as
 +// text, "3"), or a type name. Gives its index, or -1 with a mod error (a number 4 and up: custom types are named,
@@ -15131,6 +15141,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        }
 +
 +        _entry.own_art = _entry.spr_idle != -1 && _entry.spr_walk != -1;
++        // worker monsters: "mood": false = this type never moves the nest's mood (scr_mood_value_set)
++        _entry.mood_off = variable_struct_exists(_d, "mood") && !gnx_json_bool(_d.mood, true, _p + "'" + _k + "'", "mood");
 +        variable_struct_set(_entry, "mod", arg0);
 +        array_push(global.gnx_mon_types, _entry);
 +        variable_struct_set(global.gnx_mon_type_ids, _k, array_length(global.gnx_mon_types) - 1);
@@ -15224,7 +15236,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +// monsters.json: no unknown key, and food / stat / speed have their shape (else a mod error)
 +function gnx_mon_type_fields_ok(_d, _k, _p)
 +{
-+    var _known = ["like", "name", "food", "stat", "speed", "idle", "walk", "b_walk", "icon", "heads", "infant_head", "range", "skills", "mood_shift_x", "mood_shift_y", "raid_cat_spacing", "tent", "tent_ej", "carry", "log"];
++    var _known = ["like", "name", "food", "stat", "speed", "idle", "walk", "b_walk", "icon", "heads", "infant_head", "range", "skills", "mood_shift_x", "mood_shift_y", "raid_cat_spacing", "tent", "tent_ej", "carry", "log", "mood"];
 +
 +    var _keys = variable_struct_get_names(_d);
 +    var _unknown = "";
@@ -25934,7 +25946,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,12682 @@
+@@ -0,0 +1,12704 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -38616,6 +38628,28 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    }
 +
 +    return arg0 + " " + string((_n > 0) ? 1 : 0) + " own_log " + string((_n > 0 && _own == _n) ? 1 : 0);
++}
++
++// worker monsters: {"assert": "fn"}: how much a mood hit of -10 from a monster of type arg0 (a name, or 0-3) moves the
++// nest's mood (mood set to 50 first and put back after), -1 when no such monster is in the nest
++function gnx_scn_mood_hit(arg0)
++{
++    var _t = is_string(arg0) ? gnx_mon_type_id(arg0) : arg0;
++    var _keep = global.val.mood;
++    var _d = -1;
++
++    with (obj_mon)
++    {
++        if (_d == -1 && mon_data.mon_type == _t)
++        {
++            global.val.mood = 50;
++            scr_mood_value_set(-10);
++            _d = 50 - global.val.mood;
++        }
++    }
++
++    global.val.mood = _keep;
++    return _d;
 +}
 diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_items.gml
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
@@ -70669,6 +70703,19 @@ diff -uN gml_138/gml_GlobalScript_s_mon_state.gml gml/gml_GlobalScript_s_mon_sta
          var _start_id = ds_list_find_value(global.slot_list[_floor], max(0, _pos - (_range * 2)));
          var _end_id = ds_list_find_value(global.slot_list[_floor], min(ds_list_size(global.slot_list[_floor]) - 1, _pos + (_range * 2)));
          var _x;
+diff -uN gml_138/gml_GlobalScript_s_mood.gml gml/gml_GlobalScript_s_mood.gml
+--- gml_138/gml_GlobalScript_s_mood.gml
++++ gml/gml_GlobalScript_s_mood.gml
+@@ -1,5 +1,9 @@
+ function scr_mood_value_set(arg0)
+ {
++    // GNX (worker monsters): a monster of a type with "mood": false (monsters.json) leaves the nest's mood alone
++    if (object_index == obj_mon && variable_instance_exists(id, "mon_data") && gnx_mon_mood_off(mon_data.mon_type))
++        exit;
++
+     global.val.mood = clamp(global.val.mood + (arg0 * 0.5), 0, 100);
+ }
+ 
 diff -uN gml_138/gml_GlobalScript_s_mouse_action.gml gml/gml_GlobalScript_s_mouse_action.gml
 --- gml_138/gml_GlobalScript_s_mouse_action.gml
 +++ gml/gml_GlobalScript_s_mouse_action.gml

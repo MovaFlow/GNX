@@ -10,10 +10,10 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 |---|---|---|---|
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 73 | 2484 |
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 229 | 7738 |
-| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 173 | 7191 |
+| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 174 | 7203 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 108 | 3159 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 40 | 1412 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 571 | 12683 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 572 | 12705 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 72 | 2008 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 83 | 3520 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 70 | 1691 |
@@ -629,6 +629,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_mon_infant_head` | `s_gnx_nest.gml` |
 | `gnx_mon_inside_at` | `s_gnx_cells.gml` |
 | `gnx_mon_like` | `s_gnx_content.gml` |
+| `gnx_mon_mood_off` | `s_gnx_content.gml` |
 | `gnx_mon_name_pending` | `s_gnx_content.gml` |
 | `gnx_mon_pos_at` | `s_gnx_cells.gml` |
 | `gnx_mon_spr_arrived` | `s_gnx_cells.gml` |
@@ -1079,6 +1080,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_mon_stuck` | `s_gnx_harness.gml` |
 | `gnx_scn_mon_tables` | `s_gnx_harness.gml` |
 | `gnx_scn_monsters_reload` | `s_gnx_harness.gml` |
+| `gnx_scn_mood_hit` | `s_gnx_harness.gml` |
 | `gnx_scn_mso` | `s_gnx_harness.gml` |
 | `gnx_scn_mso_frames` | `s_gnx_harness.gml` |
 | `gnx_scn_nest_out` | `s_gnx_harness.gml` |
