@@ -647,7 +647,7 @@ GNX writes every loading step, warning and error into `gnx_debug.txt`.
 
 - **Where:** in the game's save folder, not the game folder. On Windows usually `%LOCALAPPDATA%\goblin_nest\gnx_debug.txt`; otherwise search your computer for the file name.
 - **When:** the file is rewritten every time GNX loads mods: at game start and when you quit to the main menu. Copy it before restarting if you want to keep it.
-- **Errors also pop up.** If any mod has an `ERROR` line, a message box appears at the end of loading. It starts with `Mod loading problem(s):` and ends with `Details in gnx_debug.txt.`
+- **Errors also pop up.** If any mod has an `ERROR` line, a message box appears at the end of loading. It starts with `Mod loading problem(s):` and ends with `Details in gnx_debug.txt.` and the GNX and game versions, such as `GNX 1.6, game 1.40` (since 1.6.1), so a screenshot of it shows which builds it came from.
 
 A healthy start for the example mod (shortened with `...`):
 
