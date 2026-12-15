@@ -92,6 +92,11 @@ cls = obj({
     "default_leg": {"type": "integer", "minimum": 0, "maximum": 2, "description": "Fixed leg pose: 1 or 2, or 0 (kneeling)."},
     "scr_unit": {"type": "integer", "description": "Passive effect in a cell: 0 = milk refills like Hathor, 1 = pregnancies refill (guide 6.6)."},
     "only_listed_cells": {"type": ["boolean", "integer"], "description": "true = enters only cells whose required_class lists it."},
+    # breeding keys (guide 14.3.1, new in 1.6.1)
+    "always_preg": {"type": ["boolean", "integer"], "description": "true: every pregnancy roll succeeds, as Morrigan (guide 14.3.1, new in 1.6.1)."},
+    "birth_class_by_father": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 3}, "description": "Father's monster type -> child's troop type 0-3, before birth_class (guide 14.3.1, new in 1.6.1)."},
+    "birth_count": {"description": "Children per birth: a number, or {min, max, chance} (guide 14.3.1, new in 1.6.1).", "anyOf": [{"type": "integer", "minimum": 1, "maximum": 20}, {"type": "object", "properties": {"min": {"type": "integer", "minimum": 1, "maximum": 20}, "max": {"type": "integer", "minimum": 1, "maximum": 20}, "chance": {"type": "number", "minimum": 0, "maximum": 100}}, "additionalProperties": False}]},
+    "milk_by_father": {"type": "object", "additionalProperties": {"type": "integer", "minimum": -4, "maximum": 4}, "description": "Father's monster type -> offset added to the milk level, kept in 0-4 (guide 14.3.1, new in 1.6.1)."},
     "free_cells_when": {"$ref": C + "condition", "description": "While this quest condition holds, only_listed_cells is lifted (guide 6.3)."},
     "sell_lvl": {"description": "Lowest level at which the raid trader buys a captive of this class (0-7), -1 = never; also in the trader's sell all buttons. Without it: special classes from level 6, others at any level.", "type": "integer", "minimum": -1, "maximum": 7},
     "milk_lvl": {"description": "Milk level this class gives (0-4), or \"lvl\" for the captive's own level. Without it mod classes give level 1.",

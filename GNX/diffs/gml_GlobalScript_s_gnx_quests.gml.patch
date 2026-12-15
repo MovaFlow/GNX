@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,2304 @@
+@@ -0,0 +1,2355 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -412,7 +412,7 @@
 +/// (scr_gnx_eval_condition), which test T28 checks. A new type goes in both lists and gets its function.
 +function gnx_cond_types()
 +{
-+    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "has_item", "floor_gte", "tower_floor_gte", "tower_floor_every", "tower_climbed_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count", "chance", "event_equals", "and", "or"];
++    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "food_gte", "milk_gte", "has_item", "floor_gte", "tower_floor_gte", "tower_floor_every", "tower_climbed_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count", "chance", "event_equals", "and", "or"];
 +}
 +
 +
@@ -420,18 +420,16 @@
 +/// condition type. The cell conditions' h_type / category rule is checked on its own.
 +function gnx_cond_required(arg0)
 +{
++    // the stock and floor counts need only "value" (tower ones: GNX-TOWER, Mav 1.5.4.5; food / milk: F21)
++    if (array_contains(["gold_gte", "food_gte", "milk_gte", "floor_gte", "tower_floor_gte", "tower_floor_every", "tower_climbed_gte"], arg0))
++        return ["value"];
++
 +    switch (arg0)
 +    {
 +        case "state_equals":
 +        case "state_gte":
 +        case "state_lte":
 +            return ["key", "value"];
-+        case "gold_gte":
-+        case "floor_gte":
-+        case "tower_floor_gte":
-+        case "tower_floor_every":  // GNX-TOWER (Mav 1.5.4.5)
-+        case "tower_climbed_gte":  // GNX-TOWER (Mav 1.5.4.5)
-+            return ["value"];
 +        case "stage_discovered":
 +            return ["stage"];
 +        case "stage_cleared":
@@ -1018,6 +1016,19 @@
 +    return global.val.money >= arg0.value;
 +}
 +
++// condition "food_gte" (scr_gnx_eval_condition), F21: {"type": "food_gte", "value": 50}
++function gnx_condition_food_gte(arg0, arg1, arg2, arg3)
++{
++    return global.val.food >= arg0.value;
++}
++
++// condition "milk_gte" (scr_gnx_eval_condition), F21: {"type": "milk_gte", "value": 3, "grade": 2}: milk of that
++// grade (0-4) in the inventory; without "grade", every grade counts
++function gnx_condition_milk_gte(arg0, arg1, arg2, arg3)
++{
++    return gnx_milk_count(variable_struct_exists(arg0, "grade") ? floor(gnx_json_num(arg0.grade, -1)) : -1) >= arg0.value;
++}
++
 +// condition "has_item" (scr_gnx_eval_condition): {"type": "has_item", "item": "MOON SHARD", "value": 3}: at least that many in the inventory
 +function gnx_condition_has_item(arg0, arg1, arg2, arg3)
 +{
@@ -1253,6 +1264,47 @@
 +}
 +
 +
++// side effects "give_item" / "take_item" (arg1) of mod arg2: {"type": "give_item", "item": "MOON SHARD", "amount": 2}
++// puts mod items into the inventory, take_item takes them out (as many as there are)
++function gnx_se_give_take_item(arg0, arg1, arg2)
++{
++    var _sit = variable_struct_exists(arg0, "item") ? gnx_item_resolve(arg0.item, arg2) : -1;
++    var _san = variable_struct_exists(arg0, "amount") ? max(0, floor(gnx_json_num(arg0.amount, 1))) : 1;
++
++    if (_sit == -1)
++        gnx_report_mod_error(arg1 + " without a known \"item\": skipped");
++    else if (arg1 == "give_item")
++        scr_add_item(scr_set_item_data(_sit, _san, 0));
++    else
++        gnx_item_take(_sit, _san);
++}
++
++
++// F21: side effect "add_milk": {"type": "add_milk", "grade": 2, "amount": 3}; a negative amount takes milk
++function gnx_se_add_milk(arg0)
++{
++    var _mg = variable_struct_exists(arg0, "grade") ? floor(gnx_json_num(arg0.grade, -1)) : -1;
++    var _ma = variable_struct_exists(arg0, "amount") ? floor(gnx_json_num(arg0.amount, 1)) : 1;
++
++    if (_mg < 0 || _mg > 4)
++        gnx_report_mod_error("add_milk needs a \"grade\" from 0 to 4: skipped");
++    else
++        gnx_milk_add(_mg, _ma);
++}
++
++
++// F21: side effect "unlock_prop" of mod arg1: {"type": "unlock_prop", "prop_id": "iron_candle"}, as the reward "prop"
++function gnx_se_unlock_prop(arg0, arg1)
++{
++    var _upid = gnx_prop_resolve_id(gnx_opt(arg0, "prop_id", undefined), arg1);
++
++    if (_upid == -1)
++        gnx_report_mod_error("unlock_prop without a known \"prop_id\": skipped");
++    else
++        scr_add_item(scr_set_item_data(7, _upid, 0));
++}
++
++
 +// GNX-EVENT: a cell trigger's context ({ name, source, payload, observer }) is global.gnx_event_ctx
 +function scr_gnx_apply_side_effects(arg0, arg1)
 +{
@@ -1285,21 +1337,20 @@
 +                break;
 +            
 +            case "add_food":
-+                global.val.food += _se.amount;
++                global.val.food = max(0, global.val.food + _se.amount);  // F21: a negative amount stops at 0
++                break;
++
++            case "add_milk":  // F21: {"type": "add_milk", "grade": 2, "amount": 3}; a negative amount takes milk
++                gnx_se_add_milk(_se);
++                break;
++
++            case "unlock_prop":  // F21: {"type": "unlock_prop", "prop_id": "iron_candle"}, as the reward "prop"
++                gnx_se_unlock_prop(_se, arg1);
 +                break;
 +
 +            case "give_item":  // {"type": "give_item", "item": "MOON SHARD", "amount": 2}: mod items into the inventory
 +            case "take_item":  // {"type": "take_item", "item": "MOON SHARD", "amount": 2}: out of it (as many as there are)
-+                var _sit = variable_struct_exists(_se, "item") ? gnx_item_resolve(_se.item, arg1) : -1;
-+                var _san = variable_struct_exists(_se, "amount") ? max(0, floor(gnx_json_num(_se.amount, 1))) : 1;
-+
-+                if (_sit == -1)
-+                    gnx_report_mod_error(_type + " without a known \"item\": skipped");
-+                else if (_type == "give_item")
-+                    scr_add_item(scr_set_item_data(_sit, _san, 0));
-+                else
-+                    gnx_item_take(_sit, _san);
-+
++                gnx_se_give_take_item(_se, _type, arg1);
 +                break;
 +            
 +            case "unlock_cell":

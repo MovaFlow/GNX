@@ -14201,7 +14201,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7452 @@
+@@ -0,0 +1,7505 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -16084,6 +16084,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +            gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "': monsters_join with physical.prisoners needs a tentacle seat (tent_loop) for the monsters to join; monsters_join ignored");
 +    }
 +    
++    // F21: "scene_requires": conditions that must hold for the cell to call a monster (a scene to start)
++    gnx_cell_scene_requires(arg0, _cell, arg1, "Mod '" + arg1 + "': cell '" + _cn + "'");
++
 +    ds_map_add(global.cell_registry, _h, _cell);
 +    var _log2 = gnx_log_open();
 +    gnx_log_write(_log2, "[GNX] cell sprites h=" + string(_h) + ":");
@@ -16110,6 +16113,56 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    gnx_log_write(_log, "[GNX] cell OK: h=" + string(_h) + " name=" + string(_cn) + " cat=" + string(_cat) + "\n");
 +    gnx_log_close(_log);
 +}
++
++// F21: puts cells.json entry arg0's "scene_requires", when it has a usable one, on registry cell arg1 as
++// gnx_scene_requires. arg2 = the mod's folder, arg3 = label for messages
++function gnx_cell_scene_requires(arg0, arg1, arg2, arg3)
++{
++    if (!variable_struct_exists(arg0, "scene_requires"))
++        return;
++
++    var _sreq = gnx_cell_parse_scene_requires(arg0.scene_requires, arg2, arg3);
++
++    if (_sreq != undefined)
++        arg1.gnx_scene_requires = _sreq;
++}
++
++
++// F21: checks a cell's "scene_requires" (one condition or a list) at load and resolves the names in it. Returns
++// the list, or undefined (a mod error) when it is no condition list or uses event_equals, which has no event here.
++// arg1 = the mod's folder, arg2 = label for messages
++function gnx_cell_parse_scene_requires(arg0, arg1, arg2)
++{
++    var _list = is_struct(arg0) ? [arg0] : arg0;
++
++    if (!is_array(_list) || array_length(_list) == 0)
++    {
++        gnx_report_mod_error(arg2 + ": scene_requires must be a list of conditions like {\"type\": \"food_gte\", \"value\": 10}; ignored");
++        return undefined;
++    }
++
++    var _bad = gnx_variant_rejected(_list, { event_equals: "a scene check has no event to read" });
++
++    if (_bad != "")
++    {
++        gnx_report_mod_error(arg2 + ": scene_requires cannot use \"" + _bad + "\" (a scene check has no event to read); ignored");
++        return undefined;
++    }
++
++    for (var _i = 0; _i < array_length(_list); _i++)
++    {
++        if (!is_struct(_list[_i]) || !variable_struct_exists(_list[_i], "type") || gnx_cond_required(_list[_i].type) == undefined)
++        {
++            gnx_report_mod_error(arg2 + ": scene_requires[" + string(_i) + "] is not a condition with a known type; scene_requires ignored");
++            return undefined;
++        }
++
++        scr_gnx_resolve_condition_refs(_list[_i], arg1);
++    }
++
++    return _list;
++}
++
 +
 +// scr_gnx_register_cell: the cell's h_type (a bad one is a mod error and the cell gets its hashed id)
 +function gnx_cell_id(arg0, arg1)
@@ -26234,7 +26287,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,12843 @@
+@@ -0,0 +1,12913 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -30099,6 +30152,76 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +        return sprite_get_name(gnx_blueprint_spr_of(arg0));
 +    
 +    return sprite_get_name(scr_set_item_data(5, arg0, 3).spr);
++}
++
++
++// F21, for {"assert": "fn"}: 1 when the first built cell of h_type arg0 is held back by its scene_requires
++function gnx_scn_scene_blocked(arg0)
++{
++    var _r = -1;
++
++    with (obj_slot)
++    {
++        if (_r == -1 && is_struct(slot_data) && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == arg0)
++            _r = gnx_scene_blocked(id) ? 1 : 0;
++    }
++
++    return _r;
++}
++
++
++// F21, for {"assert": "fn"}: 1 when the doll prop arg0 ("mod.id") is unlocked (in a build list of props)
++function gnx_scn_prop_unlocked(arg0)
++{
++    var _e = gnx_scn_prop_find(arg0);
++
++    if (_e == undefined)
++        return -1;
++
++    var _id = _e.prop_id;
++    return (array_contains(global.unlock.edit_top, _id) || array_contains(global.unlock.edit_mid, _id) || array_contains(global.unlock.edit_bot, _id)) ? 1 : 0;
++}
++
++
++// F21: remembers the grade-arg0 milk count, for gnx_scn_milk_gained
++function gnx_scn_milk_mark(arg0)
++{
++    global.gnx_scn_milk_mark = gnx_milk_count(arg0);
++}
++
++
++// F21, for {"assert": "fn"}: grade-arg0 milk gained since gnx_scn_milk_mark, at least arg1 -> 1
++function gnx_scn_milk_gained(arg0, arg1)
++{
++    return (gnx_milk_count(arg0) - global.gnx_scn_milk_mark >= arg1) ? 1 : 0;
++}
++
++
++// F21, for {"assert": "fn"}: add_food -5 on 3 food and add_milk taking more than there is, in one frame:
++// "food=0 milk=0 neg=0" (food stops at 0, the milk stack is gone, taking from no stack leaves no negative one)
++function gnx_scn_res_clamps()
++{
++    global.val.food = 3;
++    scr_gnx_apply_side_effects([{ type: "add_food", amount: -5 }], "harness");
++    var _c = gnx_milk_count(4);
++    scr_gnx_apply_side_effects([{ type: "add_milk", grade: 4, amount: -(_c + 5) }], "harness");
++    scr_gnx_apply_side_effects([{ type: "add_milk", grade: 4, amount: -5 }], "harness");  // none left: takes nothing
++    var _neg = 0;
++
++    for (var _i = 0; _i < ds_list_size(global.inv_list); _i++)
++    {
++        if (ds_list_find_value(global.inv_list, _i).num < 0)
++            _neg++;
++    }
++
++    return "food=" + string(global.val.food) + " milk=" + string(gnx_milk_count(4)) + " neg=" + string(_neg);
++}
++
++
++// F21, for {"assert": "fn"}: condition arg0 (an object) evaluated in mod arg1: 1 or 0
++function gnx_scn_cond(arg0, arg1)
++{
++    return scr_gnx_eval_condition(arg0, arg1) ? 1 : 0;
 +}
 +
 +
@@ -39081,7 +39204,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_items.gml
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
 +++ gml/gml_GlobalScript_s_gnx_items.gml
-@@ -0,0 +1,2046 @@
+@@ -0,0 +1,2074 @@
 +// GNX: mod items (items.json): registry, raid loot, inventory counts for quests
 +// (the functions are global, callable from any script)
 +
@@ -39186,7 +39309,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 +}
 +
 +
-+// the name an inventory or loot item shows: for a GNX-named item (gnx_item_own_name) in the player's language
 +// GNX-BP: the blueprint sprite of mod cell arg0 (h_type), from its cells.json "category", like the base game's
 +// colours: standard tabs blue, big / XL / underground red, tentacle green, b_other the special print. -1 for
 +// vanilla cells and unknown h_types (the game's own h_type ranges then decide; they made every mod cell marble).
@@ -39226,6 +39348,35 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 +}
 +
 +
++// F21: milk of grade arg0 (0-4) in the inventory; arg0 -1 counts every grade
++function gnx_milk_count(arg0)
++{
++    var _n = 0;
++
++    for (var _i = 0; _i < ds_list_size(global.inv_list); _i++)
++    {
++        var _it = ds_list_find_value(global.inv_list, _i);
++
++        if (_it.item_type == 4 && (arg0 == -1 || _it.index == arg0))
++            _n += _it.num;
++    }
++
++    return _n;
++}
++
++
++// F21: adds arg1 milk of grade arg0; a negative arg1 takes milk out, at most what there is (the game's own stack
++// add would put a negative stack in the inventory when there is none of that grade)
++function gnx_milk_add(arg0, arg1)
++{
++    var _n = (arg1 < 0) ? -min(-arg1, gnx_milk_count(arg0)) : arg1;
++
++    if (_n != 0)
++        scr_add_milk_item(arg0, _n);
++}
++
++
++// the name an inventory or loot item shows: for a GNX-named item (gnx_item_own_name) in the player's language
 +function gnx_item_name(arg0)
 +{
 +    return gnx_item_own_name(arg0) ? gnx_tr(arg0.item_name) : arg0.item_name;
@@ -44666,7 +44817,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 diff -uN gml_138/gml_GlobalScript_s_gnx_nest.gml gml/gml_GlobalScript_s_gnx_nest.gml
 --- gml_138/gml_GlobalScript_s_gnx_nest.gml
 +++ gml/gml_GlobalScript_s_gnx_nest.gml
-@@ -0,0 +1,1690 @@
+@@ -0,0 +1,1711 @@
 +// GNX: nest features: floor edit and copy, save slots, prison sort, mod birth list
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -45255,6 +45406,27 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_nest.gml gml/gml_GlobalScript_s_gnx_nest
 +function gnx_slot_off(arg0)
 +{
 +    return variable_struct_exists(arg0.slot_data, "gnx_off") && arg0.slot_data.gnx_off;
++}
++
++
++// F21: true when cell arg0 (an obj_slot) has cells.json "scene_requires" and one of them does not hold: it calls
++// no monster then, as if turned off. Read only when the cell is about to call (every 4-6 s), never per frame.
++function gnx_scene_blocked(arg0)
++{
++    var _rc = ds_map_find_value(global.cell_registry, arg0.slot_data.h_type);
++
++    if (!is_struct(_rc) || !variable_struct_exists(_rc, "gnx_scene_requires"))
++        return false;
++
++    var _mod = variable_struct_exists(_rc, "mod_name") ? _rc.mod_name : "";
++
++    for (var _i = 0; _i < array_length(_rc.gnx_scene_requires); _i++)
++    {
++        if (!scr_gnx_eval_condition(_rc.gnx_scene_requires[_i], _mod))
++            return true;
++    }
++
++    return false;
 +}
 +
 +
@@ -48843,7 +49015,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_quests.gml
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,2304 @@
+@@ -0,0 +1,2355 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -49255,7 +49427,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +/// (scr_gnx_eval_condition), which test T28 checks. A new type goes in both lists and gets its function.
 +function gnx_cond_types()
 +{
-+    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "has_item", "floor_gte", "tower_floor_gte", "tower_floor_every", "tower_climbed_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count", "chance", "event_equals", "and", "or"];
++    return ["state_equals", "state_gte", "state_lte", "day_gte", "day_every", "stage_discovered", "stage_cleared", "last_raid", "class_unlocked", "boss_captured", "cell_built", "cell_occupied", "unit_count", "raid_won", "gold_gte", "food_gte", "milk_gte", "has_item", "floor_gte", "tower_floor_gte", "tower_floor_every", "tower_climbed_gte", "on_map", "map_visited", "map_unlocked", "cell_count", "build_count", "chance", "event_equals", "and", "or"];
 +}
 +
 +
@@ -49263,18 +49435,16 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +/// condition type. The cell conditions' h_type / category rule is checked on its own.
 +function gnx_cond_required(arg0)
 +{
++    // the stock and floor counts need only "value" (tower ones: GNX-TOWER, Mav 1.5.4.5; food / milk: F21)
++    if (array_contains(["gold_gte", "food_gte", "milk_gte", "floor_gte", "tower_floor_gte", "tower_floor_every", "tower_climbed_gte"], arg0))
++        return ["value"];
++
 +    switch (arg0)
 +    {
 +        case "state_equals":
 +        case "state_gte":
 +        case "state_lte":
 +            return ["key", "value"];
-+        case "gold_gte":
-+        case "floor_gte":
-+        case "tower_floor_gte":
-+        case "tower_floor_every":  // GNX-TOWER (Mav 1.5.4.5)
-+        case "tower_climbed_gte":  // GNX-TOWER (Mav 1.5.4.5)
-+            return ["value"];
 +        case "stage_discovered":
 +            return ["stage"];
 +        case "stage_cleared":
@@ -49861,6 +50031,19 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +    return global.val.money >= arg0.value;
 +}
 +
++// condition "food_gte" (scr_gnx_eval_condition), F21: {"type": "food_gte", "value": 50}
++function gnx_condition_food_gte(arg0, arg1, arg2, arg3)
++{
++    return global.val.food >= arg0.value;
++}
++
++// condition "milk_gte" (scr_gnx_eval_condition), F21: {"type": "milk_gte", "value": 3, "grade": 2}: milk of that
++// grade (0-4) in the inventory; without "grade", every grade counts
++function gnx_condition_milk_gte(arg0, arg1, arg2, arg3)
++{
++    return gnx_milk_count(variable_struct_exists(arg0, "grade") ? floor(gnx_json_num(arg0.grade, -1)) : -1) >= arg0.value;
++}
++
 +// condition "has_item" (scr_gnx_eval_condition): {"type": "has_item", "item": "MOON SHARD", "value": 3}: at least that many in the inventory
 +function gnx_condition_has_item(arg0, arg1, arg2, arg3)
 +{
@@ -50096,6 +50279,47 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +}
 +
 +
++// side effects "give_item" / "take_item" (arg1) of mod arg2: {"type": "give_item", "item": "MOON SHARD", "amount": 2}
++// puts mod items into the inventory, take_item takes them out (as many as there are)
++function gnx_se_give_take_item(arg0, arg1, arg2)
++{
++    var _sit = variable_struct_exists(arg0, "item") ? gnx_item_resolve(arg0.item, arg2) : -1;
++    var _san = variable_struct_exists(arg0, "amount") ? max(0, floor(gnx_json_num(arg0.amount, 1))) : 1;
++
++    if (_sit == -1)
++        gnx_report_mod_error(arg1 + " without a known \"item\": skipped");
++    else if (arg1 == "give_item")
++        scr_add_item(scr_set_item_data(_sit, _san, 0));
++    else
++        gnx_item_take(_sit, _san);
++}
++
++
++// F21: side effect "add_milk": {"type": "add_milk", "grade": 2, "amount": 3}; a negative amount takes milk
++function gnx_se_add_milk(arg0)
++{
++    var _mg = variable_struct_exists(arg0, "grade") ? floor(gnx_json_num(arg0.grade, -1)) : -1;
++    var _ma = variable_struct_exists(arg0, "amount") ? floor(gnx_json_num(arg0.amount, 1)) : 1;
++
++    if (_mg < 0 || _mg > 4)
++        gnx_report_mod_error("add_milk needs a \"grade\" from 0 to 4: skipped");
++    else
++        gnx_milk_add(_mg, _ma);
++}
++
++
++// F21: side effect "unlock_prop" of mod arg1: {"type": "unlock_prop", "prop_id": "iron_candle"}, as the reward "prop"
++function gnx_se_unlock_prop(arg0, arg1)
++{
++    var _upid = gnx_prop_resolve_id(gnx_opt(arg0, "prop_id", undefined), arg1);
++
++    if (_upid == -1)
++        gnx_report_mod_error("unlock_prop without a known \"prop_id\": skipped");
++    else
++        scr_add_item(scr_set_item_data(7, _upid, 0));
++}
++
++
 +// GNX-EVENT: a cell trigger's context ({ name, source, payload, observer }) is global.gnx_event_ctx
 +function scr_gnx_apply_side_effects(arg0, arg1)
 +{
@@ -50128,21 +50352,20 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +                break;
 +            
 +            case "add_food":
-+                global.val.food += _se.amount;
++                global.val.food = max(0, global.val.food + _se.amount);  // F21: a negative amount stops at 0
++                break;
++
++            case "add_milk":  // F21: {"type": "add_milk", "grade": 2, "amount": 3}; a negative amount takes milk
++                gnx_se_add_milk(_se);
++                break;
++
++            case "unlock_prop":  // F21: {"type": "unlock_prop", "prop_id": "iron_candle"}, as the reward "prop"
++                gnx_se_unlock_prop(_se, arg1);
 +                break;
 +
 +            case "give_item":  // {"type": "give_item", "item": "MOON SHARD", "amount": 2}: mod items into the inventory
 +            case "take_item":  // {"type": "take_item", "item": "MOON SHARD", "amount": 2}: out of it (as many as there are)
-+                var _sit = variable_struct_exists(_se, "item") ? gnx_item_resolve(_se.item, arg1) : -1;
-+                var _san = variable_struct_exists(_se, "amount") ? max(0, floor(gnx_json_num(_se.amount, 1))) : 1;
-+
-+                if (_sit == -1)
-+                    gnx_report_mod_error(_type + " without a known \"item\": skipped");
-+                else if (_type == "give_item")
-+                    scr_add_item(scr_set_item_data(_sit, _san, 0));
-+                else
-+                    gnx_item_take(_sit, _san);
-+
++                gnx_se_give_take_item(_se, _type, arg1);
 +                break;
 +            
 +            case "unlock_cell":
@@ -84277,11 +84500,11 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  _base_array = global.unlock.t_utility;
 -                _button_group = UnknownEnum.Value_17;
 +                _button_group = 17;
-+                _set = true;
-+            }
-+        }
-+    }
-+    
+                 _set = true;
+             }
+         }
+     }
+     
 +    // POPRAWKA: cele XL (kategoria xl_breed) nie byly tu obslugiwane - unlock_cell / blueprint ich nie dodawal
 +    if (!_set)
 +    {
@@ -84315,11 +84538,11 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +                array_push(global.unlock.ug_breed, arg0);
 +                _base_array = global.unlock.ug_breed;
 +                _button_group = 97;
-                 _set = true;
-             }
-         }
-     }
-     
++                _set = true;
++            }
++        }
++    }
++    
 +    if (!_set)
 +    {
 +        var _ulog = gnx_log_open();
@@ -85155,11 +85378,11 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +        if (_gnx_home != -1)
 +            _slot_pos[1] = _gnx_home;
 +    }
-     
++    
 +    // POPRAWKA (GNX): klasa z "only_listed_cells" zostaje w miejscu, jesli cel jej nie wymienia
 +    if (_set_mon && !gnx_class_cell_listed_ok(_slot_pos[1].slot_data.h_type, _slot_pos[0].unit_data.class))
 +        _set_mon = false;
-+    
+     
 +    // GNX-UG: last guard: neither end of a transfer may be a cell the hobgoblins leave alone
 +    // F58: except a monster's child to be born out of a cell monsters join (gnx_join_carry_out)
 +    if (_set_mon && ((gnx_cell_no_transfer(_slot_pos[0].slot_data.h_type) && !gnx_join_carry_out(_slot_pos[0])) || gnx_cell_no_transfer(_slot_pos[1].slot_data.h_type)))
@@ -85192,7 +85415,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      
 -    if (_carry != -1 && (global.val.mon_num[UnknownEnum.Value_1] - global.val.nest_num[2]) > 1)
 +    if (global.gnx_debug_verbose && _carry != -1)
-     {
++    {
 +        var _dbgs = gnx_log_open();
 +        gnx_log_write(_dbgs, "[DBG-SPAWN] carry found. mon_num[1]=" + string(global.val.mon_num[1]) + " nest_num[2]=" + string(global.val.nest_num[2]) + " avail=" + string(global.val.mon_num[1] - global.val.nest_num[2]) + "\n");
 +        gnx_log_close(_dbgs);
@@ -85202,7 +85425,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +    var _ctype = (_carry != -1) ? gnx_carry_type_pick(id) : -1;
 +
 +    if (_carry != -1 && _ctype != -1)
-+    {
+     {
 +        slot_data.gnx_carry_type = gnx_mon_type_name(_ctype);  // the second carrier (scr_slot_carry_load) is the same type; by name, so a renumbering keeps it
          var _x = floor(x + (image_xscale * 0.5));
          var _y = y;
@@ -85702,18 +85925,22 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _num = array_length(h_unit_list);
      
      if (_num < slot_data.max_mon_num && !slot_data.carry)
-@@ -2308,7 +3046,9 @@
+@@ -2308,7 +3046,13 @@
          if (slot_data.h_wait <= 0)
          {
              slot_data.h_wait = irandom_range(240, 360);
 -            var _ar = scr_mon_find_placement();
++
++            if (gnx_scene_blocked(id))  // F21: its scene_requires do not hold: call nobody this time
++                exit;
++
 +            // GNX-FIX (audit 26, 27): whether this call can send wandering monsters goes to the availability
 +            // check of scr_mon_find_placement (gnx_free_mask) as an argument, not through a global
 +            var _ar = scr_mon_find_placement(arg0);
              
              if (_ar != -1)
              {
-@@ -2322,13 +3062,22 @@
+@@ -2322,13 +3066,22 @@
                  {
                      with (obj_mon)
                      {
@@ -85738,7 +85965,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                              break;
                          }
                      }
-@@ -2340,7 +3089,7 @@
+@@ -2340,7 +3093,7 @@
                      var _y = y;
                      var _door = -1;
                      
@@ -85747,7 +85974,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                      {
                          _door = scr_find_nearest_door(_x, _y, _floor);
                      }
-@@ -2420,17 +3169,21 @@
+@@ -2420,17 +3173,21 @@
          
          if (unit_data.scr_wait >= 240)
          {
@@ -85773,7 +86000,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      var _floor = arg0.slot_data.slot_floor;
      var _pos = ds_list_find_index(global.slot_list[_floor], arg0);
      var _start_pos = max(0, _pos - (arg1 * 2));
-@@ -2446,8 +3199,21 @@
+@@ -2446,8 +3203,21 @@
          var _c_pos = _start_pos + i;
          var _slot_id = ds_list_find_value(global.slot_list[_floor], _c_pos);
          
@@ -85791,13 +86018,13 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +            if (arg2 != -1 && gnx_cell_has_mon_rules(_slot_id) && gnx_cell_place_for_type(_slot_id, arg2) == -1)
 +                continue;
 +
-+            if (gnx_slot_off(_slot_id))  // GNX-OFF
++            if (gnx_slot_off(_slot_id) || gnx_scene_blocked(_slot_id))  // GNX-OFF, F21 scene_requires
 +                continue;
 +            
              var _num = array_length(_slot_id.h_unit_list);
              
              if (abs(_pos - _c_pos) < _slot_dist)
-@@ -2456,7 +3222,7 @@
+@@ -2456,7 +3226,7 @@
                  
                  switch (_slot_id.slot_data.h_type)
                  {
@@ -85806,7 +86033,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          _check = true;
                          
                          if (_num == 1)
-@@ -2467,10 +3233,10 @@
+@@ -2467,10 +3237,10 @@
                          
                          break;
                      
@@ -85819,7 +86046,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          {
                              _slot_dist = abs(_pos - _c_pos);
                              _target_id = _slot_id;
-@@ -2478,10 +3244,10 @@
+@@ -2478,10 +3248,10 @@
                          
                          break;
                      
@@ -85832,7 +86059,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                          {
                              _slot_dist = abs(_pos - _c_pos);
                              _target_id = _slot_id;
-@@ -2509,7 +3275,7 @@
+@@ -2509,7 +3279,7 @@
  {
      var _exists = false;
      
@@ -85841,7 +86068,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          _exists = true;
      
      if (_exists)
-@@ -2521,13 +3287,19 @@
+@@ -2521,13 +3291,19 @@
  
  function scr_check_frog_unit_swap(arg0)
  {
@@ -85862,7 +86089,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0 && _unit_data.preg == -1 && !_unit_data.milk)
-@@ -2535,7 +3307,7 @@
+@@ -2535,7 +3311,7 @@
              
              break;
          
@@ -85871,7 +86098,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0 && _unit_data.preg == -1 && !_unit_data.milk)
-@@ -2543,7 +3315,7 @@
+@@ -2543,7 +3319,7 @@
              
              break;
          
@@ -85880,7 +86107,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0)
-@@ -2558,7 +3330,7 @@
+@@ -2558,7 +3334,7 @@
              
              break;
          
@@ -85889,7 +86116,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              _slot = true;
              
              if (floor(_unit_data.preg_c) == 0)
-@@ -2573,12 +3345,28 @@
+@@ -2573,12 +3349,28 @@
              
              break;
          
@@ -85919,7 +86146,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      if (!_slot && slot_data.allow_preg)
      {
          if (floor(_unit_data.preg_c) == 0 && _unit_data.preg == -1)
-@@ -2587,7 +3375,7 @@
+@@ -2587,7 +3379,7 @@
      
      if (_scr_check != -1)
      {
@@ -85928,7 +86155,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          var _floor = slot_data.slot_floor;
          var _h_type = slot_data.h_type;
          var _pos = ds_list_find_index(global.slot_list[_floor], id);
-@@ -2602,7 +3390,7 @@
+@@ -2602,7 +3394,7 @@
              var _c_pos = _start_pos + i;
              var _slot_id = ds_list_find_value(global.slot_list[_floor], _c_pos);
              
@@ -85937,7 +86164,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  i = _dist;
                  _frog = true;
-@@ -2623,8 +3411,8 @@
+@@ -2623,8 +3415,8 @@
                  ds_list_set(global.unit_list, _swap_pos, -1);
                  scr_insert_unit_to_list(_unit_data, _swap_pos, -1);
                  var _button = scr_reset_single_unit_window(_swap_pos);
@@ -85948,7 +86175,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
                  scr_create_slot_head(true, id);
                  scr_swap_emitter(x + round(image_xscale * 0.5), y - 30, false);
                  scr_swap_emitter(_button.x, _button.y, true);
-@@ -2641,7 +3429,7 @@
+@@ -2641,7 +3433,7 @@
      var _class = arg0.class;
      var _same_check = false;
      
@@ -85957,7 +86184,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          _hold_pos = obj_control.hold_id.button_num;
      
      for (var i = 0; i < _num; i++)
-@@ -2662,14 +3450,14 @@
+@@ -2662,14 +3454,14 @@
          {
              var _pris_unit = ds_list_find_value(global.unit_list, i);
              
@@ -85974,7 +86201,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
      return _swap_pos;
  }
  
-@@ -2681,18 +3469,27 @@
+@@ -2681,18 +3473,27 @@
      var _class = arg0.class;
      var _same_check = false;
      var _tent = false;
@@ -86005,7 +86232,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          {
              _swap_pos = i;
              i = _num;
-@@ -2700,13 +3497,13 @@
+@@ -2700,13 +3501,13 @@
          }
      }
      
@@ -86021,7 +86248,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  _swap_pos = i;
                  i = _num;
-@@ -2725,7 +3522,7 @@
+@@ -2725,7 +3526,7 @@
      var _class = arg0.class;
      var _same_check = false;
      
@@ -86030,7 +86257,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          _hold_pos = obj_control.hold_id.button_num;
      
      for (var i = 0; i < _num; i++)
-@@ -2746,7 +3543,7 @@
+@@ -2746,7 +3547,7 @@
          {
              var _pris_unit = ds_list_find_value(global.unit_list, i);
              
@@ -86039,7 +86266,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              {
                  _swap_pos = i;
                  i = _num;
-@@ -2773,23 +3570,30 @@
+@@ -2773,23 +3574,30 @@
          }
          else
          {
@@ -86076,7 +86303,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
      
-@@ -2804,23 +3608,30 @@
+@@ -2804,23 +3612,30 @@
          }
          else
          {
@@ -86113,7 +86340,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
          }
      }
  }
-@@ -2832,67 +3643,94 @@
+@@ -2832,67 +3647,94 @@
      
      switch (arg0.slot_data.slot_type)
      {
@@ -86230,7 +86457,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
              break;
      }
      
-@@ -2929,35 +3767,167 @@
+@@ -2929,35 +3771,167 @@
      ds_list_destroy(_new_list_1);
      ds_list_destroy(_new_list_2);
      
@@ -86240,8 +86467,9 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +    gnx_ug_swap_extra(arg0, arg1);
 +    var _ynew = gnx_ug_floor_offsets();
 +    
-+    with (obj_slot)
-+    {
+     with (obj_slot)
+     {
+-        if (slot_data.slot_floor == arg0)
 +        var _of = clamp(slot_data.slot_floor, 0, array_length(_yold) - 1);
 +        // ? : picks the floor this slot ends up on (arg0 <-> arg1, others stay)
 +        var _nf = (_of == arg0) ? arg1 : ((_of == arg1) ? arg0 : _of);
@@ -86258,13 +86486,16 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +        
 +        // only monsters standing on a floor (the index must exist in the offset arrays)
 +        if (_of >= 0 && _of < array_length(_yold))
-+        {
+         {
+-            slot_data.slot_floor = arg1;
+-            y += (140 * (arg1 - arg0));
 +            var _nf = (_of == arg0) ? arg1 : ((_of == arg1) ? arg0 : _of);
 +            var _dy = _ynew[_nf] - _yold[_of];
 +            mon_data.mon_floor = _nf;
 +            y += _dy;
 +            mon_data.yto += _dy;
-+        }
+         }
+-        else if (slot_data.slot_floor == arg1)
 +    }
 +}
 +
@@ -86327,38 +86558,34 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
 +    var _n = global.val.floor + 1;
 +    var _need = array_create(_n, 0);
 +    
-     with (obj_slot)
-     {
--        if (slot_data.slot_floor == arg0)
++    with (obj_slot)
++    {
 +        var _f = slot_data.slot_floor;
 +        
 +        // && = and: GameMaker stops at the first false part, so h_type is only read where it exists
 +        if (_f >= 0 && _f < _n && variable_struct_exists(slot_data, "h_type") && slot_data.h_type != -1)
          {
--            slot_data.slot_floor = arg1;
--            y += (140 * (arg1 - arg0));
+-            slot_data.slot_floor = arg0;
+-            y += (-140 * (arg1 - arg0));
 +            var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
 +            
 +            if (_c != undefined && variable_struct_exists(_c.physical, "gnx_ug_extra"))
 +                _need[_f] = max(_need[_f], _c.physical.gnx_ug_extra);
          }
--        else if (slot_data.slot_floor == arg1)
-+    }
-+    
+     }
+     
+-    with (obj_mon)
 +    var _same = true;
 +    
 +    for (var i = 0; i < _n; i++)
 +    {
 +        if (_need[i] != gnx_floor_extra(i))
-         {
--            slot_data.slot_floor = arg0;
--            y += (-140 * (arg1 - arg0));
++        {
 +            _same = false;
 +            break;
-         }
-     }
-     
--    with (obj_mon)
++        }
++    }
++    
 +    if (_same)
 +        exit;
 +    
@@ -86413,7 +86640,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_function.gml gml/gml_GlobalScript_s_slo
  }
  
  function scr_slot_anim_base()
-@@ -2978,49 +3948,3 @@
+@@ -2978,49 +3952,3 @@
              bar_glow_rep = 0;
      }
  }

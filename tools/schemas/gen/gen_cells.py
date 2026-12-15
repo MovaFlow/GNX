@@ -178,11 +178,13 @@ cell = obj({
                           "monster_art": {"type": "object", "description": "Per monster type, loop and ej blocks."},
                           "prisoners": {"type": "array", "items": {"type": "object"}, "description": "In a cell with physical.prisoners: one object per seat, its loop, loop_solo and ej strips (or human_spr phase_2 / phase_3 / phase_loop_solo when the seat has human_spr); {} keeps a seat (guide 10.11)."}},
                           "patternProperties": {"^_": {}}, "additionalProperties": False}},
+    "sprite_variants": {"$ref": C + "sprite_variants"},
     "loop_base_weight": {"type": "number", "minimum": 0, "description": "How often the cell's own loop art is picked against its loop_variants; 0 = always a variant."},
     "sfx_type": d(S, "Sound set (guide 18.5)."),
     "tent_spr": ART, "milk_spr": ART, "infant_spr": ART, "band_spr": ART,
     "sprites": {"$ref": C + "sprites"},
     "triggers": TRIGGERS,
+    "scene_requires": {"description": "Conditions (one or a list) that must all hold for the cell to call a monster, so a scene starts. event_equals is refused.", "oneOf": [{"$ref": C + "condition"}, {"type": "array", "items": {"$ref": C + "condition"}, "minItems": 1}]},
 }, "One cell, or a patch of a vanilla cell (guide 8, 12).",
     patternProperties={"^mon_spr_[a-z][a-z0-9_]*$": mon_spr, "^_": {}})  # _hob/_ogr/_pN, mon_spr_<type name> and its _pN
 

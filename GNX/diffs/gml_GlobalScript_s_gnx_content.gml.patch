@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7452 @@
+@@ -0,0 +1,7505 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1883,6 +1883,9 @@
 +            gnx_report_mod_error("Mod '" + arg1 + "': cell '" + _cn + "': monsters_join with physical.prisoners needs a tentacle seat (tent_loop) for the monsters to join; monsters_join ignored");
 +    }
 +    
++    // F21: "scene_requires": conditions that must hold for the cell to call a monster (a scene to start)
++    gnx_cell_scene_requires(arg0, _cell, arg1, "Mod '" + arg1 + "': cell '" + _cn + "'");
++
 +    ds_map_add(global.cell_registry, _h, _cell);
 +    var _log2 = gnx_log_open();
 +    gnx_log_write(_log2, "[GNX] cell sprites h=" + string(_h) + ":");
@@ -1909,6 +1912,56 @@
 +    gnx_log_write(_log, "[GNX] cell OK: h=" + string(_h) + " name=" + string(_cn) + " cat=" + string(_cat) + "\n");
 +    gnx_log_close(_log);
 +}
++
++// F21: puts cells.json entry arg0's "scene_requires", when it has a usable one, on registry cell arg1 as
++// gnx_scene_requires. arg2 = the mod's folder, arg3 = label for messages
++function gnx_cell_scene_requires(arg0, arg1, arg2, arg3)
++{
++    if (!variable_struct_exists(arg0, "scene_requires"))
++        return;
++
++    var _sreq = gnx_cell_parse_scene_requires(arg0.scene_requires, arg2, arg3);
++
++    if (_sreq != undefined)
++        arg1.gnx_scene_requires = _sreq;
++}
++
++
++// F21: checks a cell's "scene_requires" (one condition or a list) at load and resolves the names in it. Returns
++// the list, or undefined (a mod error) when it is no condition list or uses event_equals, which has no event here.
++// arg1 = the mod's folder, arg2 = label for messages
++function gnx_cell_parse_scene_requires(arg0, arg1, arg2)
++{
++    var _list = is_struct(arg0) ? [arg0] : arg0;
++
++    if (!is_array(_list) || array_length(_list) == 0)
++    {
++        gnx_report_mod_error(arg2 + ": scene_requires must be a list of conditions like {\"type\": \"food_gte\", \"value\": 10}; ignored");
++        return undefined;
++    }
++
++    var _bad = gnx_variant_rejected(_list, { event_equals: "a scene check has no event to read" });
++
++    if (_bad != "")
++    {
++        gnx_report_mod_error(arg2 + ": scene_requires cannot use \"" + _bad + "\" (a scene check has no event to read); ignored");
++        return undefined;
++    }
++
++    for (var _i = 0; _i < array_length(_list); _i++)
++    {
++        if (!is_struct(_list[_i]) || !variable_struct_exists(_list[_i], "type") || gnx_cond_required(_list[_i].type) == undefined)
++        {
++            gnx_report_mod_error(arg2 + ": scene_requires[" + string(_i) + "] is not a condition with a known type; scene_requires ignored");
++            return undefined;
++        }
++
++        scr_gnx_resolve_condition_refs(_list[_i], arg1);
++    }
++
++    return _list;
++}
++
 +
 +// scr_gnx_register_cell: the cell's h_type (a bad one is a mod error and the cell gets its hashed id)
 +function gnx_cell_id(arg0, arg1)

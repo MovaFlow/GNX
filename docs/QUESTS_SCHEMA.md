@@ -197,6 +197,8 @@ stopped the game on a missing key when the condition was checked).
 | `state_lte` | **`key`**, **`value`** | mod save state key <= value |
 | `unit_count` | `class` (optional), `value` (default 1) | with `class`: captives of that class in the prison >= value (captives in cells are not counted). Without `class`: your monsters (goblins, hobgoblins, ogres, tentacles and troops) >= value |
 | `gold_gte` | **`value`** | `global.val.money >= value` |
+| `food_gte` | **`value`** | food >= value (new in 1.6.1) |
+| `milk_gte` | **`value`**, `grade` (0-4) | milk of that grade in the inventory >= value; without `grade`, every grade counts (new in 1.6.1) |
 | `day_gte` | `value` (default 1) | the day counter (shown under the clock) >= value |
 | `day_every` | `value` (default 1), `offset` (default 0) | the day is a multiple of `value` (after subtracting `offset`): `{"value": 7}` on days 7, 14, 21...; `{"value": 1}` every day. Meant for the `day_start` hook |
 | `has_item` | **`item`**, `value` (default 1) | the inventory holds at least `value` of that mod item (items.json; `"NAME"` of the quest's mod or `"mod.NAME"`) |
@@ -241,9 +243,11 @@ and ignores `value` in `cell_occupied`.
 |------|--------|--------|
 | `set_state` | `key`, `value` | sets mod save state key to value |
 | `add_gold` | `amount` | adds gold |
-| `add_food` | `amount` | adds food |
+| `add_food` | `amount` | adds food; a negative `amount` takes food, never below 0 (since 1.6.1; before, food could go negative) |
+| `add_milk` | **`grade`** (0-4), `amount` (default 1) | adds milk of that grade; a negative `amount` takes milk, at most what there is (new in 1.6.1) |
 | `give_item` | `item`, `amount` (default 1) | puts that many of a mod item (items.json) into the inventory |
 | `take_item` | `item`, `amount` (default 1) | takes that many out (as many as there are) |
+| `unlock_prop` | **`prop_id`** | unlocks a prop in the customization menu, as the reward `prop` does: `"iron_candle"` of your mod or `"other_mod.iron_candle"` (new in 1.6.1) |
 | `unlock_cell` | `h_type` (string ref or int) | unlocks cell in build menu |
 | `unlock_class` | `class` (string ref or int) | unlocks the class: saved, and shared by every map like the game's own unlocks. On its own it changes nothing in raids; gate a `raid_spawns` entry on it with `"condition": {"type": "class_unlocked", "class": "my_mod.NAME"}` so the class only appears once unlocked |
 | `allow_floors` | `floors` (int) | the raid shop sells floors up to that count on this map without the Tower's conditions (at most 10; only raises it; saved with the map). For a map with no Tower; `map_start.floors_allowed` sets it from the start. New in 1.6.1 |

@@ -6846,7 +6846,35 @@ Two side effects act on a `target`: `"slot"` (default, the cell running the trig
 
 `one_of` runs the side effects of one option, picked at random: an option with `"weight": 3` comes three times as often as one with the default 1, and `0` turns it off. Together with `chance` it makes a cell less predictable.
 
-### 29.6 Seeing events
+### 29.6 Cells that use up and make resources
+
+New in 1.6.1. `scene_requires` holds a cell's scene back until its conditions hold, and the cell's triggers can then pay for the scene and give something back:
+
+```json
+{
+  "name": "MILK BAR",
+  "scene_requires": [ { "type": "has_item", "item": "SWEET HERB" } ],
+  "triggers": {
+    "on_scene_start": [ { "side_effects": [
+      { "type": "take_item", "item": "SWEET HERB" },
+      { "type": "add_food", "amount": -5 }
+    ] } ],
+    "on_scene_end": [ { "side_effects": [
+      { "type": "add_milk", "grade": 2, "amount": 3 }
+    ] } ]
+  }
+}
+```
+
+**What this example does:** the MILK BAR calls no monster while the inventory has no SWEET HERB. Each scene then uses one herb and 5 food when it starts and gives 3 grade-2 milk when it ends.
+
+- `scene_requires` is one condition or a list of them (QUESTS_SCHEMA.md, Condition types), checked in your mod; all must hold. The cell checks them each time it is about to call a monster (every 4 to 6 seconds), and monsters leaving a DRINK cell do not pick it either. A scene already running goes on.
+- It works in the cells whose monsters walk in, like the ON/OFF row of the cell window (a captive is waiting, monsters come from the floor). Tentacle, underground and birth cells do not call monsters and ignore it.
+- The resource side effects work in quests too: `add_food` (a negative amount stops at 0), `add_milk` (`grade` 0-4), `give_item`, `take_item`, `add_gold`, `unlock_prop`. The conditions `food_gte`, `milk_gte`, `has_item` and `gold_gte` test the stock.
+- A cell's triggers run once per built cell of its type ([29.1](#291-how-a-trigger-runs)): keep `"from": "self"` (the default for `on_` keys) so each cell pays for its own scene.
+- The check has no event to read: `event_equals` in `scene_requires` is a mod error and `scene_requires` is ignored. `chance` works: it rolls at each check.
+
+### 29.7 Seeing events
 
 GNX DEBUG > EVENTS writes every event to the log ([3.5](#35-the-log-file-gnx_debugtxt)) as `[GNX-EVENT]` lines: its name, the source cell, its monster and how many triggers listen. Each `modify` logs the old and new value. When a mod loads, each of its triggers is logged as `[GNX] cell trigger cell=<name> hook=<event> from=<from> ...`.
 
