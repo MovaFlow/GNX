@@ -3605,6 +3605,34 @@ The older form is a list of four numbers in species order (goblin, hobgoblin, te
 
 If both are present, `birth_class` wins. Prefer it. GNX makes `birth_classes` four entries long and turns every entry that is not a number from 0 to 3, such as a class name, into 0, with a warning like `[GNX-WARN] class <id> birth_classes: 3 entries instead of 4 (entries are monster classes 0-3); now <list>`. Before 1.5 such a list crashed the game at birth.
 
+### 14.3.1 Breeding keys: always_preg, birth_class_by_father, birth_count, milk_by_father
+
+New in 1.6.1. Four class keys for breeding rules. Monster types are written by name: `goblin`, `hobgoblin` (or `hob`), `tentacle`, `ogre`, or a custom type ([§28](#28-custom-monster-types-monstersjson)).
+
+```json
+{
+  "name": "Bastet",
+  "preg_mon_type_override": "goblin",
+  "always_preg": true,
+  "birth_class_by_father": { "goblin": 0, "hob": 1, "ogre": 2, "tentacle": 3 },
+  "birth_count": { "min": 5, "max": 10, "chance": 25 },
+  "milk_lvl": 1,
+  "milk_by_father": { "hobgoblin": 1, "ogre": 2, "tentacle": -1 }
+}
+```
+
+**What this example does:** every pregnancy succeeds; every child is a goblin, whose troop type follows the father (a hobgoblin father gives troop 1, an ogre father troop 2); each birth gives 5 children, then a 6th at 25 %, a 7th at 25 % and so on up to 10 (the first failed roll ends it); her milk is level 1, level 2 after a hobgoblin and level 3 after an ogre.
+
+| Key | What it means | Type | Default |
+|---|---|---|---|
+| `always_preg` | `true`: every pregnancy roll succeeds, as the game's Morrigan. | true / false | `false` |
+| `birth_class_by_father` | Monster type of the father -> troop type 0–3 of the child. Checked before `birth_class` ([14.2](#142-birth_class-which-troop-the-child-joins)), which still decides for a father the table does not list. The father is the monster that made her pregnant, kept even when `preg_mon_type_override` changes the child's type; in a tentacle or underground cell he is the tentacle. | object | none |
+| `birth_count` | Children per birth: a number, or `{ "min", "max", "chance" }`: `min` children, then each next one up to `max` with `chance` % (the first failed roll ends it). 1–20. How many births she has is still `preg_c_override` ([14.1](#141-pregnancy-preg_c_override-and-preg_mon_type_override)). The birth animation and the newborn's prop show once. | number or object | 1 |
+| `milk_by_father` | Monster type of the father -> an offset (-4 to 4) added to her milk level (`milk_lvl`), kept in 0–4. The father of her current pregnancy, or of the last one once she has given birth; none before her first pregnancy. | object | none |
+
+- These keys are for mod classes (class ID 14 and up). `birth_class_by_father`, like `birth_class`, is not read for the game's own classes.
+- A save from before 1.6.1 has no father on a pregnancy already running: that child takes `birth_class`.
+
 ### 14.4 birth_spr: birth animations
 
 At a birth the game draws a birth sprite over the cell (the newborn appearing). `birth_spr` replaces it for your class in these vanilla cells (example in [§14](#14-pregnancy-and-birth)); missing keys use the vanilla sprite.

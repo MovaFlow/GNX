@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7290 @@
+@@ -0,0 +1,7446 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -3676,7 +3676,10 @@
 +function gnx_mon_birth(arg0, arg1)
 +{
 +    var _before = global.val.nest_num[0];
-+    scr_mon_birth(arg0, arg1);
++    var _kids = gnx_birth_count(arg0);  // F66: birth_count, 1 by default
++
++    repeat (_kids)
++        scr_mon_birth(arg0, arg1);
 +    
 +    // > = greater than: the nest grew
 +    if (global.val.nest_num[0] > _before)
@@ -5143,6 +5146,9 @@
 +        else
 +            _rclass.gnx_milk_lvl = floor(gnx_json_num_in(_mlv, 1, 0, 4, "class " + arg1 + "." + _class_name, "milk_lvl"));
 +    }
++    // F66: breeding keys (always_preg, birth_class_by_father, birth_count, milk_by_father): gnx_class_parse_breed
++    gnx_class_parse_breed(arg0, "class " + arg1 + "." + _class_name, _rclass);
++
 +    // GNX-SELL: "sell_lvl" = the lowest level at which the raid trader buys a captive of this class, 0-7; -1 = never
 +    // (also not in the trader's "sell all"). Without it: special classes from level 6, the others at any level
 +    // (gnx_can_sell). A number only: JSON true / false arrive as 1 / 0 and would read as levels
@@ -5387,6 +5393,15 @@
 +        // GNX-SELL: the same for sell_lvl
 +        if (variable_struct_exists(arg0, "sell_lvl"))
 +            _prov.gnx_sell_lvl = true;
++
++        // F66: the breeding keys given again replace the earlier definition's
++        var _brk = [["always_preg", "gnx_always_preg"], ["birth_class_by_father", "gnx_bc_father"], ["birth_count", "gnx_birth_count"], ["milk_by_father", "gnx_milk_father"]];
++
++        for (var _bk = 0; _bk < array_length(_brk); _bk++)
++        {
++            if (variable_struct_exists(arg0, _brk[_bk][0]))
++                variable_struct_set(_prov, _brk[_bk][1], true);
++        }
 +
 +        // GNX-ART: _condk tests JSON keys, and monster_art lands in this field: without this the base's map would overwrite it
 +        if (variable_struct_exists(arg0, "monster_art") && variable_struct_exists(_rclass, "mon_sprite_swap"))
@@ -5807,6 +5822,26 @@
 +    
 +    // -2 = "lvl": her own level (? : picks the first value when the test is true, else the second)
 +    return (_rc.gnx_milk_lvl == -2) ? arg0.lvl : _rc.gnx_milk_lvl;
++}
++
++// F66: milk level arg1 of captive arg0 moved by her class's milk_by_father: the offset of the father of her current or last
++// pregnancy (gnx_preg_father), kept in 0-4. No key, no father, or a father the table does not list: arg1
++function gnx_milk_by_father(arg0, arg1)
++{
++    if (!is_struct(arg0))
++        return arg1;
++
++    var _rc = ds_map_find_value(global.class_registry, arg0.class);
++
++    if (!is_struct(_rc) || !variable_struct_exists(_rc, "gnx_milk_father"))
++        return arg1;
++
++    var _f = gnx_preg_father(arg0);
++
++    if (_f == "" || !variable_struct_exists(_rc.gnx_milk_father, _f))
++        return arg1;
++
++    return clamp(arg1 + variable_struct_get(_rc.gnx_milk_father, _f), 0, 4);
 +}
 +
 +
@@ -7275,6 +7310,127 @@
 +        if (ds_map_exists(arg0, _keys[k]) && ds_map_find_value(arg0, _keys[k]) == arg3)
 +            ds_map_delete(arg0, _keys[k]);
 +    }
++}
++
++
++// F66: the breeding keys of class JSON arg0 (arg1 = who, for errors) into registry entry arg2:
++//   always_preg: true            every pregnancy roll succeeds (as Morrigan, class 12)
++//   birth_class_by_father: {type: troop 0-3}   the newborn's troop type by the father's monster type, before birth_class
++//   birth_count: n | {min, max, chance}         children per birth: min, then each next one up to max with chance %
++//   milk_by_father: {type: offset}              milk level + the offset of the father's type (kept in 0-4)
++// Types are names ("goblin", "hobgoblin", "tentacle", "ogre", or a custom type), checked when used; a bad value is a mod error.
++function gnx_class_parse_breed(arg0, arg1, arg2)
++{
++    if (variable_struct_exists(arg0, "always_preg"))
++        arg2.gnx_always_preg = gnx_json_bool(arg0.always_preg, false, arg1, "always_preg");
++
++    var _tables = [["birth_class_by_father", "gnx_bc_father", 0, 3], ["milk_by_father", "gnx_milk_father", -4, 4]];
++
++    for (var t = 0; t < array_length(_tables); t++)
++    {
++        var _key = _tables[t][0];
++
++        if (!variable_struct_exists(arg0, _key))
++            continue;
++
++        var _src = variable_struct_get(arg0, _key);
++
++        if (!is_struct(_src))
++        {
++            gnx_report_mod_error(arg1 + ": " + _key + " must be an object of monster type -> number, such as {\"goblin\": 0, \"ogre\": 2}; ignored");
++            continue;
++        }
++
++        var _out = {};
++        var _names = variable_struct_get_names(_src);
++
++        for (var n = 0; n < array_length(_names); n++)
++        {
++            if (string_char_at(_names[n], 1) == "_")
++                continue;
++
++            var _v = gnx_json_num_in(variable_struct_get(_src, _names[n]), 0, _tables[t][2], _tables[t][3], arg1, _key + "." + _names[n]);
++            var _tn = string_lower(_names[n]);
++            _tn = (_tn == "hob") ? "hobgoblin" : _tn;  // the short name modders use
++            variable_struct_set(_out, _tn, floor(_v));
++        }
++
++        variable_struct_set(arg2, _tables[t][1], _out);
++    }
++
++    if (variable_struct_exists(arg0, "birth_count"))
++    {
++        var _bc = arg0.birth_count;
++
++        if (is_struct(_bc))
++        {
++            var _mn = variable_struct_exists(_bc, "min") ? floor(gnx_json_num_in(_bc.min, 1, 1, 20, arg1, "birth_count.min")) : 1;
++            var _mx = variable_struct_exists(_bc, "max") ? floor(gnx_json_num_in(_bc.max, _mn, 1, 20, arg1, "birth_count.max")) : _mn;
++            var _ch = variable_struct_exists(_bc, "chance") ? gnx_json_num_in(_bc.chance, 100, 0, 100, arg1, "birth_count.chance") : 100;
++            arg2.gnx_birth_count = { mn: _mn, mx: max(_mn, _mx), ch: _ch };
++        }
++        else
++        {
++            var _n1 = floor(gnx_json_num_in(_bc, 1, 1, 20, arg1, "birth_count"));
++            arg2.gnx_birth_count = { mn: _n1, mx: _n1, ch: 100 };
++        }
++    }
++}
++
++// F66: true when captive arg0 always gets pregnant: Morrigan (class 12), or a class with "always_preg": true
++function gnx_always_preg(arg0)
++{
++    if (!is_struct(arg0))
++        return false;
++
++    if (arg0.class == 12)
++        return true;
++
++    var _rc = ds_map_find_value(global.class_registry, arg0.class);
++    return is_struct(_rc) && variable_struct_exists(_rc, "gnx_always_preg") && _rc.gnx_always_preg;
++}
++
++// F66: the father of captive arg0's current or last pregnancy, as a type name ("" = none known): set where she gets
++// pregnant (gnx_preg_set_father), kept by name so a renumbering of custom types does not change him
++function gnx_preg_father(arg0)
++{
++    return (is_struct(arg0) && variable_struct_exists(arg0, "gnx_preg_father")) ? arg0.gnx_preg_father : "";
++}
++
++// F66: captive arg0 got pregnant by a monster of type arg1 (before preg_mon_type_override)
++function gnx_preg_set_father(arg0, arg1)
++{
++    if (is_struct(arg0))
++        arg0.gnx_preg_father = gnx_mon_type_name(arg1);
++}
++
++// F66: the troop type (0-3) newborn data arg0 gets from its mother's birth_class_by_father, -1 when it has none for
++// the father (the newborn data's gnx_father, older saves have none)
++function gnx_birth_class_by_father(arg0, arg1)
++{
++    if (!is_struct(arg1) || !variable_struct_exists(arg1, "gnx_bc_father") || !variable_struct_exists(arg0, "gnx_father"))
++        return -1;
++
++    var _f = arg0.gnx_father;
++    return (_f != "" && variable_struct_exists(arg1.gnx_bc_father, _f)) ? variable_struct_get(arg1.gnx_bc_father, _f) : -1;
++}
++
++// F66: how many children a birth of newborn data arg0 gives: its class's birth_count (min, then each next one up to
++// max on a chance roll, the first failed roll ends it), else 1
++function gnx_birth_count(arg0)
++{
++    var _rc = ds_map_find_value(global.class_registry, arg0.class);
++
++    if (!is_struct(_rc) || !variable_struct_exists(_rc, "gnx_birth_count"))
++        return 1;
++
++    var _b = _rc.gnx_birth_count;
++    var _n = _b.mn;
++
++    while (_n < _b.mx && random(100) < _b.ch)
++        _n++;
++
++    return _n;
 +}
 +
 +enum UnknownEnum
