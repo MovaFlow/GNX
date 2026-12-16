@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.6.1
 
 ### New Features
 
@@ -19,9 +19,7 @@
 - Cell timers and nearby milking (guide 29.1, 29.6): `triggers.every` runs side effects every N frames for each built cell, with or without a captive; the side effect `milk_nearby` milks the captives in the cells around it, as the tentacle CLEAN cleans them. Asked for by CBT_Survivor.
 - Monsters among a cell's layers (guide 9.4): a `physical.layers` entry `[14, placement]` draws that placement's monster at that point, behind or in front of the captive, and sets which of two monsters covers the other. Asked for by B-Imp.
 - Shrine food and DRINK for mod cells (guide 9.10): `food_every` gives food on a timer like R.SHRINE, `"like": "DRINK"` lets a standard cell work as a DRINK cell (goblins come to drink, food on leaving, milk refill, TRANSFER). Asked for by Pyrokine.
-- A mod cell with `physical.dirt_fix_inc` or `death_fix_inc` now gives the effect back when it is sold; before, it lasted until the game was reloaded.
 - Cells that use up and make resources (guide 29.6): a cell's `scene_requires` (conditions) holds its scene back until they hold, so a cell can need an item, food or milk to work. New side effects `add_milk` (by grade; a negative amount takes milk) and `unlock_prop`, new conditions `food_gte` and `milk_gte`, for cell triggers and quests. Asked for by Pyrokine.
-- `add_food` with a negative amount now stops at 0 food; before, food could go negative.
 - A mod cell's blueprint now has the colour of its build category, as in the base game (standard blue, big, XL and underground red, tentacle green, `b_other` special). Before, every mod cell showed the shrine marble. Asked about by PJ.
 - The `Mod loading problem(s)` box ends with the GNX and game versions (`GNX 1.6, game 1.40`), so a screenshot shows which builds it came from. Asked for by Dalith.
 - Breeding keys for classes: `always_preg` (every pregnancy succeeds, as Morrigan), `birth_class_by_father` (the child's troop type follows the father, also under `preg_mon_type_override`), `birth_count` (several children per birth, with a chance for each extra one) and `milk_by_father` (the milk level moves with the father's type). The father of a pregnancy is kept for classes that use these keys. Guide 14.3.1. Asked for by Thorgrom.
@@ -29,6 +27,9 @@
 
 ### Bug Fixes
 
+- A mod cell with `physical.dirt_fix_inc` or `death_fix_inc` now gives the effect back when it is sold; before, it lasted until the game was reloaded.
+- `add_food` with a negative amount now stops at 0 food; before, food could go negative.
+- A `\n` in dialog text now starts a new line in the textbox; before, the text after it was laid out wrong (mangled). Each line wraps by width as usual. Found by PP-Grafter.
 - `gnx_pack_strips.py` (and `build_mod.py`'s check) now packs the sprite folders of `props.json` and `items.json` too; it only read `cells.json` and `classes.json`, so a prop or item sprite given as a folder of frames stayed unpacked. Found by B-Imp.
 - The tutorial no longer stops after "Build a 'WALL 1' type cell." when a mod quest is in the quest list: its hidden next step waited for an empty list, so a mod quest added before or during the tutorial held it back for good. Fixed by Green.
 - A special class with no clothing map (`clothing_standard`, `clothing_big`, `clothing_tent`, `clothing_giant`) crashed the game in a vanilla captive cell (`clothing_standard not set before reading it`) or was drawn with vanilla code in big and tentacle cells. She is now kept out of every cell that draws the captive from her clothes, on every way in (drag, transfer, prison refill); cells that draw her themselves (`fixed`, `class_map`) or list her in `required_class` still take her. Reported by Dalith.

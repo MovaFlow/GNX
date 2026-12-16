@@ -26482,7 +26482,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13169 @@
+@@ -0,0 +1,13216 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -27676,6 +27676,53 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +        _qt += ((_qi > 0) ? "," : "") + string(ds_list_find_value(global.quest_list, _qi).quest_type);
 +
 +    return _qt;
++}
++
++
++// for {"assert": "fn"}: lays out dialog text arg0 in a real obj_text box (the textbox's own layout pass) and
++// returns "<lines>:<x of each line's first char, from the box's left>", e.g. "2:0,0".
++function gnx_scn_textbox_layout(arg0)
++{
++    var _res = "";
++
++    with (instance_create_depth(179, 162, -3010, obj_text))
++    {
++        scr_set_textbox_lang();
++        page = 0;
++        page_number = 0;
++        draw_char = 0;
++        char = ["", ""];
++        last_free_space = 0;
++        text_name = [];
++        text_spr = [];
++        text_ar = [];
++        ff = true;
++        last_blip = -1;
++        arrow = false;
++        wait = 0;
++        shift_y = 0;
++        scr_text("Test", 4, arg0);
++        scr_textbox_step();
++        var _n = line_break_num[0] + 1;
++        var _xs = "";
++        var _line = -1;
++
++        for (var _c = 0; _c < text_length[0]; _c++)
++        {
++            var _l = round((char_y[_c][0] - y) / max(1, line_sep));
++
++            if (_l != _line)
++            {
++                _line = _l;
++                _xs += ((_xs == "") ? "" : ",") + string(round(char_x[_c][0] - x));
++            }
++        }
++
++        _res = string(_n) + ":" + _xs;
++        instance_destroy();
++    }
++
++    return _res;
 +}
 +
 +
@@ -62839,7 +62886,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
  function scr_create_initials()
  {
      randomize();
-+    global.gnx_version = "1.6";
++    global.gnx_version = "1.6.1";
 +    global.gnx_accepted_versions = ["1.38", "1.39", "1.40"];
 +    global.val = {};
      global.val.sfx_vol = 0.5;
@@ -91935,7 +91982,76 @@ diff -uN gml_138/gml_GlobalScript_s_textbox_function.gml gml/gml_GlobalScript_s_
              page = 0;
              page_number = 0;
              draw_char = 0;
-@@ -222,9 +223,16 @@
+@@ -97,43 +98,57 @@
+         for (var i = 0; i < page_number; i++)
+         {
+             text_length[i] = string_length(text_ar[i]);
+-            
++            // GNX: a "\n" in the text (mod dialog JSON) forces a line break. Widths are
++            // measured on a copy where it is a space: string_width of a multi-line string
++            // returns its widest line, which broke the char-by-char layout.
++            var _meas = string_replace_all(text_ar[i], "\n", " ");
++
+             for (var c = 0; c < text_length[i]; c++)
+             {
+                 var _char_pos = c + 1;
+                 char[c][i] = string_char_at(text_ar[i], _char_pos);
+-                var _text_up_to_char = string_copy(text_ar[i], 1, _char_pos);
+-                var _current_text_w = string_width(_text_up_to_char) - string_width(char[c][i]);
+-                
++                var _text_up_to_char = string_copy(_meas, 1, _char_pos);
++                var _current_text_w = string_width(_text_up_to_char) - string_width(string_char_at(_meas, _char_pos));
++
++                if (char[c][i] == "\n")
++                {
++                    char[c][i] = " ";
++                    last_free_space = _char_pos + 1;
++                    line_break_pos[line_break_num[i]][i] = last_free_space;
++                    line_break_num[i]++;
++                    line_break_offset[i] = string_width(_text_up_to_char);
++                    continue;
++                }
++
+                 if (global.val.language == UnknownEnum.Value_9 || global.val.language == UnknownEnum.Value_2 || global.val.language == UnknownEnum.Value_3 || global.val.language == UnknownEnum.Value_1)
+                     last_free_space = _char_pos + 1;
+                 else if (char[c][i] == " ")
+                     last_free_space = _char_pos + 1;
+-                
++
+                 if ((_current_text_w - line_break_offset[i]) > line_width)
+                 {
+                     line_break_pos[line_break_num[i]][i] = last_free_space;
+                     line_break_num[i]++;
+-                    var _text_last_pos = string_copy(text_ar[i], 1, last_free_space);
+-                    var _last_free_space_string = string_char_at(text_ar[i], last_free_space);
++                    var _text_last_pos = string_copy(_meas, 1, last_free_space);
++                    var _last_free_space_string = string_char_at(_meas, last_free_space);
+                     line_break_offset[i] = string_width(_text_last_pos) - string_width(_last_free_space_string);
+                 }
+             }
+-            
++
+             for (var c = 0; c < text_length[i]; c++)
+             {
+                 var _char_pos = c + 1;
+                 var _text_x = x;
+                 var _text_y = y;
+-                var _text_up_to_char = string_copy(text_ar[i], 1, _char_pos);
++                var _text_up_to_char = string_copy(_meas, 1, _char_pos);
+                 var _current_text_w = string_width(_text_up_to_char) - string_width(char[c][i]);
+                 var _text_line = 0;
+-                
++
+                 for (var b = 0; b < line_break_num[i]; b++)
+                 {
+                     if (_char_pos >= line_break_pos[b][i])
+                     {
+-                        var _str_copy = string_copy(text_ar[i], line_break_pos[b][i], _char_pos - line_break_pos[b][i]);
++                        var _str_copy = string_copy(_meas, line_break_pos[b][i], _char_pos - line_break_pos[b][i]);
+                         _current_text_w = string_width(_str_copy);
+                         _text_line = b + 1;
+                     }
+@@ -222,9 +237,16 @@
              }
          }
          

@@ -1,9 +1,10 @@
 # GNX Modding Guide
 
-Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6, game version 1.40. Written by Mav. Quests have their own reference in `QUESTS_SCHEMA.md`; a step-by-step walkthrough is in `TUTORIAL.md`.
+Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1, game version 1.40. Written by Mav. Quests have their own reference in `QUESTS_SCHEMA.md`; a step-by-step walkthrough is in `TUTORIAL.md`.
 
 ## Contents
 
+- [New stuff (GNX 1.6.1)](#new-stuff-gnx-161)
 - [New stuff (GNX 1.6)](#new-stuff-gnx-16)
 - [New stuff (GNX 1.5.4)](#new-stuff-gnx-154)
 - [New stuff (GNX 1.5.3)](#new-stuff-gnx-153)
@@ -41,6 +42,26 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6, 
 - [Appendix A. Vanilla IDs and cell list](#appendix-a-vanilla-ids-and-cell-list)
 - [Appendix B. Troubleshooting](#appendix-b-troubleshooting)
 - [Appendix C. Old monster keys](#appendix-c-old-monster-keys)
+
+## New stuff (GNX 1.6.1)
+
+**In short:** what GNX 1.6.1 adds, in one place. Set `"min_gnx_version"` to `"1.6.1"` in a mod that uses any of this ([4.2](#42-the-version-check)): GNX 1.5.1 to 1.6 then refuse the mod and ask the player to update.
+
+| What | Details |
+|---|---|
+| Cells that need and make resources: `scene_requires`, side effects `add_milk`, `unlock_prop`, conditions `food_gte`, `milk_gte` | [29.6](#296-cells-that-use-up-and-make-resources) |
+| Cells that act on other cells: timers (`triggers.every`), `milk_nearby`, `send_captive` | [29.1](#291-how-a-trigger-runs), [29.6](#296-cells-that-use-up-and-make-resources) |
+| Shrine food (`food_every`) and DRINK cells (`"like": "DRINK"`) | [9.10](#910-advanced-vanilla-pattern-fields) |
+| Monsters among a cell's layers: `[14, placement]` | [9.4](#94-layers-what-gets-drawn) |
+| Squirt and splash per placement: `physical.place_fx` | [11.5](#115-independent-places) |
+| Item costs for cells: `item_price` | [8.8](#88-item_price-items-a-build-costs) |
+| Art that changes during play: conditional `sprite_replace`, `sprite_variants` | [5.10](#510-art-that-changes-during-play-conditions-and-sprite_variants) |
+| Cells left out of the build menu per map: `disabled_cells`; travel type `"none"`; `floors_allowed` / `allow_floors` | [21.5](#215-disabled_cells-cells-left-out-of-the-build-menu-on-a-map), [21.2](#212-map_info), [21.3](#213-map_start) |
+| `free_cells_when` frees a class kept to its own cells | [6.3](#63-core-fields) |
+| Breeding keys: `always_preg`, `birth_class_by_father`, `birth_count`, `milk_by_father` | [14.3.1](#1431-breeding-keys-always_preg-birth_class_by_father-birth_count-milk_by_father) |
+| Monster types that carry (TRANSFER) and patrol, `jobs`, `"mood": false` | [28.2](#282-keys), [28.5](#285-where-a-type-name-works) |
+| Music: `music.drop_vanilla` per track | [18.9](#189-music) |
+| Mod cell blueprints in the colour of their category; GNX and game versions in the mod error box | [8.4](#84-category-build-menu-tab-and-cell-size), [3.5](#35-the-log-file-gnx_debugtxt) |
 
 ## New stuff (GNX 1.6)
 
