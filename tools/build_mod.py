@@ -340,8 +340,8 @@ def main():
                 continue
             json_files[(role, rel)] = (rel, p)
     for (role, _), (rel, p) in json_files.items():
-        if role not in ("classes", "cells"):
-            continue  # only classes/cells reference packed sprites
+        if role not in ("classes", "cells", "props", "items"):
+            continue  # only these files hold "sprites" dicts the packer turns into strips
         data = load_json_loose(p)
         for label, key in find_unpacked(data):
             leftovers.append((rel, label, key))

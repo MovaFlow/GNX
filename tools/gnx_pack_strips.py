@@ -8,7 +8,7 @@ Usage:
     python gnx_pack_strips.py <mod_dir>
     python gnx_pack_strips.py <mod_dir> --dry-run
 
-Modifies classes.json and cells.json in-place.
+Modifies classes.json, cells.json, props.json and items.json (the files the manifest names) in-place.
 Original files are backed up as *.json.bak before modification.
 Strips are written to <mod_dir>/strips/.
 """
@@ -33,9 +33,10 @@ except ImportError:
 
 
 def find_json_files(mod_dir: Path, manifest: dict) -> dict[str, Path]:
-    """Return {role: path} for cells and classes JSON files listed in manifest."""
+    """Return {role: path} for the JSON files listed in manifest that can hold a "sprites" dict: cells, classes,
+    props and items (props and items were left out, so their sprite folders were never packed)."""
     found = {}
-    for role in ("cells", "classes"):
+    for role in ("cells", "classes", "props", "items"):
         v = manifest.get(role)
         # a file name or a list of them ("cells": ["cells1.json", "cells2.json"]); an inline object has no file to pack
         rels = [v] if isinstance(v, str) else [r for r in v if isinstance(r, str)] if isinstance(v, list) else []
@@ -321,14 +322,14 @@ def main():
     json_files = find_json_files(mod_dir, manifest)
     if not json_files:
         # Fallback: scan for cells.json / classes.json directly
-        for name in ("cells.json", "classes.json"):
+        for name in ("cells.json", "classes.json", "props.json", "items.json"):
             p = mod_dir / name
             if p.exists():
                 role = name.replace(".json", "")
                 json_files[role] = p
 
     if not json_files:
-        sys.exit("No cells.json or classes.json found (check manifest keys 'cells'/'classes').")
+        sys.exit("No cells.json, classes.json, props.json or items.json found (check the manifest keys).")
 
     strips_dir = mod_dir / "strips"
     if not args.dry_run:

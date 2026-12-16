@@ -167,6 +167,28 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (game / "GNX_mods" / "inline_roles" / "manifest.json").is_file()
 print("inline roles ok")
 
+# props.json and items.json sprites are packed too (B-Imp: only cells/classes were, a props sprite folder stayed unpacked)
+try:
+    from PIL import Image
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "props_pack"
+        (src / "sprites" / "potion").mkdir(parents=True)
+        for i in range(2):
+            Image.new("RGBA", (20, 20), (255, 0, 0, 255)).save(src / "sprites" / "potion" / f"{i}.png")
+        (src / "manifest.json").write_text(json.dumps({"mod_id": "props_pack", "name": "x", "version": "1", "compatible_game_versions": ["1.40"],
+                                                       "cells": "cells.json", "props": "props.json"}), encoding="utf-8")
+        (src / "cells.json").write_text("[]", encoding="utf-8")  # a cells file, so the packer does not fall back to scanning
+        (src / "props.json").write_text(json.dumps({"sprites": {"potion": {"folder": "potion"}},
+                                                    "props": [{"id": "potion", "sprite": "gnx:potion", "position": "bot"}]}), encoding="utf-8")
+        r = subprocess.run([sys.executable, str(ROOT / "tools/gnx_pack_strips.py"), str(src)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout + r.stderr
+        spr = json.loads((src / "props.json").read_text(encoding="utf-8"))["sprites"]["potion"]
+        assert spr.get("frames") == 2 and "strip" in spr, f"props.json sprite not packed: {spr}"
+        assert Image.open(src / spr["strip"]).size == (40, 20), "the strip should be 2 frames of 20 px"
+    print("props pack ok")
+except ImportError:
+    print("skipped the props pack check: no Pillow")
+
 # F52: "cells" may be a list of files; each one is checked and deployed
 with tempfile.TemporaryDirectory() as tmp:
     src = Path(tmp) / "src" / "cells_list"
