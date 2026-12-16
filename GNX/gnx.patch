@@ -24990,7 +24990,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_events.gml
 --- gml_138/gml_GlobalScript_s_gnx_events.gml
 +++ gml/gml_GlobalScript_s_gnx_events.gml
-@@ -0,0 +1,1411 @@
+@@ -0,0 +1,1488 @@
 +// GNX: event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify
 +// Emit an event with gnx_emit(name, source, payload)
 +// Listeners subscribed to that name run in order (priority, then subscription order).
@@ -25330,6 +25330,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 +        var _hook = _key;
 +        var _from = "any";
 +
++        // F47: "every": timers, each its own hook (gnx_cell_every_add)
++        if (_key == "every")
++        {
++            gnx_cell_every_add(_list, _who, arg1, arg2, _cn);
++            continue;
++        }
++
 +        if (string_pos("on_", _key) == 1)
 +        {
 +            var _act = string_delete(_key, 1, 3);
@@ -25363,6 +25370,76 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 +
 +        for (var _i = 0; _i < array_length(_list); _i++)
 +            gnx_cell_trigger_add(_list[_i], _who + ": triggers." + _key + " entry " + string(_i + 1), _hook, _from, arg1, arg2, _cn);
++    }
++}
++
++
++// F47: triggers.every arg0 (a list of {frames, conditions, side_effects}) of cell h_type arg3 in mod arg2 (arg1 =
++// where, arg4 = cell name): each entry is a trigger of its own hook "gnx_every:<h_type>:<n>", run by gnx_every_tick
++// for each built cell of that type every "frames" frames of game time (at least 60), with that cell as source
++function gnx_cell_every_add(arg0, arg1, arg2, arg3, arg4)
++{
++    if (!is_array(arg0))
++    {
++        gnx_report_mod_error(arg1 + ": triggers.every must be a list, not " + string(arg0) + "; ignored");
++        exit;
++    }
++
++    for (var _i = 0; _i < array_length(arg0); _i++)
++    {
++        var _e = arg0[_i];
++        var _where = arg1 + ": triggers.every entry " + string(_i + 1);
++        var _fr = (is_struct(_e) && variable_struct_exists(_e, "frames")) ? floor(gnx_json_num(_e.frames, 0)) : 0;
++
++        if (_fr < 60)
++        {
++            gnx_report_mod_error(_where + " needs \"frames\": 60 or more; skipped");
++            continue;
++        }
++
++        var _hook = "gnx_every:" + string(arg3) + ":" + string(_i);
++        var _n = array_length(global.gnx_cell_triggers);
++        gnx_cell_trigger_add(_e, _where, _hook, "self", arg2, arg3, arg4);
++
++        if (array_length(global.gnx_cell_triggers) > _n)
++            array_push(global.gnx_every_entries, { h_type: arg3, hook: _hook, frames: _fr, n: _i });
++    }
++}
++
++
++// F47: called every 60 frames by obj_control: each built cell with triggers.every counts the game time of each timer
++// (scaled by the game speed, in slot_data.gnx_every_wait) and runs that timer's trigger when it is due
++function gnx_every_tick()
++{
++    if (!variable_global_exists("gnx_every_entries") || array_length(global.gnx_every_entries) == 0)
++        exit;
++
++    for (var _i = 0; _i < array_length(global.gnx_every_entries); _i++)
++    {
++        var _e = global.gnx_every_entries[_i];
++        var _cells = gnx_cells_of_type(_e.h_type);
++
++        for (var _k = 0; _k < array_length(_cells); _k++)
++        {
++            var _c = _cells[_k];
++
++            if (!gnx_is_live_inst(_c))
++                continue;
++
++            if (!variable_struct_exists(_c.slot_data, "gnx_every_wait"))
++                _c.slot_data.gnx_every_wait = {};
++
++            var _key = string(_e.n);
++            var _w = (variable_struct_exists(_c.slot_data.gnx_every_wait, _key) ? variable_struct_get(_c.slot_data.gnx_every_wait, _key) : 0) + (60 * global.w_spd);
++
++            if (_w >= _e.frames)
++            {
++                _w = 0;
++                gnx_cell_triggers_run(_e.hook, { source: _c, payload: {} });
++            }
++
++            variable_struct_set(_c.slot_data.gnx_every_wait, _key, _w);
++        }
 +    }
 +}
 +
@@ -26405,7 +26482,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13111 @@
+@@ -0,0 +1,13140 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -30376,6 +30453,35 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +        instance_destroy(_m[_p]);
 +
 +    return _r;
++}
++
++
++// F47: sets field arg1 of the captive of the first occupied cell of h_type arg0 to arg2
++function gnx_scn_unit_field_set(arg0, arg1, arg2)
++{
++    var _c = gnx_scn_occupied_cell(arg0);
++
++    if (_c != -1)
++        variable_struct_set(_c.unit_data, arg1, arg2);
++}
++
++
++// F47, for {"assert": "fn"}: field arg1 of the captive of the first occupied cell of h_type arg0 ("none" without one)
++function gnx_scn_unit_field(arg0, arg1)
++{
++    var _c = gnx_scn_occupied_cell(arg0);
++
++    if (_c == -1 || !variable_struct_exists(_c.unit_data, arg1))
++        return "none";
++
++    return variable_struct_get(_c.unit_data, arg1);
++}
++
++
++// F47, for {"assert": "fn"}: gnx_cell_milk_skip as 1 or 0
++function gnx_scn_milk_skip(arg0)
++{
++    return gnx_cell_milk_skip(arg0) ? 1 : 0;
 +}
 +
 +
@@ -41598,7 +41704,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3531 @@
+@@ -0,0 +1,3532 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -43509,6 +43615,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    global.gnx_quest_events = ds_map_create();
 +    global.gnx_quest_triggers = [];
 +    global.gnx_cell_triggers = [];
++    global.gnx_every_entries = [];  // F47: cell timers (triggers.every), run by gnx_every_tick
 +    global.gnx_cell_triggers_by_hook = {};  // GNX-EVENT: Hook to triggers dictionary
 +    global.gnx_cell_cache_frame = -1;  // GNX-EVENT: Last frame cell to slot dictionary was populated
 +    global.gnx_active_quests = [];
@@ -49388,7 +49495,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_quests.gml
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,2373 @@
+@@ -0,0 +1,2444 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -50699,6 +50806,73 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +}
 +
 +
++// F47: side effect "milk_nearby": the target cell (gnx_events_target, default the cell running the trigger) takes the
++// milk of up to "max" captives (default all) that have milk, in the cells up to "range" slots away (default 3) on its
++// floor, nearest first; paid as MILK 1 pays (gnx_milk_payout). The milk cells keep theirs (gnx_cell_milk_skip).
++function gnx_se_milk_nearby(arg0)
++{
++    var _cell = gnx_events_target(arg0, global.gnx_event_ctx);
++
++    if (!gnx_is_live_inst(_cell))
++        exit;
++
++    var _range = variable_struct_exists(arg0, "range") ? max(1, floor(gnx_json_num(arg0.range, 3))) : 3;
++    var _max = variable_struct_exists(arg0, "max") ? floor(gnx_json_num(arg0.max, 0)) : 0;
++    var _list = global.slot_list[_cell.slot_data.slot_floor];
++    var _pos = ds_list_find_index(_list, _cell);
++    var _done = 0;
++
++    for (var _d = 1; _d <= _range; _d++)
++    {
++        for (var _side = -1; _side <= 1; _side += 2)
++        {
++            var _s = ds_list_find_value(_list, _pos + (_d * _side));
++
++            if (_max > 0 && _done >= _max)
++                exit;
++
++            if (_s != undefined && gnx_is_live_inst(_s) && _s.unit_data != -1 && is_struct(_s.unit_data) && _s.unit_data.milk && !_s.slot_data.carry && !gnx_cell_milk_skip(_s.slot_data.h_type))
++            {
++                gnx_milk_payout(_s);
++                _done++;
++            }
++        }
++    }
++}
++
++
++// F47: true for the cells that milk their captive themselves, whose milk milk_nearby leaves alone: MILK 1 (4), DRINK
++// (11) and "like": "DRINK" cells, the tentacle milk cells (30, 33) and DAIRY (36)
++function gnx_cell_milk_skip(arg0)
++{
++    return array_contains([4, 11, 30, 33, 36], gnx_cell_like(arg0));
++}
++
++
++// F47: cell arg0's captive gives her milk, as at the end of a MILK 1 scene (scr_slot_h_milk_loop): the grade from her
++// level (COW 4, other special classes 1), the class's milk_lvl and milk_by_father; the milk popup over the cell and the
++// cell's "milk" event (on_milk triggers, props)
++function gnx_milk_payout(arg0)
++{
++    var _u = arg0.unit_data;
++    var _m_lvl = _u.lvl;
++
++    if (_u.class >= 8)
++    {
++        _m_lvl = (_u.class == 8) ? 4 : 1;
++
++        if (_u.class == 9 || _u.scr_unit == 0)
++            _u.scr_wait = 0;
++    }
++
++    _m_lvl = gnx_milk_by_father(_u, gnx_milk_lvl(_u, _m_lvl));
++    scr_add_milk_item(_m_lvl, 1);
++    _u.milk = false;
++    gnx_cell_event(arg0, "milk");
++    scr_icon_pop_up_create(arg0.x + (arg0.image_xscale * 0.5), arg0.y - 50, 1, 1, false);
++}
++
++
 +// F21: side effect "unlock_prop" of mod arg1: {"type": "unlock_prop", "prop_id": "iron_candle"}, as the reward "prop"
 +function gnx_se_unlock_prop(arg0, arg1)
 +{
@@ -50752,6 +50926,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +
 +            case "unlock_prop":  // F21: {"type": "unlock_prop", "prop_id": "iron_candle"}, as the reward "prop"
 +                gnx_se_unlock_prop(_se, arg1);
++                break;
++
++            case "milk_nearby":  // F47: {"type": "milk_nearby", "range": 3, "max": 2}: milks captives in the cells around
++                gnx_se_milk_nearby(_se);
 +                break;
 +
 +            case "give_item":  // {"type": "give_item", "item": "MOON SHARD", "amount": 2}: mod items into the inventory
@@ -96480,7 +96658,7 @@ diff -uN gml_138/gml_Object_obj_bg_Draw_0.gml gml/gml_Object_obj_bg_Draw_0.gml
 diff -uN gml_138/gml_Object_obj_control_Step_0.gml gml/gml_Object_obj_control_Step_0.gml
 --- gml_138/gml_Object_obj_control_Step_0.gml
 +++ gml/gml_Object_obj_control_Step_0.gml
-@@ -1 +1,152 @@
+@@ -1 +1,155 @@
 +if (global.gnx_multimap_enabled && variable_global_exists("gnx_trigger_load") && global.gnx_trigger_load)
 +{
 +    global.gnx_trigger_load = false;
@@ -96602,7 +96780,10 @@ diff -uN gml_138/gml_Object_obj_control_Step_0.gml gml/gml_Object_obj_control_St
 +    gnx_loot_sync();
 +
 +if (instance_exists(obj_slot) && (global.gnx_map_unlock_tick mod 60) == 0)  // GNX-SHRINE: cells with "food_every"
++{
 +    gnx_food_every_tick();
++    gnx_every_tick();  // F47: cell timers (triggers.every)
++}
 +
 +if (global.gnx_perf_enabled)
 +{

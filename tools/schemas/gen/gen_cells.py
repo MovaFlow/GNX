@@ -144,7 +144,9 @@ physical = obj({
 TRIGLIST = {"type": "array", "items": {"$ref": "#/definitions/cell_trigger"}}
 ACTIONS = ["scene_start", "scene_end", "mon_enter", "mon_exit", "ej", "birth", "milk", "start_start", "start_end", "idle_start", "idle_end", "loop_start", "loop_end", "ej_start", "ej_end", "birth_start", "birth_end", "idle_start_start", "idle_start_end", "start_loop_start", "start_loop_end", "loop_ej_start", "loop_ej_end", "ej_birth_start", "ej_birth_end"]
 TRIGGERS = {"type": "object", "description": "Cell triggers (guide, cell triggers): on_<action> keys (from defaults to self), hook names or event ids with a colon (from defaults to any).",
-            "properties": dict([("on_" + a, TRIGLIST) for a in ACTIONS] + [(h, TRIGLIST) for h in ["post_raid_win", "post_raid", "post_raid_loss", "cell_built", "day_start", "map_arrive"]]),
+            "properties": dict([("on_" + a, TRIGLIST) for a in ACTIONS] + [(h, TRIGLIST) for h in ["post_raid_win", "post_raid", "post_raid_loss", "cell_built", "day_start", "map_arrive"]]
+                               + [("every", {"type": "array", "description": "Timers: each entry runs every \"frames\" frames of game time (60 or more) for each built cell of this type (guide 29.1).",
+                                             "items": {"type": "object", "required": ["frames", "side_effects"], "properties": {"frames": {"type": "integer", "minimum": 60}}}})]),
             "patternProperties": {":": TRIGLIST, "^_": {}}, "additionalProperties": False}
 CELL_TRIGGER = obj({
     "from": {"enum": ["self", "any", "other"], "description": "Whose events count: self = this cell's, other = any other cell's, any = all."},

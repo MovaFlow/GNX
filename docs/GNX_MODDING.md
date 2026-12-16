@@ -6777,6 +6777,7 @@ The cells.json entry above is a patch of the game's T.WALL 1 ([§12](#12-patchin
 | `on_<action>` ([29.2](#292-actions)) | that action in a cell | `"self"` |
 | `post_raid_win`, `post_raid`, `post_raid_loss`, `cell_built`, `day_start`, `map_arrive` | the quest hook of that name (QUESTS_SCHEMA.md, Hook points) | `"any"` |
 | an event id with a colon, e.g. `core:mon_exit`, or one your mod sends with `emit` ([29.5](#295-chains-random-picks-and-sound)) | that event | `"any"` |
+| `every` | a timer: each entry has `"frames"` (60 or more, game time: it stops while the game is paused and runs faster at higher speed) and runs every that many frames for each built cell of this type, with or without a captive. New in 1.6.1. | `"self"` (the cell itself) |
 
 A trigger is `{ "from", "conditions", "side_effects" }`:
 
@@ -6918,6 +6919,15 @@ New in 1.6.1. `scene_requires` holds a cell's scene back until its conditions ho
 
 - `scene_requires` is one condition or a list of them (QUESTS_SCHEMA.md, Condition types), checked in your mod; all must hold. The cell checks them each time it is about to call a monster (every 4 to 6 seconds), and monsters leaving a DRINK cell do not pick it either. A scene already running goes on.
 - It works in the cells whose monsters walk in, like the ON/OFF row of the cell window (a captive is waiting, monsters come from the floor). Tentacle, underground and birth cells do not call monsters and ignore it.
+- **Cells that act on their neighbours.** A cell can milk the captives around it on a timer, as the tentacle CLEAN cleans the cells around it:
+
+```json
+"triggers": {
+  "every": [ { "frames": 600, "side_effects": [ { "type": "milk_nearby", "range": 3 } ] } ]
+}
+```
+
+  `milk_nearby` takes the milk of the captives that have some in the cells up to `range` slots away (default 3) on the cell's floor, nearest first, at most `max` of them (default all). Each pays as at the end of a MILK 1 scene (grade from her level, `milk_lvl`, `milk_by_father`), with the milk popup over her cell and her cell's `on_milk`. MILK 1, MILK 2, DRINK (and `like` DRINK cells) and DAIRY keep their captives' milk. New in 1.6.1.
 - The resource side effects work in quests too: `add_food` (a negative amount stops at 0), `add_milk` (`grade` 0-4), `give_item`, `take_item`, `add_gold`, `unlock_prop`. The conditions `food_gte`, `milk_gte`, `has_item` and `gold_gte` test the stock.
 - A cell's triggers run once per built cell of its type ([29.1](#291-how-a-trigger-runs)): keep `"from": "self"` (the default for `on_` keys) so each cell pays for its own scene.
 - The check has no event to read: `event_equals` in `scene_requires` is a mod error and `scene_requires` is ignored. `chance` works: it rolls at each check.

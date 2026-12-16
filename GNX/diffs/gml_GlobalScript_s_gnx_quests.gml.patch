@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,2373 @@
+@@ -0,0 +1,2444 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1311,6 +1311,73 @@
 +}
 +
 +
++// F47: side effect "milk_nearby": the target cell (gnx_events_target, default the cell running the trigger) takes the
++// milk of up to "max" captives (default all) that have milk, in the cells up to "range" slots away (default 3) on its
++// floor, nearest first; paid as MILK 1 pays (gnx_milk_payout). The milk cells keep theirs (gnx_cell_milk_skip).
++function gnx_se_milk_nearby(arg0)
++{
++    var _cell = gnx_events_target(arg0, global.gnx_event_ctx);
++
++    if (!gnx_is_live_inst(_cell))
++        exit;
++
++    var _range = variable_struct_exists(arg0, "range") ? max(1, floor(gnx_json_num(arg0.range, 3))) : 3;
++    var _max = variable_struct_exists(arg0, "max") ? floor(gnx_json_num(arg0.max, 0)) : 0;
++    var _list = global.slot_list[_cell.slot_data.slot_floor];
++    var _pos = ds_list_find_index(_list, _cell);
++    var _done = 0;
++
++    for (var _d = 1; _d <= _range; _d++)
++    {
++        for (var _side = -1; _side <= 1; _side += 2)
++        {
++            var _s = ds_list_find_value(_list, _pos + (_d * _side));
++
++            if (_max > 0 && _done >= _max)
++                exit;
++
++            if (_s != undefined && gnx_is_live_inst(_s) && _s.unit_data != -1 && is_struct(_s.unit_data) && _s.unit_data.milk && !_s.slot_data.carry && !gnx_cell_milk_skip(_s.slot_data.h_type))
++            {
++                gnx_milk_payout(_s);
++                _done++;
++            }
++        }
++    }
++}
++
++
++// F47: true for the cells that milk their captive themselves, whose milk milk_nearby leaves alone: MILK 1 (4), DRINK
++// (11) and "like": "DRINK" cells, the tentacle milk cells (30, 33) and DAIRY (36)
++function gnx_cell_milk_skip(arg0)
++{
++    return array_contains([4, 11, 30, 33, 36], gnx_cell_like(arg0));
++}
++
++
++// F47: cell arg0's captive gives her milk, as at the end of a MILK 1 scene (scr_slot_h_milk_loop): the grade from her
++// level (COW 4, other special classes 1), the class's milk_lvl and milk_by_father; the milk popup over the cell and the
++// cell's "milk" event (on_milk triggers, props)
++function gnx_milk_payout(arg0)
++{
++    var _u = arg0.unit_data;
++    var _m_lvl = _u.lvl;
++
++    if (_u.class >= 8)
++    {
++        _m_lvl = (_u.class == 8) ? 4 : 1;
++
++        if (_u.class == 9 || _u.scr_unit == 0)
++            _u.scr_wait = 0;
++    }
++
++    _m_lvl = gnx_milk_by_father(_u, gnx_milk_lvl(_u, _m_lvl));
++    scr_add_milk_item(_m_lvl, 1);
++    _u.milk = false;
++    gnx_cell_event(arg0, "milk");
++    scr_icon_pop_up_create(arg0.x + (arg0.image_xscale * 0.5), arg0.y - 50, 1, 1, false);
++}
++
++
 +// F21: side effect "unlock_prop" of mod arg1: {"type": "unlock_prop", "prop_id": "iron_candle"}, as the reward "prop"
 +function gnx_se_unlock_prop(arg0, arg1)
 +{
@@ -1364,6 +1431,10 @@
 +
 +            case "unlock_prop":  // F21: {"type": "unlock_prop", "prop_id": "iron_candle"}, as the reward "prop"
 +                gnx_se_unlock_prop(_se, arg1);
++                break;
++
++            case "milk_nearby":  // F47: {"type": "milk_nearby", "range": 3, "max": 2}: milks captives in the cells around
++                gnx_se_milk_nearby(_se);
 +                break;
 +
 +            case "give_item":  // {"type": "give_item", "item": "MOON SHARD", "amount": 2}: mod items into the inventory

@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_events.gml
 +++ gml/gml_GlobalScript_s_gnx_events.gml
-@@ -0,0 +1,1411 @@
+@@ -0,0 +1,1488 @@
 +// GNX: event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify
 +// Emit an event with gnx_emit(name, source, payload)
 +// Listeners subscribed to that name run in order (priority, then subscription order).
@@ -340,6 +340,13 @@
 +        var _hook = _key;
 +        var _from = "any";
 +
++        // F47: "every": timers, each its own hook (gnx_cell_every_add)
++        if (_key == "every")
++        {
++            gnx_cell_every_add(_list, _who, arg1, arg2, _cn);
++            continue;
++        }
++
 +        if (string_pos("on_", _key) == 1)
 +        {
 +            var _act = string_delete(_key, 1, 3);
@@ -373,6 +380,76 @@
 +
 +        for (var _i = 0; _i < array_length(_list); _i++)
 +            gnx_cell_trigger_add(_list[_i], _who + ": triggers." + _key + " entry " + string(_i + 1), _hook, _from, arg1, arg2, _cn);
++    }
++}
++
++
++// F47: triggers.every arg0 (a list of {frames, conditions, side_effects}) of cell h_type arg3 in mod arg2 (arg1 =
++// where, arg4 = cell name): each entry is a trigger of its own hook "gnx_every:<h_type>:<n>", run by gnx_every_tick
++// for each built cell of that type every "frames" frames of game time (at least 60), with that cell as source
++function gnx_cell_every_add(arg0, arg1, arg2, arg3, arg4)
++{
++    if (!is_array(arg0))
++    {
++        gnx_report_mod_error(arg1 + ": triggers.every must be a list, not " + string(arg0) + "; ignored");
++        exit;
++    }
++
++    for (var _i = 0; _i < array_length(arg0); _i++)
++    {
++        var _e = arg0[_i];
++        var _where = arg1 + ": triggers.every entry " + string(_i + 1);
++        var _fr = (is_struct(_e) && variable_struct_exists(_e, "frames")) ? floor(gnx_json_num(_e.frames, 0)) : 0;
++
++        if (_fr < 60)
++        {
++            gnx_report_mod_error(_where + " needs \"frames\": 60 or more; skipped");
++            continue;
++        }
++
++        var _hook = "gnx_every:" + string(arg3) + ":" + string(_i);
++        var _n = array_length(global.gnx_cell_triggers);
++        gnx_cell_trigger_add(_e, _where, _hook, "self", arg2, arg3, arg4);
++
++        if (array_length(global.gnx_cell_triggers) > _n)
++            array_push(global.gnx_every_entries, { h_type: arg3, hook: _hook, frames: _fr, n: _i });
++    }
++}
++
++
++// F47: called every 60 frames by obj_control: each built cell with triggers.every counts the game time of each timer
++// (scaled by the game speed, in slot_data.gnx_every_wait) and runs that timer's trigger when it is due
++function gnx_every_tick()
++{
++    if (!variable_global_exists("gnx_every_entries") || array_length(global.gnx_every_entries) == 0)
++        exit;
++
++    for (var _i = 0; _i < array_length(global.gnx_every_entries); _i++)
++    {
++        var _e = global.gnx_every_entries[_i];
++        var _cells = gnx_cells_of_type(_e.h_type);
++
++        for (var _k = 0; _k < array_length(_cells); _k++)
++        {
++            var _c = _cells[_k];
++
++            if (!gnx_is_live_inst(_c))
++                continue;
++
++            if (!variable_struct_exists(_c.slot_data, "gnx_every_wait"))
++                _c.slot_data.gnx_every_wait = {};
++
++            var _key = string(_e.n);
++            var _w = (variable_struct_exists(_c.slot_data.gnx_every_wait, _key) ? variable_struct_get(_c.slot_data.gnx_every_wait, _key) : 0) + (60 * global.w_spd);
++
++            if (_w >= _e.frames)
++            {
++                _w = 0;
++                gnx_cell_triggers_run(_e.hook, { source: _c, payload: {} });
++            }
++
++            variable_struct_set(_c.slot_data.gnx_every_wait, _key, _w);
++        }
 +    }
 +}
 +
