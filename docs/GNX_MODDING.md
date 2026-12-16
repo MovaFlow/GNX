@@ -2429,7 +2429,7 @@ A `like` DRINK cell uses the vanilla drink scripts and its own art:
 
 `scr_draw_slot_drink` draws the drinking goblin with the game's own art; with your own art use `scr_draw_slot_gnx` and the drinking monster's art in `monster_art` ([10.9](#109-monster_art-reference)).
 
-> **When** `like` is anything but `"DRINK"`, or the cell is not standard size, it is a mod error and the key is ignored. The frog shrine (F.SHRINE) and the Lilith shrine's event after a raid have no key: they need their own window and story.
+> **When** `like` is anything but `"DRINK"`, the cell is not standard size, or its `scr_idle` is not `scr_slot_drink_idle` (the drink code reads what the drink scripts set up), it is a mod error and the key is ignored. `drink_num` and `mon_index` default to the vanilla DRINK's `0` and `[0, 0]`. A `scene_requires` ([29.6](#296-cells-that-use-up-and-make-resources)) also keeps the goblins from coming to drink. The frog shrine (F.SHRINE) and the Lilith shrine's event after a raid have no key: they need their own window and story.
 
 ### 9.11 Self-running cells: the tentacle scripts
 
