@@ -26,6 +26,7 @@
 
 ### Bug Fixes
 
+- The tutorial no longer stops after "Build a 'WALL 1' type cell." when a mod quest is in the quest list: its hidden next step waited for an empty list, so a mod quest added before or during the tutorial held it back for good. Fixed by Green.
 - A special class with no clothing map (`clothing_standard`, `clothing_big`, `clothing_tent`, `clothing_giant`) crashed the game in a vanilla captive cell (`clothing_standard not set before reading it`) or was drawn with vanilla code in big and tentacle cells. She is now kept out of every cell that draws the captive from her clothes, on every way in (drag, transfer, prison refill); cells that draw her themselves (`fixed`, `class_map`) or list her in `required_class` still take her. Reported by Dalith.
 - When an intermission ended, one frame showed the wrong picture before the next phase: in a tentacle scene, the idle between `idle_start` and the slow loop; elsewhere, the intermission's first frame. The next phase now starts in the same frame. Reported by Dalith.
 - Docs: the `sprite` row of the items table says that an item picture without `xorig` / `yorig` is centred in its slot since 1.6 (on 1.5.x, set them to `"center"` / `"middle"`). Reported by Dalith.
