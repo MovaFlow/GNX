@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_nest.gml
 +++ gml/gml_GlobalScript_s_gnx_nest.gml
-@@ -0,0 +1,1711 @@
+@@ -0,0 +1,1768 @@
 +// GNX: nest features: floor edit and copy, save slots, prison sort, mod birth list
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -589,6 +589,63 @@
 +function gnx_slot_off(arg0)
 +{
 +    return variable_struct_exists(arg0.slot_data, "gnx_off") && arg0.slot_data.gnx_off;
++}
++
++
++// GNX-DRINK: the h_type the game's drink code sees for cell type arg0: 11 for a mod cell with "like": "DRINK", else
++// arg0 itself. Free when no loaded cell has "like" (gnx_like_any).
++function gnx_cell_like(arg0)
++{
++    if (!global.gnx_like_any || !is_real(arg0) || arg0 <= 42)
++        return arg0;
++
++    var _rc = ds_map_find_value(global.cell_registry, arg0);
++    return (is_struct(_rc) && variable_struct_exists(_rc, "gnx_like")) ? _rc.gnx_like : arg0;
++}
++
++
++// GNX-SHRINE: called every 60 frames by obj_control: each built cell with "food_every" counts the game time (scaled
++// by the game speed) and adds its food when it is due, with the game's food popup, as R.SHRINE does
++function gnx_food_every_tick()
++{
++    if (array_length(global.gnx_food_every_cells) == 0)
++        return;
++
++    with (obj_slot)
++    {
++        if (is_struct(slot_data) && variable_struct_exists(slot_data, "h_type") && array_contains(global.gnx_food_every_cells, slot_data.h_type))
++        {
++            var _fe = ds_map_find_value(global.cell_registry, slot_data.h_type).gnx_food_every;
++            slot_data.gnx_food_wait = (variable_struct_exists(slot_data, "gnx_food_wait") ? slot_data.gnx_food_wait : 0) + (60 * global.w_spd);
++
++            if (slot_data.gnx_food_wait >= _fe.frames)
++            {
++                slot_data.gnx_food_wait = 0;
++                global.val.food = max(0, global.val.food + _fe.amount);
++                scr_icon_pop_up_create(x + (image_xscale * 0.5), y - 50, _fe.amount, 4, false);
++            }
++        }
++    }
++}
++
++
++// GNX-SHRINE: a mod cell's physical.dirt_fix_inc / death_fix_inc counters, taken back when cell arg0 (an obj_slot)
++// is destroyed; vanilla only took them back for L.SHRINE and S.SHRINE, so a mod shrine kept its effect after it was gone
++function gnx_cell_fix_counters_undo(arg0)
++{
++    if (arg0.slot_data.h_type <= 42)
++        return;
++
++    var _rc = ds_map_find_value(global.cell_registry, arg0.slot_data.h_type);
++
++    if (!is_struct(_rc) || !variable_struct_exists(_rc, "physical"))
++        return;
++
++    if (variable_struct_exists(_rc.physical, "dirt_fix_inc") && _rc.physical.dirt_fix_inc)
++        global.dirt_fix--;
++
++    if (variable_struct_exists(_rc.physical, "death_fix_inc") && _rc.physical.death_fix_inc)
++        global.death_fix--;
 +}
 +
 +

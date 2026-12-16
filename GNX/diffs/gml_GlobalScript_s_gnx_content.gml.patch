@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7505 @@
+@@ -0,0 +1,7543 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1885,6 +1885,7 @@
 +    
 +    // F21: "scene_requires": conditions that must hold for the cell to call a monster (a scene to start)
 +    gnx_cell_scene_requires(arg0, _cell, arg1, "Mod '" + arg1 + "': cell '" + _cn + "'");
++    gnx_cell_parse_mechanics(arg0, _cell, _h, "Mod '" + arg1 + "': cell '" + _cn + "'");  // GNX-DRINK, GNX-SHRINE
 +
 +    ds_map_add(global.cell_registry, _h, _cell);
 +    var _log2 = gnx_log_open();
@@ -1912,6 +1913,43 @@
 +    gnx_log_write(_log, "[GNX] cell OK: h=" + string(_h) + " name=" + string(_cn) + " cat=" + string(_cat) + "\n");
 +    gnx_log_close(_log);
 +}
++
++// GNX-DRINK / GNX-SHRINE: cells.json entry arg0's "like" (only "DRINK": the game's drink code treats the cell as
++// DRINK, gnx_cell_like) and "food_every" ({frames, amount}: food every that many frames while built) onto registry
++// cell arg1 (h_type arg2). arg3 = label for messages
++function gnx_cell_parse_mechanics(arg0, arg1, arg2, arg3)
++{
++    if (variable_struct_exists(arg0, "like"))
++    {
++        if (string_upper(string(arg0.like)) != "DRINK" && string(arg0.like) != "11")
++            gnx_report_mod_error(arg3 + ": like must be \"DRINK\", not " + string(arg0.like) + "; ignored");
++        else if (!variable_struct_exists(arg0, "category") || !array_contains(["breed", "utility", "pleasure"], string(arg0.category)))
++            gnx_report_mod_error(arg3 + ": like \"DRINK\" needs a standard-size cell (category breed, utility or pleasure); ignored");
++        else
++        {
++            arg1.gnx_like = 11;
++            global.gnx_like_any = true;
++        }
++    }
++
++    if (!variable_struct_exists(arg0, "food_every"))
++        return;
++
++    var _fe = arg0.food_every;
++    var _fr = (is_struct(_fe) && variable_struct_exists(_fe, "frames")) ? floor(gnx_json_num(_fe.frames, 0)) : 0;
++
++    if (_fr < 60)
++    {
++        gnx_report_mod_error(arg3 + ": food_every needs {\"frames\": 60 or more, \"amount\": n}; ignored");
++        return;
++    }
++
++    arg1.gnx_food_every = { frames: _fr, amount: variable_struct_exists(_fe, "amount") ? floor(gnx_json_num(_fe.amount, 1)) : 1 };
++
++    if (!array_contains(global.gnx_food_every_cells, arg2))
++        array_push(global.gnx_food_every_cells, arg2);
++}
++
 +
 +// F21: puts cells.json entry arg0's "scene_requires", when it has a usable one, on registry cell arg1 as
 +// gnx_scene_requires. arg2 = the mod's folder, arg3 = label for messages

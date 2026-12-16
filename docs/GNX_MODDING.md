@@ -2377,11 +2377,38 @@ Starting values some vanilla cells need. Only the matching vanilla scripts read 
 | `candle_index` | Starting candle frame, used only by L.SHRINE scripts. | number | L.SHRINE (`0`) |
 | `clone_wait` | Starting clone timer. | number | CLONE (`0`) |
 | `extra_spawn_part` | `true` = one extra particle switch. A mod cell on the tentacle scripts no longer needs it to survive a load in its fast loop (since 1.6). | true/false | T.WALL 1–3, BIND 1–2 |
-| `dirt_fix_inc` | `true` = while the cell exists, dirt no longer lowers mood. | true/false | L.SHRINE |
-| `death_fix_inc` | `true` = turns on the death-protection counter once when built. | true/false | S.SHRINE |
+| `dirt_fix_inc` | `true` = while the cell exists, dirt no longer lowers mood. Selling the cell gives it back (since 1.6.1; before, a mod cell kept the effect until the game was reloaded). | true/false | L.SHRINE |
+| `death_fix_inc` | `true` = while the cell exists, fewer monsters die of hunger (the hunger deaths are halved). Selling the cell gives it back (since 1.6.1). | true/false | S.SHRINE |
 | `del_item_type` | When built, removes the first inventory item of this type. | number | DAIRY (`2`) |
 
 > **When** `scr_slot_step` or `scr_slot_base` has a typo, nothing warns; the script simply never runs.
+
+#### Shrine food and DRINK cells (new in 1.6.1)
+
+Two top-level cells.json keys (beside `name`, not in `physical`) give a mod cell what R.SHRINE and DRINK do:
+
+| Key | What it does | Type |
+|-----|--------------|------|
+| `food_every` | `{"frames": 3000, "amount": 9}`: while the cell is built, it gives `amount` food every `frames` frames of game time (at least 60), with the game's food popup, as R.SHRINE does. It works with or without a captive. A negative `amount` takes food, never below 0. | object |
+| `like` | `"DRINK"`: the game's drink code treats the cell as a DRINK cell: goblins leaving a cell up to 3 slots away come to drink, each one gives food half the time when it leaves (more for a higher-level captive), the captive refills her milk (8 sips) when her class makes milk (Hathor) or she already has milk, TRANSFER carries captives in and out as for DRINK, and other cells do not send their monsters into it. Only standard-size cells (`category` `breed`, `utility` or `pleasure`). | text |
+
+A `like` DRINK cell uses the vanilla drink scripts and its own art:
+
+```json
+"like": "DRINK",
+"category": "utility",
+"physical": {
+  "max_mon_num": 2, "drink_num": 0, "mon_index": [0, 0], "slot_range": 3,
+  "scr_idle": "scr_slot_drink_idle",
+  "scr_h": ["scr_slot_h_drink_loop"],
+  "scr_draw": "scr_draw_slot_drink",
+  "layers": [[0, "spr_slot_drink_back", false, -1], [2, "spr_slot_drink_handc", true, -1], [7, -1, false, -1, false], [10, -1, -2, -1, false, -1], [6, -1, -2, -1, true], [1, "spr_slot_drink_sign", true, -1]]
+}
+```
+
+`scr_draw_slot_drink` draws the drinking goblin with the game's own art; with your own art use `scr_draw_slot_gnx` and the drinking monster's art in `monster_art` ([10.9](#109-monster_art-reference)).
+
+> **When** `like` is anything but `"DRINK"`, or the cell is not standard size, it is a mod error and the key is ignored. The frog shrine (F.SHRINE) and the Lilith shrine's event after a raid have no key: they need their own window and story.
 
 ### 9.11 Self-running cells: the tentacle scripts
 

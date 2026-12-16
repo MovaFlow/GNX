@@ -10,13 +10,13 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 |---|---|---|---|
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 73 | 2484 |
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 230 | 7776 |
-| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 187 | 7506 |
+| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 188 | 7544 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 108 | 3159 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 40 | 1412 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 588 | 12914 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 595 | 13006 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 76 | 2075 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 85 | 3532 |
-| `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 71 | 1712 |
+| `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 74 | 1769 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2480 |
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 87 | 2356 |
 | `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 69 | 2203 |
@@ -25,7 +25,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 67 | 1897 |
 | `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 75 | 2680 |
 | `s_gnx_util.gml` | logging and small shared helpers | 33 | 654 |
-| `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3499 |
+| `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3501 |
 
 ## Every GNX function
 
@@ -191,11 +191,13 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cell_ext_milk` | `s_gnx_content.gml` |
 | `gnx_cell_ext_target` | `s_gnx_content.gml` |
 | `gnx_cell_ext_tent` | `s_gnx_content.gml` |
+| `gnx_cell_fix_counters_undo` | `s_gnx_nest.gml` |
 | `gnx_cell_id` | `s_gnx_content.gml` |
 | `gnx_cell_is_home` | `s_gnx_content.gml` |
 | `gnx_cell_is_ug` | `s_gnx_cells.gml` |
 | `gnx_cell_label_text` | `s_gnx_draw.gml` |
 | `gnx_cell_layers` | `s_gnx_content.gml` |
+| `gnx_cell_like` | `s_gnx_nest.gml` |
 | `gnx_cell_lists_class` | `s_gnx_content.gml` |
 | `gnx_cell_mon_check` | `s_gnx_content.gml` |
 | `gnx_cell_mon_type` | `s_gnx_content.gml` |
@@ -211,6 +213,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cell_parse_join` | `s_gnx_cells.gml` |
 | `gnx_cell_parse_join_skip` | `s_gnx_content.gml` |
 | `gnx_cell_parse_loop_variants` | `s_gnx_cells.gml` |
+| `gnx_cell_parse_mechanics` | `s_gnx_content.gml` |
 | `gnx_cell_parse_milk` | `s_gnx_content.gml` |
 | `gnx_cell_parse_physical_opts` | `s_gnx_content.gml` |
 | `gnx_cell_parse_place_fx` | `s_gnx_content.gml` |
@@ -400,6 +403,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_floor_slots` | `s_gnx_nest.gml` |
 | `gnx_floor_toggle_prop` | `s_gnx_props.gml` |
 | `gnx_folder_frames_by_number` | `s_gnx_content.gml` |
+| `gnx_food_every_tick` | `s_gnx_nest.gml` |
 | `gnx_frames_check` | `s_gnx_mods.gml` |
 | `gnx_frames_check_art_patch` | `s_gnx_cells.gml` |
 | `gnx_frames_check_art_strips` | `s_gnx_cells.gml` |
@@ -962,6 +966,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_carry_ogres` | `s_gnx_harness.gml` |
 | `gnx_scn_carry_type_kept` | `s_gnx_harness.gml` |
 | `gnx_scn_cart_pos` | `s_gnx_harness.gml` |
+| `gnx_scn_cell_field` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_has_set` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_has_table` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_in_menu` | `s_gnx_harness.gml` |
@@ -989,11 +994,13 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_cost_delta` | `s_gnx_harness.gml` |
 | `gnx_scn_cost_mark` | `s_gnx_harness.gml` |
 | `gnx_scn_day` | `s_gnx_harness.gml` |
+| `gnx_scn_delete_cell` | `s_gnx_harness.gml` |
 | `gnx_scn_delete_left` | `s_gnx_harness.gml` |
 | `gnx_scn_dialog_portrait` | `s_gnx_harness.gml` |
 | `gnx_scn_door_window_icons` | `s_gnx_harness.gml` |
 | `gnx_scn_draw_giants` | `s_gnx_harness.gml` |
 | `gnx_scn_draw_swap` | `s_gnx_harness.gml` |
+| `gnx_scn_drink_used` | `s_gnx_harness.gml` |
 | `gnx_scn_dup_captives` | `s_gnx_harness.gml` |
 | `gnx_scn_enc_base` | `s_gnx_harness.gml` |
 | `gnx_scn_enc_count` | `s_gnx_harness.gml` |
@@ -1003,8 +1010,11 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_entry_pixel` | `s_gnx_harness.gml` |
 | `gnx_scn_father_kept` | `s_gnx_harness.gml` |
 | `gnx_scn_file_exists` | `s_gnx_harness.gml` |
+| `gnx_scn_first_cell` | `s_gnx_harness.gml` |
 | `gnx_scn_first_mon_in` | `s_gnx_harness.gml` |
 | `gnx_scn_first_passage` | `s_gnx_harness.gml` |
+| `gnx_scn_fix_delta` | `s_gnx_harness.gml` |
+| `gnx_scn_fix_mark` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_build_cost` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_copy_same` | `s_gnx_harness.gml` |
 | `gnx_scn_floor_extra_ok` | `s_gnx_harness.gml` |
@@ -1014,6 +1024,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_floor_styles` | `s_gnx_harness.gml` |
 | `gnx_scn_fn_value` | `s_gnx_harness.gml` |
 | `gnx_scn_folder_frames` | `s_gnx_harness.gml` |
+| `gnx_scn_food_gained` | `s_gnx_harness.gml` |
 | `gnx_scn_frame_is_original` | `s_gnx_harness.gml` |
 | `gnx_scn_frames_ok` | `s_gnx_harness.gml` |
 | `gnx_scn_frog_icon` | `s_gnx_harness.gml` |
