@@ -2193,8 +2193,29 @@ The loader keeps only the first five positions.
 | 10 | Head and hair | Body layer, `spr_array[1]`; hair from `spr_c_array[0]`. |
 | 11 | Cape or extra body part | Body layer, `spr_array[6]`. |
 | 12 | Dirt | Drawn only while the cell is dirty. Frame = dirt level − 1, so it needs 3 frames. |
+| 14 | A monster | `[14, placement]`, two positions only: the monster in that placement (from 0) is drawn here, between the layers before and after it. New in 1.6.1, see below. |
 
 `spr_array` is the captive's sprite table for the current phase ([§10](#10-cell-sprites-human_spr-and-monster_art)). Types 6, 7 and 8 get a clothing on/off switch in the MOD window when a captive enters. Vanilla types 4, 13 and 14 (special MOD-window controls) are not drawn by `scr_draw_slot_gnx`.
+
+**Monsters among the layers (new in 1.6.1).** Monsters are normally drawn over the whole cell, and in a cell with several monsters the first one in is on top. A `[14, placement]` entry draws the monster of that placement at its place in the list instead, so a monster can stand behind the captive and another in front:
+
+```json
+"layers": [
+  [0, "gnx:room_back", false, -1],
+  [14, 1],
+  [8, -1, false, -1, false],
+  [6, -1, false, -1, false],
+  [10, -1, false, -1, false],
+  [14, 0]
+]
+```
+
+**What this example does:** the monster in placement 1 is drawn after the background and before the captive (behind her), the one in placement 0 after her head (in front of her and of the other monster).
+
+- A placement with no `14` entry is drawn as before, over the cell. Its mood bubble always stays in front.
+- Only while the monster is inside the cell: on its way in or out it is drawn as usual.
+- Only cells drawn by `scr_draw_slot_gnx` read type 14. A vanilla cell takes it through a patch that sets `physical.scr_draw` to `scr_draw_slot_gnx` with its own `layers` ([§12](#12-patching-vanilla-cells-and-classes)). The vanilla cells keep their own fixed order: G.BANG 3, BEHIND and RIDE 2 already draw the ogre behind the captive, M.PRESS 2 in front.
+- `[14]` without a placement is a mod error and is ignored.
 
 **Player options in the MOD window.** A cell can let the player choose a hand pose, a leg pose and clothing on or off, in the MOD window a click on the built cell opens:
 

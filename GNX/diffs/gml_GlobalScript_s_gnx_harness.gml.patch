@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13033 @@
+@@ -0,0 +1,13111 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -3893,6 +3893,84 @@
 +        return sprite_get_name(gnx_blueprint_spr_of(arg0));
 +    
 +    return sprite_get_name(scr_set_item_data(5, arg0, 3).spr);
++}
++
++
++// GNX-MONLAYER: draw script of the temporary monsters of gnx_scn_mon_layer_order (recorded by the draw spy)
++function gnx_scn_mon_layer_tmp_draw(arg0)
++{
++    gnx_draw_sprite(sprite_index, 0, x, y);
++}
++
++
++// GNX-MONLAYER, for {"assert": "fn"}: puts two temporary monsters, already inside, in placements 0 and 1 of the
++// first occupied cell of h_type arg0 (drawn as spr_goblin_walk and spr_hobgoblin_walk), runs the cell's draw once and
++// returns the order of the cell's back and extra layers and the two monsters, e.g. "back,m1,extra,m0", then
++// "|skip" when the monsters' own draw events drew nothing more that frame (else "|again")
++function gnx_scn_mon_layer_order(arg0)
++{
++    var _c = gnx_scn_occupied_cell(arg0);
++
++    if (_c == -1)
++        return "no cell";
++
++    var _old = _c.h_unit_list;
++    var _m = [];
++
++    for (var _p = 0; _p < 2; _p++)
++    {
++        var _t = scr_create_mon(0, _c.x, _c.y, _c.slot_data.slot_floor, -1, 0);
++        _t.mon_data.slot_id = _c;
++        _t.mon_data.mon_state = 1;
++        _t.mon_data.placement_num = _p;
++        _t.sprite_index = (_p == 0) ? spr_goblin_walk : spr_hobgoblin_walk;
++        _t.scr_mon_draw = gnx_scn_mon_layer_tmp_draw;
++        array_push(_m, _t);
++    }
++
++    _c.h_unit_list = _m;
++    global.gnx_draw_spy = [];
++
++    with (_c)
++        scr_slot_draw_special();
++
++    var _names = { };
++    variable_struct_set(_names, string(spr_slot_wall_1_back), "back");
++    variable_struct_set(_names, string(spr_slot_wall_1_extra), "extra");
++    variable_struct_set(_names, string(spr_goblin_walk), "m0");
++    variable_struct_set(_names, string(spr_hobgoblin_walk), "m1");
++    var _r = "";
++
++    for (var _i = 0; _i < array_length(global.gnx_draw_spy); _i++)
++    {
++        var _k = string(global.gnx_draw_spy[_i]);
++
++        if (variable_struct_exists(_names, _k))
++            _r += ((_r == "") ? "" : ",") + variable_struct_get(_names, _k);
++    }
++
++    // their own draw events, with the camera on the cell (their draw skips anything off screen)
++    var _cam = view_camera[0];
++    var _cx = camera_get_view_x(_cam);
++    var _cy = camera_get_view_y(_cam);
++    camera_set_view_pos(_cam, _cx, _c.y - 100);
++    global.gnx_draw_spy = [];
++
++    for (var _p = 0; _p < 2; _p++)
++    {
++        with (_m[_p])
++            event_perform(ev_draw, 0);
++    }
++
++    _r += (array_length(global.gnx_draw_spy) == 0) ? "|skip" : "|again";
++    global.gnx_draw_spy = -1;
++    camera_set_view_pos(_cam, _cx, _cy);
++    _c.h_unit_list = _old;
++
++    for (var _p = 0; _p < 2; _p++)
++        instance_destroy(_m[_p]);
++
++    return _r;
 +}
 +
 +

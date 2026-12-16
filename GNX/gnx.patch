@@ -14210,7 +14210,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7543 @@
+@@ -0,0 +1,7569 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -16309,6 +16309,24 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +}
 +
 +// scr_gnx_register_cell: physical.layers with their sprites; fixed and class_map cells get the layers they need
++// GNX-MONLAYER: physical.layers entry arg0 (number arg1) of the form [14, placement]: the monster of that placement is
++// drawn at this point of the list (gnx_cell_draw_mon_layer). Puts [14, -1, false, -1, false, placement] (no sprite;
++// the placement in field 5) into arg2[arg1] and returns true; false for any other entry
++function gnx_mon_layer_entry(arg0, arg1, arg2)
++{
++    if (!is_array(arg0) || array_length(arg0) < 1 || !is_real(arg0[0]) || arg0[0] != 14)
++        return false;
++
++    var _mp = (array_length(arg0) >= 2 && is_real(arg0[1])) ? floor(arg0[1]) : -1;
++
++    if (_mp < 0)
++        gnx_report_mod_error("physical.layers[" + string(arg1) + "]: a monster layer is [14, placement], with a placement from 0; ignored");
++
++    arg2[@ arg1] = [14, -1, false, -1, false, _mp];
++    return true;
++}
++
++
 +function gnx_cell_layers(_raw_layers, _sprites_dict, _base_dir, _hspr_mode)
 +{
 +    var _n_layers = array_length(_raw_layers);
@@ -16317,6 +16335,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    for (var _li = 0; _li < _n_layers; _li++)
 +    {
 +        var _rl = _raw_layers[_li];
++
++        if (gnx_mon_layer_entry(_rl, _li, _spr_slot))  // GNX-MONLAYER
++            continue;
++
 +        var _spr = gnx_resolve_layer_sprite(_rl[1], _sprites_dict, _base_dir);
 +        
 +        if (array_length(_rl) >= 5)
@@ -17522,6 +17544,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +            for (var _li = 0; _li < _n_layers; _li++)
 +            {
 +                var _rl = _raw_layers[_li];
++
++                if (gnx_mon_layer_entry(_rl, _li, _spr_slot))  // GNX-MONLAYER
++                    continue;
++
 +                var _spr = gnx_resolve_layer_sprite(_rl[1], _sprites_dict, _base_dir);
 +                
 +                if (array_length(_rl) >= 5)
@@ -21757,7 +21783,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw.gml
 --- gml_138/gml_GlobalScript_s_gnx_draw.gml
 +++ gml/gml_GlobalScript_s_gnx_draw.gml
-@@ -0,0 +1,3158 @@
+@@ -0,0 +1,3194 @@
 +// GNX: draw wrappers (atlas-aware SprRefs), sprite helpers
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -22259,6 +22285,42 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        return (arg0.kind == "legacy") ? sprite_get_yoffset(arg0.spr) : arg0.yo;
 +    
 +    return gnx_spr_yo(arg0);
++}
++
++
++// GNX-MONLAYER: draws, from the cell's draw (scr_draw_slot_gnx, the cell is self), the monster in placement arg0 that
++// is inside the cell, with its own draw script, and marks it so its own draw event skips this frame. A cell's
++// physical.layers entry [14, placement] puts it there: before the captive's layers = behind her, after = in front,
++// and the order of two such entries = which monster covers which. A walking monster is left to its own draw.
++function gnx_cell_draw_mon_layer(arg0)
++{
++    if (arg0 < 0)
++        return;
++
++    for (var _mi = 0; _mi < array_length(h_unit_list); _mi++)
++    {
++        var _m = h_unit_list[_mi];
++
++        if (instance_exists(_m) && _m.mon_data.placement_num == arg0 && _m.mon_data.mon_state == 1)
++        {
++            with (_m)
++            {
++                gnx_layer_tick = global.gnx_map_unlock_tick;
++
++                if (scr_mon_draw != -1)
++                    script_execute(scr_mon_draw, true);
++                else
++                    draw_self();
++            }
++        }
++    }
++}
++
++
++// GNX-MONLAYER: true when monster arg0 was drawn this frame by its cell (gnx_cell_draw_mon_layer)
++function gnx_mon_drawn_by_cell(arg0)
++{
++    return variable_instance_exists(arg0, "gnx_layer_tick") && arg0.gnx_layer_tick == global.gnx_map_unlock_tick;
 +}
 +
 +
@@ -26334,7 +26396,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13033 @@
+@@ -0,0 +1,13111 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -30227,6 +30289,84 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +        return sprite_get_name(gnx_blueprint_spr_of(arg0));
 +    
 +    return sprite_get_name(scr_set_item_data(5, arg0, 3).spr);
++}
++
++
++// GNX-MONLAYER: draw script of the temporary monsters of gnx_scn_mon_layer_order (recorded by the draw spy)
++function gnx_scn_mon_layer_tmp_draw(arg0)
++{
++    gnx_draw_sprite(sprite_index, 0, x, y);
++}
++
++
++// GNX-MONLAYER, for {"assert": "fn"}: puts two temporary monsters, already inside, in placements 0 and 1 of the
++// first occupied cell of h_type arg0 (drawn as spr_goblin_walk and spr_hobgoblin_walk), runs the cell's draw once and
++// returns the order of the cell's back and extra layers and the two monsters, e.g. "back,m1,extra,m0", then
++// "|skip" when the monsters' own draw events drew nothing more that frame (else "|again")
++function gnx_scn_mon_layer_order(arg0)
++{
++    var _c = gnx_scn_occupied_cell(arg0);
++
++    if (_c == -1)
++        return "no cell";
++
++    var _old = _c.h_unit_list;
++    var _m = [];
++
++    for (var _p = 0; _p < 2; _p++)
++    {
++        var _t = scr_create_mon(0, _c.x, _c.y, _c.slot_data.slot_floor, -1, 0);
++        _t.mon_data.slot_id = _c;
++        _t.mon_data.mon_state = 1;
++        _t.mon_data.placement_num = _p;
++        _t.sprite_index = (_p == 0) ? spr_goblin_walk : spr_hobgoblin_walk;
++        _t.scr_mon_draw = gnx_scn_mon_layer_tmp_draw;
++        array_push(_m, _t);
++    }
++
++    _c.h_unit_list = _m;
++    global.gnx_draw_spy = [];
++
++    with (_c)
++        scr_slot_draw_special();
++
++    var _names = { };
++    variable_struct_set(_names, string(spr_slot_wall_1_back), "back");
++    variable_struct_set(_names, string(spr_slot_wall_1_extra), "extra");
++    variable_struct_set(_names, string(spr_goblin_walk), "m0");
++    variable_struct_set(_names, string(spr_hobgoblin_walk), "m1");
++    var _r = "";
++
++    for (var _i = 0; _i < array_length(global.gnx_draw_spy); _i++)
++    {
++        var _k = string(global.gnx_draw_spy[_i]);
++
++        if (variable_struct_exists(_names, _k))
++            _r += ((_r == "") ? "" : ",") + variable_struct_get(_names, _k);
++    }
++
++    // their own draw events, with the camera on the cell (their draw skips anything off screen)
++    var _cam = view_camera[0];
++    var _cx = camera_get_view_x(_cam);
++    var _cy = camera_get_view_y(_cam);
++    camera_set_view_pos(_cam, _cx, _c.y - 100);
++    global.gnx_draw_spy = [];
++
++    for (var _p = 0; _p < 2; _p++)
++    {
++        with (_m[_p])
++            event_perform(ev_draw, 0);
++    }
++
++    _r += (array_length(global.gnx_draw_spy) == 0) ? "|skip" : "|again";
++    global.gnx_draw_spy = -1;
++    camera_set_view_pos(_cam, _cx, _cy);
++    _c.h_unit_list = _old;
++
++    for (var _p = 0; _p < 2; _p++)
++        instance_destroy(_m[_p]);
++
++    return _r;
 +}
 +
 +
@@ -83429,17 +83569,32 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
          }
      }
      
-@@ -2613,24 +2840,457 @@
+@@ -2613,24 +2840,463 @@
      {
          var _mod_sign = _index;
          var _scale_sign = ((_mod_sign * 2) - 1) * -1;
 -        draw_sprite_ext(spr_slot_chain_sign, 0, x + (image_xscale * _mod_sign), y + slot_data.sign_y, _scale_sign, 1, image_angle, image_blend, image_alpha);
 +        gnx_draw_sprite_ext(spr_slot_chain_sign, 0, x + (image_xscale * _mod_sign), y + slot_data.sign_y, _scale_sign, 1, image_angle, image_blend, image_alpha);
-+    }
-+}
-+
+     }
+ }
+ 
+-enum UnknownEnum
 +function scr_draw_slot_gnx()
-+{
+ {
+-    Value_0,
+-    Value_1,
+-    Value_2,
+-    Value_3,
+-    Value_4,
+-    Value_5,
+-    Value_6,
+-    Value_7,
+-    Value_8,
+-    Value_9,
+-    Value_10,
+-    Value_11,
+-    Value_12,
+-    Value_13
 +    var _gnx_wall_spr = -1;
 +    var _gnx_cell = ds_map_find_value(global.cell_registry, slot_data.h_type);
 +    
@@ -83484,6 +83639,12 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +    
 +    for (var i = 0; i < _num; i++)
 +    {
++        if (spr_slot[i][0] == 14)  // GNX-MONLAYER: the monster of a placement, drawn here among the layers
++        {
++            gnx_cell_draw_mon_layer(spr_slot[i][5]);
++            continue;
++        }
++
 +        if (_gnx_seats && spr_slot[i][0] >= 6 && spr_slot[i][0] <= 11)
 +        {
 +            // ! = not yet: the captives go here, each with her own body layers in this order
@@ -83800,7 +83961,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +            gnx_log_write(_bl, "[GNX-UG] the floor band is " + string(gnx_sprite_get_height(_spr)) + " px tall, a floor with " + string(arg2) + " px extra needs " + string(28 + arg2) + " px (band_spr or gnx_ug_band.png); the rest stays uncovered\n");
 +            gnx_log_close(_bl);
 +        }
-     }
++    }
 +    
 +    var _vx = camera_get_view_x(view_camera[0]);
 +    var _vy = camera_get_view_y(view_camera[0]);
@@ -83816,28 +83977,13 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +    
 +    for (var _xx = _x0; _xx < (_vx + _vw) && _xx < room_width; _xx += _w)
 +        gnx_draw_sprite(_spr, 0, _xx, arg0);
- }
- 
--enum UnknownEnum
++}
++
 +/// GNX-UG: draws every underground cell on screen again, clipped to the rows from the floor tile down,
 +/// so its part below the floor line covers the floor band. The newborn of the cell is drawn the same way.
 +/// Called from obj_fg after the floor tiles; only cells drawn by scr_draw_slot_gnx are handled.
 +function gnx_ug_draw_below_floor()
- {
--    Value_0,
--    Value_1,
--    Value_2,
--    Value_3,
--    Value_4,
--    Value_5,
--    Value_6,
--    Value_7,
--    Value_8,
--    Value_9,
--    Value_10,
--    Value_11,
--    Value_12,
--    Value_13
++{
 +    var _vy = camera_get_view_y(view_camera[0]);
 +    var _vh = camera_get_view_height(view_camera[0]);
 +    
@@ -96573,7 +96719,7 @@ diff -uN gml_138/gml_Object_obj_menu_Draw_0.gml gml/gml_Object_obj_menu_Draw_0.g
 diff -uN gml_138/gml_Object_obj_mon_Draw_0.gml gml/gml_Object_obj_mon_Draw_0.gml
 --- gml_138/gml_Object_obj_mon_Draw_0.gml
 +++ gml/gml_Object_obj_mon_Draw_0.gml
-@@ -1,28 +1,52 @@
+@@ -1,28 +1,56 @@
 -var _z_num = obj_camera.zoom_num;
 +var _cam = view_camera[0];
 +var _vy = camera_get_view_y(_cam);
@@ -96586,22 +96732,18 @@ diff -uN gml_138/gml_Object_obj_mon_Draw_0.gml gml/gml_Object_obj_mon_Draw_0.gml
 +if (global.gnx_perf_enabled)
 +    global.gnx_perf_mons_drawn++;
 +
-+if (scr_mon_draw != -1)
-+    script_execute(scr_mon_draw, true);
-+else
-+    draw_self();
++// GNX-MONLAYER: a monster its cell drew this frame among its layers (gnx_cell_draw_mon_layer) is not drawn again
++if (!gnx_mon_drawn_by_cell(id))
+ {
+     if (scr_mon_draw != -1)
+         script_execute(scr_mon_draw, true);
+     else
+         draw_self();
++}
 +
 +if (mon_data.mood_type != -1)
- {
--    if (scr_mon_draw != -1)
--        script_execute(scr_mon_draw, true);
++{
 +    var _x = 0;
-+    
-+    if (mon_data.mon_state == 1)
-+        _x = x + mon_data.mood_slot_shift_x;
-     else
--        draw_self();
-+        _x = x + (mon_data.mood_shift_x * image_xscale);
      
 -    if (mon_data.mood_type != -1)
 -    {
@@ -96616,6 +96758,11 @@ diff -uN gml_138/gml_Object_obj_mon_Draw_0.gml gml/gml_Object_obj_mon_Draw_0.gml
 -        draw_sprite(spr_mood_bubble, 0, _x, _y);
 -        draw_sprite(spr_unit_mood, mon_data.mood_type, _x, _y);
 -    }
++    if (mon_data.mon_state == 1)
++        _x = x + mon_data.mood_slot_shift_x;
++    else
++        _x = x + (mon_data.mood_shift_x * image_xscale);
++    
 +    var _y = y + mon_data.mood_shift_y + mon_data.mood_slot_shift_y;
 +    draw_sprite(spr_mood_bubble, 0, _x, _y);
 +    draw_sprite(spr_unit_mood, mon_data.mood_type, _x, _y);
