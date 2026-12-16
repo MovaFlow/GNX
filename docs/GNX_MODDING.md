@@ -6928,6 +6928,13 @@ New in 1.6.1. `scene_requires` holds a cell's scene back until its conditions ho
 ```
 
   `milk_nearby` takes the milk of the captives that have some in the cells up to `range` slots away (default 3) on the cell's floor, nearest first, at most `max` of them (default all). Each pays as at the end of a MILK 1 scene (grade from her level, `milk_lvl`, `milk_by_father`), with the milk popup over her cell and her cell's `on_milk`. MILK 1, MILK 2, DRINK (and `like` DRINK cells) and DAIRY keep their captives' milk. New in 1.6.1.
+- **Moving a captive to another cell.** `send_captive` moves the captive of the cell into the nearest empty cell of another type, as if the player dragged her there:
+
+```json
+"on_scene_end": [ { "conditions": [ { "type": "chance", "value": 50 } ], "side_effects": [ { "type": "send_captive", "to": "BIRTH CELL" } ] } ]
+```
+
+  `to` is a cell of your mod, `"other_mod.NAME"`, a vanilla number (`5` = BIRTH 1), or a list of them. The cell is looked for on the same floor, nearest first; with `"any_floor": true` the other floors are searched after. The target must take her by the game's own rules (`required_class`, `only_listed_cells`, the shrine and tentacle rules); cells busy with a TRANSFER carry are skipped. When no cell fits she stays, and the log says so (`[GNX] send_captive: no empty cell that takes her`). The move happens on the next frame, so it is safe from any trigger, `on_scene_end` included. New in 1.6.1.
 - The resource side effects work in quests too: `add_food` (a negative amount stops at 0), `add_milk` (`grade` 0-4), `give_item`, `take_item`, `add_gold`, `unlock_prop`. The conditions `food_gte`, `milk_gte`, `has_item` and `gold_gte` test the stock.
 - A cell's triggers run once per built cell of its type ([29.1](#291-how-a-trigger-runs)): keep `"from": "self"` (the default for `on_` keys) so each cell pays for its own scene.
 - The check has no event to read: `event_equals` in `scene_requires` is a mod error and `scene_requires` is ignored. `chance` works: it rolls at each check.

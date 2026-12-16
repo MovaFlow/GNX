@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,2444 @@
+@@ -0,0 +1,2574 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1346,6 +1346,132 @@
 +}
 +
 +
++// F47: side effect "send_captive" of mod arg1: queues the move of the target cell's captive (gnx_events_target, default
++// the cell running the trigger) into the nearest empty cell of type "to" (a cell name, "mod.NAME", a vanilla number,
++// or a list of them), on its floor or, with "any_floor": true, on the others after. Run by gnx_send_queue_run on the
++// next frame: a trigger can fire inside the cell's own scene script, which must not find the cell emptied under it.
++function gnx_se_send_captive(arg0, arg1)
++{
++    var _cell = gnx_events_target(arg0, global.gnx_event_ctx);
++
++    if (!gnx_is_live_inst(_cell) || _cell.unit_data == -1)
++        exit;
++
++    var _raw = variable_struct_exists(arg0, "to") ? arg0.to : undefined;
++    var _list = is_array(_raw) ? _raw : [_raw];
++    var _to = [];
++
++    for (var _i = 0; _i < array_length(_list); _i++)
++    {
++        var _h = is_undefined(_list[_i]) ? -1 : gnx_tool_resolve_cell(_list[_i], arg1);
++
++        if (_h == -1)
++            gnx_report_mod_error("Mod '" + string(arg1) + "': send_captive: \"to\" " + string(_list[_i]) + " is not a cell of any loaded mod or a vanilla cell; skipped");
++        else
++            array_push(_to, _h);
++    }
++
++    if (array_length(_to) == 0)
++        exit;
++
++    if (!variable_global_exists("gnx_send_queue"))
++        global.gnx_send_queue = [];
++
++    array_push(global.gnx_send_queue, { src: _cell, unit: _cell.unit_data, to: _to, any_floor: variable_struct_exists(arg0, "any_floor") && arg0.any_floor });
++}
++
++
++// F47: runs the send_captive moves queued since the last frame (obj_control step). A move is dropped when its cell lost
++// or changed its captive meanwhile, or is busy with a TRANSFER carry. The move is the player's drag and drop: the cell
++// is emptied as when she is picked up (scr_occupy_slot with -1), the target passes the drop check
++// (scr_check_slot_availability, silent: the class and cell rules) and takes her (scr_occupy_slot), heads rebuilt.
++function gnx_send_queue_run()
++{
++    if (!variable_global_exists("gnx_send_queue") || array_length(global.gnx_send_queue) == 0)
++        exit;
++
++    var _q = global.gnx_send_queue;
++    global.gnx_send_queue = [];
++
++    for (var _i = 0; _i < array_length(_q); _i++)
++    {
++        var _e = _q[_i];
++        var _src = _e.src;
++
++        if (!gnx_is_live_inst(_src) || _src.unit_data != _e.unit || _src.slot_data.carry || _src.slot_data.load)
++            continue;
++
++        var _tg = gnx_send_target(_src, _e);
++        var _log = gnx_log_open();
++        gnx_log_write(_log, "[GNX] send_captive: " + ((_tg == noone) ? "no empty cell that takes her" : ("to h_type " + string(_tg.slot_data.h_type))) + "\n");
++        gnx_log_close(_log);
++
++        if (_tg == noone)
++            continue;
++
++        var _u = scr_occupy_slot(_src, -1, false, 1);
++        _src.slot_head_id = -1;
++
++        with (_src)
++        {
++            if (slot_sfx != -1 && audio_is_playing(slot_sfx))
++            {
++                audio_stop_sound(slot_sfx);
++                slot_sfx = -1;
++            }
++        }
++
++        scr_occupy_slot(_tg, _u, false, 1);
++        scr_create_slot_head(true, -1);
++    }
++}
++
++
++// F47: the nearest empty built cell of one of the types _e.to that takes the captive of cell arg0 (send_captive), on
++// its floor, then (any_floor) the other floors; noone when none
++function gnx_send_target(arg0, arg1)
++{
++    var _drag = { unit_data: arg0.unit_data, drag_type: 2, source_id: arg0 };
++    var _home = arg0.slot_data.slot_floor;
++
++    for (var _f = -1; _f <= global.val.floor; _f++)
++    {
++        var _floor = (_f == -1) ? _home : _f;
++
++        if (_f != -1 && (!arg1.any_floor || _f == _home))
++            continue;
++
++        var _list = global.slot_list[_floor];
++        var _pos = (_floor == _home) ? ds_list_find_index(_list, arg0) : 0;
++
++        for (var _d = 0; _d < ds_list_size(_list); _d++)
++        {
++            for (var _side = -1; _side <= 1; _side += 2)
++            {
++                var _s = ds_list_find_value(_list, _pos + (_d * _side));
++
++                if (_s == undefined || _s == arg0 || !gnx_is_live_inst(_s) || _s.unit_data != -1 || !is_struct(_s.slot_data.anim_struct))
++                    continue;
++
++                if (!array_contains(arg1.to, _s.slot_data.h_type) || _s.slot_data.carry || _s.slot_data.load)
++                    continue;
++
++                // the drop check runs as the target cell, as in the game (it reads the cell's own unit_data)
++                var _ok = false;
++
++                with (_s)
++                    _ok = scr_check_slot_availability(id, _drag, false);
++
++                if (_ok)
++                    return _s;
++            }
++        }
++    }
++
++    return noone;
++}
++
++
 +// F47: true for the cells that milk their captive themselves, whose milk milk_nearby leaves alone: MILK 1 (4), DRINK
 +// (11) and "like": "DRINK" cells, the tentacle milk cells (30, 33) and DAIRY (36)
 +function gnx_cell_milk_skip(arg0)
@@ -1435,6 +1561,10 @@
 +
 +            case "milk_nearby":  // F47: {"type": "milk_nearby", "range": 3, "max": 2}: milks captives in the cells around
 +                gnx_se_milk_nearby(_se);
++                break;
++
++            case "send_captive":  // F47: {"type": "send_captive", "to": "BIRTH CELL"}: moves the cell's captive (next frame)
++                gnx_se_send_captive(_se, arg1);
 +                break;
 +
 +            case "give_item":  // {"type": "give_item", "item": "MOON SHARD", "amount": 2}: mod items into the inventory

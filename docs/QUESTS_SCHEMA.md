@@ -248,6 +248,7 @@ and ignores `value` in `cell_occupied`.
 | `give_item` | `item`, `amount` (default 1) | puts that many of a mod item (items.json) into the inventory |
 | `take_item` | `item`, `amount` (default 1) | takes that many out (as many as there are) |
 | `milk_nearby` | `range` (default 3), `max` (default all), `target` | cell triggers only: the cell takes the milk of the captives in the cells around it, paid as MILK 1 (modding guide 29.6, new in 1.6.1) |
+| `send_captive` | **`to`** (a cell or a list), `any_floor`, `target` | cell triggers only: moves the cell's captive into the nearest empty cell of that type that takes her, on the next frame (modding guide 29.6, new in 1.6.1) |
 | `unlock_prop` | **`prop_id`** | unlocks a prop in the customization menu, as the reward `prop` does: `"iron_candle"` of your mod or `"other_mod.iron_candle"` (new in 1.6.1) |
 | `unlock_cell` | `h_type` (string ref or int) | unlocks cell in build menu |
 | `unlock_class` | `class` (string ref or int) | unlocks the class: saved, and shared by every map like the game's own unlocks. On its own it changes nothing in raids; gate a `raid_spawns` entry on it with `"condition": {"type": "class_unlocked", "class": "my_mod.NAME"}` so the class only appears once unlocked |

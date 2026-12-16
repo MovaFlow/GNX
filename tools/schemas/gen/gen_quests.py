@@ -84,6 +84,7 @@ side_effect = typed({
     "add_food": ({"amount": AMOUNT}, ["amount"], "Adds food (a negative amount takes food, never below 0)."),
     "add_milk": ({"grade": {"type": "integer", "minimum": 0, "maximum": 4}, "amount": {"type": "integer"}}, ["grade"], "Adds that many (default 1) milk of that grade; a negative amount takes milk, at most what there is."),
     "unlock_prop": ({"prop_id": S}, ["prop_id"], "Unlocks a prop in the customization menu, like the reward prop."),
+    "send_captive": ({"to": {"oneOf": [{"$ref": C + "ref"}, {"type": "array", "items": {"$ref": C + "ref"}, "minItems": 1}]}, "any_floor": {"type": "boolean"}, "target": S}, ["to"], "Cell triggers: moves the cell's captive into the nearest empty cell of that type that takes her (the game's drop rules), on the next frame."),
     "milk_nearby": ({"range": {"type": "integer", "minimum": 1}, "max": {"type": "integer", "minimum": 0}, "target": S}, [], "Cell triggers: the cell takes the milk of the captives in the cells up to range (default 3) slots away on its floor, at most max (0 = all), paid as MILK 1; milk cells keep theirs."),
     "give_item": ({"item": S, "amount": {"type": "integer", "minimum": 1}}, ["item"], "Puts that many (default 1) of a mod item into the inventory."),
     "lock_class": ({"class": REF}, ["class"], "Undoes unlock_class: class_unlocked is false again (saved, shared by every map)."),
