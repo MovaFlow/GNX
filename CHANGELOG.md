@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### New Features
+
+- GNX intro at boot: after the Bad Color Palette and editor logos, the GNX logo fades in and spins for 3 seconds, then the menu opens.
+
+### Bug Fixes
+
 ## v1.6.1
 
 ### New Features

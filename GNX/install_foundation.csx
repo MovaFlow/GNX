@@ -132,7 +132,7 @@ if (assetsDir != null)
             UndertaleSprite refSpr = Data.Sprites.ByName("spr_mod_icon");
             if (refSpr != null) { ox = refSpr.OriginX; oy = refSpr.OriginY; }
         }
-        else if (baseName == "gnx_travel_button" || baseName == "gnx_frog_mark")
+        else if (baseName == "gnx_travel_button" || baseName == "gnx_frog_mark" || baseName.StartsWith("gnx_intro_"))
         {
             // centred: the travel button's press animation (act_resize) scales around the middle
             ox = w / 2; oy = h / 2;

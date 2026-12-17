@@ -26482,7 +26482,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13216 @@
+@@ -0,0 +1,13239 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -26702,6 +26702,13 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +
 +    global.gnx_scn.seed = gnx_opt(_data, "seed", 1);
 +    random_set_seed(global.gnx_scn.seed);
++    if (variable_struct_exists(_data, "start") && _data.start == "logo")  // boot intros (obj_logo runs the steps)
++    {
++        global.load_file = -1;
++        room_goto(rm_logo);
++        return true;
++    }
++    
 +    if (variable_struct_exists(_data, "start") && _data.start == "menu")  // menu scenarios (mod menu, load page)
 +    {
 +        global.load_file = -1;
@@ -28410,6 +28417,22 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +        _g = audio_is_paused(obj_p.game_bgm) ? "paused" : "playing";
 +
 +    return _q + " " + _g;
++}
++
++
++// for {"until_fn"}: where the boot intros are: "vanilla" before the GNX logo, "gnx" on it, "leaving" once its
++// transition to the menu started, "menu" in rm_menu
++function gnx_scn_logo_state()
++{
++    if (room == rm_menu)
++        return "menu";
++
++    var _st = "none";
++
++    with (obj_logo)
++        _st = gnx_intro ? (trans ? "leaving" : "gnx") : "vanilla";
++
++    return _st;
 +}
 +
 +
@@ -97162,6 +97185,63 @@ diff -uN gml_138/gml_Object_obj_fg_Draw_0.gml gml/gml_Object_obj_fg_Draw_0.gml
 +
 +// F38: the cells kept out of the frog shrine
 +gnx_draw_frog_marks();
+diff -uN gml_138/gml_Object_obj_logo_Create_0.gml gml/gml_Object_obj_logo_Create_0.gml
+--- gml_138/gml_Object_obj_logo_Create_0.gml
++++ gml/gml_Object_obj_logo_Create_0.gml
+@@ -10,3 +10,7 @@
+ trans_wait = 0;
+ x = 240;
+ y = 135;
++
++// GNX: GNX intro shown after the editor logo (see obj_logo Step)
++gnx_intro = false;
++gnx_intro_t = 0;
+diff -uN gml_138/gml_Object_obj_logo_Step_0.gml gml/gml_Object_obj_logo_Step_0.gml
+--- gml_138/gml_Object_obj_logo_Step_0.gml
++++ gml/gml_Object_obj_logo_Step_0.gml
+@@ -42,10 +42,32 @@
+         sfx_play = false;
+     }
+     
+-    if (!trans && image_index == (image_number - 1) && trans_wait++ == 30)
++    // GNX: after the editor logo, the GNX logo fades in and stays 3 s, then the menu transition
++    if (!gnx_intro && image_index == (image_number - 1) && trans_wait++ == 30)
+     {
+-        scr_create_transition(id, -9999, true);
+-        trans = true;
++        gnx_intro = true;
++        gnx_intro_t = 0;
++        image_speed = 0;
++        image_index = 0;
++        image_alpha = 0;
++        image_xscale = 3;
++        image_yscale = 3;
++        sprite_index = spr_gnx_intro_0;
++    }
++    
++    if (gnx_intro)
++    {
++        var _spin = [spr_gnx_intro_0, spr_gnx_intro_1, spr_gnx_intro_2, spr_gnx_intro_3];
++        sprite_index = _spin[(gnx_intro_t div 12) mod 4];
++        image_alpha = min(1, image_alpha + 0.1);
++        
++        if (!trans && gnx_intro_t >= 180)
++        {
++            scr_create_transition(id, -9999, true);
++            trans = true;
++        }
++        
++        gnx_intro_t++;
+     }
+     
+     if (trans && !global.trans_lock)
+@@ -53,3 +75,6 @@
+ }
+ 
+ scr_full_screen_key();
++
++if (variable_global_exists("gnx_scn") && global.gnx_scn != -1)  // GNX: logo scenarios (start "logo")
++    scr_gnx_scn_step();
 diff -uN gml_138/gml_Object_obj_menu_Draw_0.gml gml/gml_Object_obj_menu_Draw_0.gml
 --- gml_138/gml_Object_obj_menu_Draw_0.gml
 +++ gml/gml_Object_obj_menu_Draw_0.gml
