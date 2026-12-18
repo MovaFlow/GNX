@@ -8,6 +8,8 @@
 
 ### Bug Fixes
 
+- Tools: `unlock_raid` now shows the raid button at once (before, it only showed after a reload), and `unlock_breeds` also lists mod classes in the breeding tips. A toggle saved ON (such as MOOD LOCK) now gets its effect back when the save loads; before, it showed ON but did nothing until clicked off and on. Found by Dark Doomers.
+
 ## v1.6.1
 
 ### New Features

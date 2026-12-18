@@ -4626,7 +4626,7 @@ Declare the key in the manifest's `save_state.fields` ([§4](#4-manifestjson)), 
 
 > **When** a toggle key is not declared, it still works, but the boot test reports `[GNX-TEST] FAIL  T39 missing toggle keys: ...`.
 
-> **When** a save is loaded after a restart, a toggle can show ON while its effect is not running: the toggle state is saved, continuous effects are not ([§17.9](#179-continuous-effects)). Click it twice (OFF, then ON) to restart the effect.
+> **When** a save is loaded, every toggle saved ON runs its `set_continuous` actions again, so its effect is back ([§17.9](#179-continuous-effects)). Its other actions are not run again: what they changed is already in the save.
 
 ### 17.6 Action reference
 
@@ -4673,10 +4673,10 @@ An action is an object with a `type` and the fields it needs. GNX knows **40** a
 |---|---|---|
 | `unlock_boss` | `index` (required, 0–4) | Starts the vanilla intro event of a still-locked boss: 0 Hathor (class 9, the cow), 1 Nyx (10), 2 Selene (11, the goddess), 3 Morrigan (12), 4 Lilith (8). Bastet (13) has no intro event. |
 | `unlock_stage_next` | `stage` (required: 0–3, or a stage name, [27.3](#273-naming-stages)) | Discovers raid stage 0 Village, 1 Mountain, 2 Forest or 3 Castle (with the vanilla event for 1–3), or a mod stage, or, if already discovered, raises its highest level by one. The Tower (4, `vanilla.TOWER`) is not accepted: nothing happens. |
-| `unlock_breeds` | none | Unlocks all breeding tips. |
+| `unlock_breeds` | none | Unlocks all breeding tips, mod classes included. |
 | `unlock_cell` | `h_type` (cell reference, required) | Adds the cell to its build menu tab and shows `<NAME> unlocked!`; a cell without a build category shows `Cell has no build category. Contact modder.` |
 | `unlock_prop` | `prop_id` (required) | Same as `give_prop`. |
-| `unlock_raid` | none | Enables the raid button. |
+| `unlock_raid` | none | Enables the raid button; it shows at once. |
 | `unlock_all_cells` | none | Unlocks every cell in the small, big, tentacle, XL and underground build lists. |
 
 > **When** `unlock_cell`, `give_prop` or `unlock_prop` runs again, it adds a second entry: nothing checks whether it is already unlocked. Protect one-time buttons with a guard and a state key ([§17.10](#1710-full-example)).
@@ -4803,7 +4803,7 @@ Keybinds are blocked while the game locks input (for example during screen trans
 
 ### 17.9 Continuous effects
 
-A continuous effect runs every frame while active; `set_continuous` starts and stops it. GNX has exactly one: `mood_lock`, which sets mood to 100 every frame. Each mod has its own list of active effects. They are **not saved**: the list is empty at every game start. An unknown effect key is accepted but does nothing.
+A continuous effect runs every frame while active; `set_continuous` starts and stops it. GNX has exactly one: `mood_lock`, which sets mood to 100 every frame. Each mod has its own list of active effects. The list itself is not saved: on load GNX rebuilds it from the toggles saved ON (their `set_continuous` actions). An effect started by a button without a toggle is gone after a load. An unknown effect key is accepted but does nothing.
 
 ### 17.10 Full example
 

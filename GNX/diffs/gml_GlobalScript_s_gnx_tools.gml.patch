@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_tools.gml
 +++ gml/gml_GlobalScript_s_gnx_tools.gml
-@@ -0,0 +1,1896 @@
+@@ -0,0 +1,1975 @@
 +// GNX: tools.json menus, actions, keybinds, continuous effects, GNX DEBUG
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -875,6 +875,33 @@
 +function gnx_tool_act_unlock_breeds(arg0, arg1)
 +{
 +    global.val.br_unlock = [[[0, 7], [6, 4], [2, 5], [1, 3]], [[1, 5], [0, 6], [4, 2], [3, 7]], [[6, 4], [0, 1], [2, 5], [3, 7]], [[0, 6], [4, 2], [1, 3], [7, 5]]];
++
++    // GNX-FIX: the tips of mod classes too (the hover list gnx_br_list), by the same birth_class rules as scr_mon_birth
++    var _keys = ds_map_keys_to_array(global.class_registry);
++
++    for (var _k = 0; _k < array_length(_keys); _k++)
++    {
++        var _cid = _keys[_k];
++
++        if (_cid < 14)
++            continue;
++
++        var _rc = ds_map_find_value(global.class_registry, _cid);
++
++        for (var _t = 0; _t < gnx_mon_type_count(); _t++)
++        {
++            var _mc = gnx_birth_class_for(_rc, _t);
++            var _lk = gnx_mon_like(_t);
++
++            if (_mc == -1)
++                _mc = (variable_struct_exists(_rc, "birth_classes") && is_array(_rc.birth_classes) && _lk < array_length(_rc.birth_classes)) ? _rc.birth_classes[_lk] : 0;
++
++            var _list = gnx_br_list(_t, clamp(floor(gnx_json_num(_mc, 0)), 0, 3));
++
++            if (!array_contains(_list, _cid))
++                array_push(_list, _cid);
++        }
++    }
 +}
 +
 +// tool action "unlock_cell" (scr_gnx_exec_tool_action)
@@ -917,7 +944,22 @@
 +// tool action "unlock_raid" (scr_gnx_exec_tool_action)
 +function gnx_tool_act_unlock_raid(arg0, arg1)
 +{
++    // GNX-FIX: the game makes the raid button only when the room starts; make it now, as the raid tutorial does
++    var _has = false;
++
++    with (obj_button)
++    {
++        if (scr_button_step == scr_raid_step_button)
++            _has = true;
++    }
++
 +    global.unlock.raid = true;
++
++    if (!_has && room == rm_game && instance_exists(obj_np))
++    {
++        with (obj_np)
++            scr_create_button(15, 256, -2600, spr_button_ui, 32, -1, scr_create_raid_button, scr_raid_step_button, scr_draw_raid_button, 0, 0);
++    }
 +}
 +
 +// tool action "unlock_all_cells" (scr_gnx_exec_tool_action)
@@ -1555,6 +1597,43 @@
 +            if (_b.popup != "")
 +                scr_gnx_pop_up_create(_b.popup);
 +        }
++    }
++}
++
++
++// GNX-FIX: the continuous effects are not saved, only the toggles: on load, every toggle saved ON runs its
++// set_continuous actions again (its other actions changed the save already, so they are not run twice)
++function scr_gnx_restore_toggle_effects()
++{
++    global.gnx_continuous_effects = [];
++
++    for (var _r = 0; _r < array_length(global.gnx_tool_registry); _r++)
++        gnx_toggle_effects_walk(global.gnx_tool_registry[_r].categories, global.gnx_tool_registry[_r].mod_name);
++}
++
++
++function gnx_toggle_effects_walk(arg0, arg1)
++{
++    for (var _c = 0; _c < array_length(arg0); _c++)
++    {
++        var _cat = arg0[_c];
++        var _btns = gnx_opt(_cat, "buttons", []);
++
++        for (var _b = 0; _b < array_length(_btns); _b++)
++        {
++            var _btn = _btns[_b];
++
++            if (_btn.toggle == "" || scr_gnx_get_state(arg1, _btn.toggle) != 1)
++                continue;
++
++            for (var _a = 0; _a < array_length(_btn.actions); _a++)
++            {
++                if (gnx_opt(_btn.actions[_a], "type", "") == "set_continuous")
++                    scr_gnx_exec_tool_action(_btn.actions[_a], arg1);
++            }
++        }
++
++        gnx_toggle_effects_walk(gnx_opt(_cat, "categories", []), arg1);
 +    }
 +}
 +
