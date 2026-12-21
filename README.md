@@ -22,7 +22,7 @@ GNX is a mod layer patched into `data.win` that lets you add custom content via 
 
 **Tool System**  - mod-defined cheat/debug menus with 40 action types, keybind support (single keys, ranges, modifiers), toggle buttons with save-state persistence, guard conditions, and continuous effects.
 
-**Sound & Voice**  - runtime-loaded moan voice banks and h-scene SFX (orgasm, plap, ejaculation, oral) via `sounds.json`, per-class voice assignment, positional 3D audio, and an in-game SOUND settings page (volume + frequency sliders). Sounds persist with the save.
+**Sound & Voice**  - runtime-loaded moan voice banks and h-scene SFX (orgasm, plap, ejaculation, oral) via `sounds.json`, per-class voice assignment, positional 3D audio, and an in-game SOUND settings page (volume + frequency sliders). Cells can be silent (`"sfx_type": "none"`) or play a sound set of their own (`sfx_sets`). Sounds persist with the save.
 
 **Custom Props**  - custom decorative props (lamps, barrels, swords, etc.) via `props.json`. Props appear in the edit-mode menu, support custom sprites (SprRef-aware), random placement offsets, and horizontal flip. Orphaned props from removed mods are sanitized on load.
 

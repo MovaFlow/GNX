@@ -27057,7 +27057,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13851 @@
+@@ -0,0 +1,13913 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -33936,6 +33936,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +            ["art_probe", "gnx_scn_st_art_probe"],
 +            ["art_marker", "gnx_scn_st_art_marker"],
 +            ["moan_probe", "gnx_scn_st_moan_probe"],
++            ["cell_sfx_probe", "gnx_scn_st_cell_sfx_probe"],
 +            ["transfer_probe", "gnx_scn_st_transfer_probe"],
 +            ["spr_part_probe", "gnx_scn_st_spr_part_probe"],
 +            ["ogre_spd_probe", "gnx_scn_st_ogre_spd_probe"],
@@ -35144,6 +35145,67 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +            scr_gnx_scn_check("orgasm_probe", _got_org == _mo.orgasm, "class " + string(gnx_scn_ref(_mo.class)) + " mon_type " + string(_mo.mon_type) + ": orgasm from '" + string(_got_org) + "' want '" + _mo.orgasm + "'");
 +
 +        scr_gnx_scn_check("moan_probe", _got == _want, "class " + string(gnx_scn_ref(_mo.class)) + " mon_type " + string(_mo.mon_type) + ": bank '" + string(_got) + "' want '" + string(_want) + "'");
++    }
++
++    return false;
++}
++
++
++// F84: {"cell_sfx_probe": {"h_type": cellref, "thrust": "none" | "set:<name>" | "voice", "finish": same, "slap": "vanilla" |
++// "<name>"}}: the real scr_play_moan_sfx, scr_play_orgasm_sfx and scr_play_slap_sfx run in a borrowed occupied small
++// cell that takes that h_type for the call, with both chances at 100. "voice" = not taken over by the cell's type.
++function gnx_scn_st_cell_sfx_probe(_s, _st)
++{
++    var _p = _st.cell_sfx_probe;
++    var _c = -1;
++
++    with (obj_slot)
++    {
++        if (_c == -1 && slot_data.slot_type == 0 && slot_data.anim_struct != -1 && is_struct(unit_data) && !scr_gnx_is_bj_cell(slot_data))
++            _c = id;
++    }
++
++    if (_c == -1)
++    {
++        scr_gnx_scn_check("cell_sfx_probe", false, "no occupied small cell to borrow");
++        return false;
++    }
++
++    var _o_h = _c.slot_data.h_type;
++    var _o_frq = [global.val.moan_frq, global.val.orgasm_frq];
++    var _o_sfx = _c.slot_sfx;
++    _c.slot_data.h_type = gnx_scn_ref(_p.h_type);
++    global.val.moan_frq = 100;
++    global.val.orgasm_frq = 100;
++    var _got = [];
++    global.gnx_last_moan_bank = "voice";
++
++    with (_c)
++        scr_play_moan_sfx();
++
++    array_push(_got, (string_copy(global.gnx_last_moan_bank, 1, 4) == "set:" || global.gnx_last_moan_bank == "none") ? global.gnx_last_moan_bank : "voice");
++    global.gnx_last_orgasm_src = "voice";
++
++    with (_c)
++        scr_play_orgasm_sfx();
++
++    array_push(_got, (string_copy(global.gnx_last_orgasm_src, 1, 4) == "set:" || global.gnx_last_orgasm_src == "none") ? global.gnx_last_orgasm_src : "voice");
++    global.gnx_last_slap_src = "<none>";
++
++    with (_c)
++        scr_play_slap_sfx(floor(slot_data.anim_struct.index));
++
++    array_push(_got, global.gnx_last_slap_src);
++    _c.slot_data.h_type = _o_h;
++    global.val.moan_frq = _o_frq[0];
++    global.val.orgasm_frq = _o_frq[1];
++    _c.slot_sfx = _o_sfx;
++    var _keys = ["thrust", "finish", "slap"];
++
++    for (var k = 0; k < 3; k++)
++    {
++        if (variable_struct_exists(_p, _keys[k]))
++            scr_gnx_scn_check("cell_sfx_probe", _got[k] == variable_struct_get(_p, _keys[k]), "h_type " + string(gnx_scn_ref(_p.h_type)) + " " + _keys[k] + ": '" + string(_got[k]) + "' want '" + string(variable_struct_get(_p, _keys[k])) + "'");
 +    }
 +
 +    return false;
@@ -43049,7 +43111,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3695 @@
+@@ -0,0 +1,3696 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -44932,6 +44994,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    gnx_celldisable_resolve();  // GNX-CELLDISABLE: disabled_cells may name cells of any mod
 +    gnx_loot_resolve();  // mod raid loot may name items and cells of any mod
 +    gnx_stage_events_check();  // GNX-FIX (Outlands review G5): on_discover names an event
++    gnx_cell_sfx_check();  // F84: a cell's sfx_type names a sounds.json sfx_sets of any mod
 +    var _cp = gnx_log_open();
 +    gnx_log_write(_cp, "[GNX-TIME] cp1 after resolve = " + string((get_timer() - _gnx_boot_t0) / 1000) + " ms\n");
 +    gnx_log_close(_cp);
@@ -55881,7 +55944,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_raid.gml gml/gml_GlobalScript_s_gnx_raid
 diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sound.gml
 --- gml_138/gml_GlobalScript_s_gnx_sound.gml
 +++ gml/gml_GlobalScript_s_gnx_sound.gml
-@@ -0,0 +1,839 @@
+@@ -0,0 +1,965 @@
 +// GNX: sounds.json, voices, sfx, ambience
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -56065,9 +56128,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 +    gnx_sounds_voice_banks(arg0, _data, _base_dir);
 +    gnx_sounds_voice_map(arg0, _data);
 +    gnx_sounds_sfx(_data, _base_dir);
++    gnx_sounds_sfx_sets(arg0, _data, _base_dir);
 +    gnx_sounds_ambience(arg0, _data, _base_dir);
 +    
-+    var _has_moan_content = array_length(global.gnx_voice_bank_names) > 0 || array_length(global.gnx_sfx_orgasm) > 0 || array_length(global.gnx_sfx_bj_slurp) > 0 || array_length(global.gnx_sfx_bj_gag) > 0 || array_length(global.gnx_sfx_bj_moan) > 0 || array_length(global.gnx_sfx_bj_breathe) > 0;
++    var _has_moan_content = array_length(variable_struct_get_names(global.gnx_sfx_sets)) > 0 || array_length(global.gnx_voice_bank_names) > 0 || array_length(global.gnx_sfx_orgasm) > 0 || array_length(global.gnx_sfx_bj_slurp) > 0 || array_length(global.gnx_sfx_bj_gag) > 0 || array_length(global.gnx_sfx_bj_moan) > 0 || array_length(global.gnx_sfx_bj_breathe) > 0;
 +    
 +    if (_has_moan_content && !global.gnx_has_sounds)
 +        gnx_sounds_settings(_data);
@@ -56199,6 +56263,98 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 +                    array_push(_target, _snd);
 +            }
 +        }
++    }
++}
++
++// F84: sounds.json "sfx_sets": { "<name>": { "thrust": [clips], "finish": [clips], "slap": [clips] } }. A cell plays a set
++// with "sfx_type": "<name>"; sets of the same name from several mods add their clips together
++function gnx_sounds_sfx_sets(arg0, _data, _base_dir)
++{
++    if (!variable_struct_exists(_data, "sfx_sets"))
++        exit;
++
++    var _sets = _data.sfx_sets;
++
++    if (!is_struct(_sets))
++    {
++        gnx_report_mod_error("Mod '" + arg0 + "': sounds.json sfx_sets must be an object like { \"laugh\": { \"thrust\": [\"laugh_1.ogg\"] } }; left out");
++        exit;
++    }
++
++    var _names = variable_struct_get_names(_sets);
++
++    for (var i = 0; i < array_length(_names); i++)
++    {
++        if (_names[i] == "bj" || _names[i] == "none")
++        {
++            gnx_report_mod_error("Mod '" + arg0 + "': sfx_sets '" + _names[i] + "' is a built-in sound type; pick another name");
++            continue;
++        }
++
++        var _src = variable_struct_get(_sets, _names[i]);
++        var _set = variable_struct_exists(global.gnx_sfx_sets, _names[i]) ? variable_struct_get(global.gnx_sfx_sets, _names[i]) : { thrust: [], finish: [], slap: [] };
++        var _keys = ["thrust", "finish", "slap"];
++
++        for (var k = 0; k < 3; k++)
++        {
++            var _clips = is_struct(_src) ? gnx_opt(_src, _keys[k], []) : [];
++            var _pool = variable_struct_get(_set, _keys[k]);
++
++            for (var c = 0; c < array_length(_clips); c++)
++            {
++                var _snd = gnx_resolve_sound(_base_dir, _clips[c]);
++
++                if (_snd != -1)
++                    array_push(_pool, _snd);
++            }
++        }
++
++        variable_struct_set(global.gnx_sfx_sets, _names[i], _set);
++    }
++}
++
++// F84: cell sound type of slot_data arg0: "" (normal), "bj", "none" or a set name (cells.json / patch sfx_type)
++function gnx_cell_sfx_type(arg0)
++{
++    var _cell = ds_map_find_value(global.cell_registry, arg0.h_type);
++    return (is_struct(_cell) && variable_struct_exists(_cell, "sfx_type") && is_string(_cell.sfx_type)) ? _cell.sfx_type : "";
++}
++
++// F84: clips of pool arg1 ("thrust", "finish", "slap") of the set slot_data arg0 plays; -1 when its type is no set or the
++// set has no clips there (the normal sound plays)
++function gnx_cell_sfx_pool(arg0, arg1)
++{
++    var _t = gnx_cell_sfx_type(arg0);
++
++    if (_t == "" || !variable_struct_exists(global.gnx_sfx_sets, _t))
++        return -1;
++
++    var _pool = variable_struct_get(variable_struct_get(global.gnx_sfx_sets, _t), arg1);
++    return (array_length(_pool) > 0) ? _pool : -1;
++}
++
++// F84: after loading: a cell whose sfx_type names no set, or is no text, is a mod error and plays normal sounds
++function gnx_cell_sfx_check()
++{
++    var _k = ds_map_find_first(global.cell_registry);
++
++    while (!is_undefined(_k))
++    {
++        var _cell = ds_map_find_value(global.cell_registry, _k);
++
++        if (is_struct(_cell) && variable_struct_exists(_cell, "sfx_type"))
++        {
++            var _t = _cell.sfx_type;
++
++            if (!is_string(_t) || (_t != "bj" && _t != "none" && !variable_struct_exists(global.gnx_sfx_sets, _t)))
++            {
++                var _who = variable_struct_exists(_cell, "mod_name") ? ("Mod '" + string(_cell.mod_name) + "'") : "A mod";
++                gnx_report_mod_error(_who + ": cell " + string(_k) + " has sfx_type '" + string(_t) + "', which is not \"bj\", \"none\" or a sounds.json sfx_sets name; it plays the normal sounds");
++                variable_struct_remove(_cell, "sfx_type");
++            }
++        }
++
++        _k = ds_map_find_next(global.cell_registry, _k);
 +    }
 +}
 +
@@ -56720,6 +56876,39 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_sound.gml gml/gml_GlobalScript_s_gnx_sou
 +    Value_33 = 33,
 +    Value_40 = 40,
 +    Value_56 = 56
++}
++
++
++// F84: the voice sound of moment arg1 ("thrust" / "finish") in cell arg0 when its sfx_type takes over: true = handled
++// (sfx_type "none": nothing plays; a set with clips for arg1: one of them, with chance arg2 %, at MOAN VOL, her pitch
++// + arg3). false = the normal sounds play
++function gnx_sfx_set_play(arg0, arg1, arg2, arg3)
++{
++    var _t = gnx_cell_sfx_type(arg0.slot_data);
++
++    if (_t == "none")
++    {
++        global.gnx_last_moan_bank = "none";  // scenario cell_sfx_probe
++        global.gnx_last_orgasm_src = "none";
++        return true;
++    }
++
++    var _pool = gnx_cell_sfx_pool(arg0.slot_data, arg1);
++
++    if (!is_array(_pool))
++        return false;
++
++    if ((irandom(99) + 1) > arg2)
++        return true;
++
++    var _ud = arg0.unit_data;
++    var _pitch = (is_struct(_ud) && variable_struct_exists(_ud, "moan_pitch")) ? _ud.moan_pitch : 1;
++    var _size = obj_camera.zoom_num;
++    var _vol = ((global.val.moan_vol * global.muffle) / (_size * _size)) * 0.1;
++    arg0.slot_sfx = audio_play_sound_at(_pool[irandom(array_length(_pool) - 1)], floor(arg0.x + 22.5), arg0.y - 24, 0, 220 * _size, 300 * _size, 10 * _size, false, 1, _vol, 0, _pitch + arg3);
++    global.gnx_last_moan_bank = "set:" + _t;
++    global.gnx_last_orgasm_src = "set:" + _t;
++    return true;
 +}
 diff -uN gml_138/gml_GlobalScript_s_gnx_tests.gml gml/gml_GlobalScript_s_gnx_tests.gml
 --- gml_138/gml_GlobalScript_s_gnx_tests.gml
@@ -61142,7 +61331,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_travel.gml
 --- gml_138/gml_GlobalScript_s_gnx_travel.gml
 +++ gml/gml_GlobalScript_s_gnx_travel.gml
-@@ -0,0 +1,2679 @@
+@@ -0,0 +1,2680 @@
 +// GNX: multi-map travel: maps, selector, carry, troops
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -63440,6 +63629,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +        gnx_art_wait_report(_loaded == array_length(global.gnx_map_deferred_mods));  // GNX-TYPES (P4): art still waiting
 +        scr_gnx_deferred_resolve_class_map();
 +        gnx_cell_bonus_resolve();  // F50: the map mods' classes and cells
++        gnx_cell_sfx_check();  // F84: the map mods' cells and sfx_sets
 +        scr_gnx_apply_unlocks();
 +        scr_gnx_apply_prop_unlocks();
 +        scr_gnx_register_goblin_sprites();
@@ -64599,7 +64789,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
      global.base_raid_time = [2760, 3240, 4000, 5100, 4800];
      var _goblin_alpha_c = make_color_rgb(35, 101, 0);
      var _hobgoblin_alpha_c = make_color_rgb(11, 105, 183);
-@@ -167,12 +192,3298 @@
+@@ -167,12 +192,3299 @@
      scr_set_mon_range();
      scr_stage_raid_reward();
      scr_set_trade_list();
@@ -67790,6 +67980,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
 +    global.gnx_sfx_bj_gag = [];
 +    global.gnx_sfx_bj_moan = [];
 +    global.gnx_sfx_bj_breathe = [];
++    global.gnx_sfx_sets = {};  // F84: sounds.json sfx_sets: set name -> { thrust: [], finish: [], slap: [] } (cells.json sfx_type)
 +    global.gnx_runtime_sounds = [];
 +    global.gnx_has_ambience = false;
 +    global.gnx_ambience = {};
@@ -67900,7 +68091,7 @@ diff -uN gml_138/gml_GlobalScript_s_initials.gml gml/gml_GlobalScript_s_initials
  }
  
  enum UnknownEnum
-@@ -183,42 +3494,9 @@
+@@ -183,42 +3495,9 @@
      Value_3,
      Value_4,
      Value_5,
@@ -79220,7 +79411,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 diff -uN gml_138/gml_GlobalScript_s_sfx.gml gml/gml_GlobalScript_s_sfx.gml
 --- gml_138/gml_GlobalScript_s_sfx.gml
 +++ gml/gml_GlobalScript_s_sfx.gml
-@@ -1,14 +1,175 @@
+@@ -1,14 +1,183 @@
 +function scr_play_moan_sfx()
 +{
 +    if (!global.gnx_has_sounds)
@@ -79229,6 +79420,9 @@ diff -uN gml_138/gml_GlobalScript_s_sfx.gml gml/gml_GlobalScript_s_sfx.gml
 +    var _ud = unit_data;
 +    
 +    if (!is_struct(_ud))
++        exit;
++    
++    if (gnx_sfx_set_play(id, "thrust", global.val.moan_frq, 0))  // F84: "none" or the cell's own set
 +        exit;
 +    
 +    scr_gnx_check_voice(_ud);
@@ -79316,6 +79510,9 @@ diff -uN gml_138/gml_GlobalScript_s_sfx.gml gml/gml_GlobalScript_s_sfx.gml
 +    if (!is_struct(_ud))
 +        exit;
 +    
++    if (gnx_sfx_set_play(id, "finish", global.val.orgasm_frq, 0.05))  // F84: "none" or the cell's own set
++        exit;
++    
 +    scr_gnx_check_voice(_ud);
 +    
 +    if (!variable_struct_exists(_ud, "moan_pitch"))
@@ -79384,8 +79581,11 @@ diff -uN gml_138/gml_GlobalScript_s_sfx.gml gml/gml_GlobalScript_s_sfx.gml
  {
      if (floor(slot_data.anim_struct.index) == arg0)
      {
+-        var _sfx = choose(snd_slap_1, snd_slap_2, snd_slap_3);
 +        scr_play_moan_sfx();
-         var _sfx = choose(snd_slap_1, snd_slap_2, snd_slap_3);
++        var _slap_set = gnx_cell_sfx_pool(slot_data, "slap");  // F84: the cell's own set may replace the slap clips
++        var _sfx = is_array(_slap_set) ? _slap_set[irandom(array_length(_slap_set) - 1)] : choose(snd_slap_1, snd_slap_2, snd_slap_3);
++        global.gnx_last_slap_src = is_array(_slap_set) ? gnx_cell_sfx_type(slot_data) : "vanilla";  // scenario cell_sfx_probe
          var _pitch = random_range(0.8, 1);
          var _size = obj_camera.zoom_num;
 -        var _vol = ((global.val.sfx_vol * global.muffle) / (_size * _size)) * 0.1;
@@ -79398,12 +79598,15 @@ diff -uN gml_138/gml_GlobalScript_s_sfx.gml gml/gml_GlobalScript_s_sfx.gml
      }
  }
  
-@@ -23,25 +184,29 @@
+@@ -23,25 +192,31 @@
  {
      if (floor(slot_data.anim_struct.index) == arg0)
      {
+-        var _sfx = choose(snd_slap_1, snd_slap_2, snd_slap_3);
 +        scr_play_moan_sfx();
-         var _sfx = choose(snd_slap_1, snd_slap_2, snd_slap_3);
++        var _slap_set = gnx_cell_sfx_pool(slot_data, "slap");  // F84: the cell's own set may replace the slap clips
++        var _sfx = is_array(_slap_set) ? _slap_set[irandom(array_length(_slap_set) - 1)] : choose(snd_slap_1, snd_slap_2, snd_slap_3);
++        global.gnx_last_slap_src = is_array(_slap_set) ? gnx_cell_sfx_type(slot_data) : "vanilla";  // scenario cell_sfx_probe
          var _pitch = random_range(0.8, 1);
          var _size = obj_camera.zoom_num;
 -        var _vol = ((global.val.sfx_vol * global.muffle) / (_size * _size)) * 0.1;
@@ -79432,7 +79635,7 @@ diff -uN gml_138/gml_GlobalScript_s_sfx.gml gml/gml_GlobalScript_s_sfx.gml
  }
  
  function scr_play_milk_sfx()
-@@ -352,6 +517,475 @@
+@@ -352,6 +527,475 @@
      }
  }
  

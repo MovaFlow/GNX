@@ -51,6 +51,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 | Worker cells: `worker`, triggers `on_work_start`, `on_work` | [29.8](#298-worker-cells-monsters-that-work-in-a-cell) |
 | MATCH on the load page (the mods a save was made with), ALL ON / ALL OFF in the MODS menu | [4.5](#45-requires-and-the-mods-menu) |
 | Raid loot that drops again every time: `repeat`, `chance` | [25.2](#252-raid-loot) |
+| Cell sound types: `"sfx_type": "none"` (no voice) and your own sound sets (`sfx_sets` in sounds.json) | [18.5](#185-cell-sound-types-sfx_type) |
 | Breed and birth counter on every captive (`BRED n  BIRTHS n` in her hover window) | [14.3.1](#1431-breeding-keys-always_preg-birth_class_by_father-birth_count-milk_by_father) |
 
 ## New stuff (GNX 1.6.1)
@@ -5011,7 +5012,7 @@ The `sfx` pools are shared: every sound mod adds its clips to the same five pool
 
 When each sound plays (a "thrust" is the moment the vanilla slap sound plays):
 
-| Moment | Normal cell | Oral cell ([§18.5](#185-oral-cells-sfx_type)) |
+| Moment | Normal cell | Oral cell ([§18.5](#185-cell-sound-types-sfx_type)) |
 |---|---|---|
 | Each thrust | With a chance of MOAN FRQ %, a random clip of the captive's voice bank, at MOAN VOL. | With a chance of MOAN FRQ % (at most 10 %), a `bj_moan` clip at MOAN VOL; otherwise a random `bj_slurp` or `bj_gag` clip at BJ VOL. |
 | Ejaculation | With a chance of ORGASM FRQ %, an `orgasm` clip at MOAN VOL, pitch = voice pitch + 0.05. | With a chance of ORGASM FRQ %, a `bj_breathe` clip at MOAN VOL, pitch kept within 0.95–1.05. |
@@ -5020,9 +5021,38 @@ While any mod has voice or sfx clips loaded, the vanilla slap sounds use PLAP VO
 
 > **When** no voice bank is loaded anywhere, captives have no voice and no thrust sounds play (moans and all `bj_*` thrust sounds), even if `sfx` clips are loaded.
 
-### 18.5 Oral cells (sfx_type)
+### 18.5 Cell sound types (sfx_type)
 
-GNX uses the `bj_*` pools on oral cells: vanilla cell 6, vanilla cell 18 while its third monster slot is in use, and any cell whose `cells.json` entry (new cell or patch) has `"sfx_type": "bj"`. Adding that key to the ALTAR entry of [8.1](#81-minimal-example-the-altar-cell) makes it use the oral rules of [§18.4](#184-sfx-pools-and-when-sounds-play).
+A cell's `cells.json` entry (new cell or patch of a vanilla cell) picks how the captive sounds in it with `sfx_type`:
+
+| `sfx_type` | Each thrust | Ejaculation | Slap |
+|---|---|---|---|
+| not set | her voice ([§18.4](#184-sfx-pools-and-when-sounds-play)) | her orgasm clip | the game's slap sounds |
+| `"bj"` | the oral `bj_*` pools ([§18.4](#184-sfx-pools-and-when-sounds-play)) | `bj_breathe` | the game's slap sounds |
+| `"none"` | nothing | nothing | the game's slap sounds |
+| the name of a set in `sfx_sets` | a `thrust` clip of the set | a `finish` clip of the set | a `slap` clip of the set |
+
+Vanilla cell 6 and vanilla cell 18 while its third monster slot is in use are oral without the key. Adding `"sfx_type": "bj"` to the ALTAR entry of [8.1](#81-minimal-example-the-altar-cell) makes it oral too.
+
+A set is declared in `sounds.json` and can be used by any mod's cells:
+
+```json
+{
+  "sfx_sets": {
+    "laugh": {
+      "thrust": ["laugh_1.ogg", "laugh_2.ogg"],
+      "finish": ["laugh_big.ogg"],
+      "slap": ["whip_1.ogg"]
+    }
+  }
+}
+```
+
+- `thrust` plays with the MOAN FRQ chance at MOAN VOL, `finish` with the ORGASM FRQ chance at MOAN VOL, both at her voice pitch. `slap` replaces the game's slap clips at PLAP VOL.
+- A moment the set has no clips for keeps the normal sound: a set with only `thrust` still plays her orgasm clip and the game's slap.
+- Sets of the same name from several mods add their clips together. `bj` and `none` cannot be set names.
+
+> **When** a cell's `sfx_type` is not `"bj"`, `"none"` or a set some loaded mod declares, the mod error dialog says `Mod 'my_mod': cell 9301 has sfx_type 'laugh', which is not "bj", "none" or a sounds.json sfx_sets name; it plays the normal sounds`, and the cell plays the normal sounds.
 
 ### 18.6 The sound settings page and settings_defaults
 

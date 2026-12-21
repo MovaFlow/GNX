@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13851 @@
+@@ -0,0 +1,13913 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -6879,6 +6879,7 @@
 +            ["art_probe", "gnx_scn_st_art_probe"],
 +            ["art_marker", "gnx_scn_st_art_marker"],
 +            ["moan_probe", "gnx_scn_st_moan_probe"],
++            ["cell_sfx_probe", "gnx_scn_st_cell_sfx_probe"],
 +            ["transfer_probe", "gnx_scn_st_transfer_probe"],
 +            ["spr_part_probe", "gnx_scn_st_spr_part_probe"],
 +            ["ogre_spd_probe", "gnx_scn_st_ogre_spd_probe"],
@@ -8087,6 +8088,67 @@
 +            scr_gnx_scn_check("orgasm_probe", _got_org == _mo.orgasm, "class " + string(gnx_scn_ref(_mo.class)) + " mon_type " + string(_mo.mon_type) + ": orgasm from '" + string(_got_org) + "' want '" + _mo.orgasm + "'");
 +
 +        scr_gnx_scn_check("moan_probe", _got == _want, "class " + string(gnx_scn_ref(_mo.class)) + " mon_type " + string(_mo.mon_type) + ": bank '" + string(_got) + "' want '" + string(_want) + "'");
++    }
++
++    return false;
++}
++
++
++// F84: {"cell_sfx_probe": {"h_type": cellref, "thrust": "none" | "set:<name>" | "voice", "finish": same, "slap": "vanilla" |
++// "<name>"}}: the real scr_play_moan_sfx, scr_play_orgasm_sfx and scr_play_slap_sfx run in a borrowed occupied small
++// cell that takes that h_type for the call, with both chances at 100. "voice" = not taken over by the cell's type.
++function gnx_scn_st_cell_sfx_probe(_s, _st)
++{
++    var _p = _st.cell_sfx_probe;
++    var _c = -1;
++
++    with (obj_slot)
++    {
++        if (_c == -1 && slot_data.slot_type == 0 && slot_data.anim_struct != -1 && is_struct(unit_data) && !scr_gnx_is_bj_cell(slot_data))
++            _c = id;
++    }
++
++    if (_c == -1)
++    {
++        scr_gnx_scn_check("cell_sfx_probe", false, "no occupied small cell to borrow");
++        return false;
++    }
++
++    var _o_h = _c.slot_data.h_type;
++    var _o_frq = [global.val.moan_frq, global.val.orgasm_frq];
++    var _o_sfx = _c.slot_sfx;
++    _c.slot_data.h_type = gnx_scn_ref(_p.h_type);
++    global.val.moan_frq = 100;
++    global.val.orgasm_frq = 100;
++    var _got = [];
++    global.gnx_last_moan_bank = "voice";
++
++    with (_c)
++        scr_play_moan_sfx();
++
++    array_push(_got, (string_copy(global.gnx_last_moan_bank, 1, 4) == "set:" || global.gnx_last_moan_bank == "none") ? global.gnx_last_moan_bank : "voice");
++    global.gnx_last_orgasm_src = "voice";
++
++    with (_c)
++        scr_play_orgasm_sfx();
++
++    array_push(_got, (string_copy(global.gnx_last_orgasm_src, 1, 4) == "set:" || global.gnx_last_orgasm_src == "none") ? global.gnx_last_orgasm_src : "voice");
++    global.gnx_last_slap_src = "<none>";
++
++    with (_c)
++        scr_play_slap_sfx(floor(slot_data.anim_struct.index));
++
++    array_push(_got, global.gnx_last_slap_src);
++    _c.slot_data.h_type = _o_h;
++    global.val.moan_frq = _o_frq[0];
++    global.val.orgasm_frq = _o_frq[1];
++    _c.slot_sfx = _o_sfx;
++    var _keys = ["thrust", "finish", "slap"];
++
++    for (var k = 0; k < 3; k++)
++    {
++        if (variable_struct_exists(_p, _keys[k]))
++            scr_gnx_scn_check("cell_sfx_probe", _got[k] == variable_struct_get(_p, _keys[k]), "h_type " + string(gnx_scn_ref(_p.h_type)) + " " + _keys[k] + ": '" + string(_got[k]) + "' want '" + string(variable_struct_get(_p, _keys[k])) + "'");
 +    }
 +
 +    return false;

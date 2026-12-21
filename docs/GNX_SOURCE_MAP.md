@@ -13,19 +13,19 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 193 | 7633 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 110 | 3195 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 42 | 1489 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 639 | 13852 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 640 | 13914 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 80 | 2134 |
-| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3696 |
+| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3697 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2480 |
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 94 | 2575 |
 | `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 69 | 2206 |
-| `s_gnx_sound.gml` | sounds.json, voices, sfx, ambience | 25 | 840 |
+| `s_gnx_sound.gml` | sounds.json, voices, sfx, ambience | 30 | 966 |
 | `s_gnx_tests.gml` | boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters | 67 | 2436 |
 | `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 69 | 1976 |
-| `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 75 | 2680 |
+| `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 75 | 2681 |
 | `s_gnx_util.gml` | logging and small shared helpers | 33 | 656 |
-| `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3503 |
+| `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3504 |
 
 ## Every GNX function
 
@@ -236,6 +236,9 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cell_scene_requires` | `s_gnx_content.gml` |
 | `gnx_cell_scripts` | `s_gnx_content.gml` |
 | `gnx_cell_seats` | `s_gnx_cells.gml` |
+| `gnx_cell_sfx_check` | `s_gnx_sound.gml` |
+| `gnx_cell_sfx_pool` | `s_gnx_sound.gml` |
+| `gnx_cell_sfx_type` | `s_gnx_sound.gml` |
 | `gnx_cell_state_events` | `s_gnx_content.gml` |
 | `gnx_cell_tally` | `s_gnx_quests.gml` |
 | `gnx_cell_tent_type` | `s_gnx_cells.gml` |
@@ -1369,6 +1372,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_st_camera_y` | `s_gnx_harness.gml` |
 | `gnx_scn_st_carry_probe` | `s_gnx_harness.gml` |
 | `gnx_scn_st_carry_stats` | `s_gnx_harness.gml` |
+| `gnx_scn_st_cell_sfx_probe` | `s_gnx_harness.gml` |
 | `gnx_scn_st_cell_state` | `s_gnx_harness.gml` |
 | `gnx_scn_st_claim_quest` | `s_gnx_harness.gml` |
 | `gnx_scn_st_do` | `s_gnx_harness.gml` |
@@ -1610,6 +1614,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_set_offset` | `s_gnx_draw.gml` |
 | `gnx_set_range_total` | `s_gnx_tools.gml` |
 | `gnx_set_speed` | `s_gnx_draw.gml` |
+| `gnx_sfx_set_play` | `s_gnx_sound.gml` |
 | `gnx_shop_mod_candidates` | `s_gnx_items.gml` |
 | `gnx_short_num` | `s_gnx_util.gml` |
 | `gnx_side_allow_floors` | `s_gnx_quests.gml` |
@@ -1624,6 +1629,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_sounds_music` | `s_gnx_sound.gml` |
 | `gnx_sounds_settings` | `s_gnx_sound.gml` |
 | `gnx_sounds_sfx` | `s_gnx_sound.gml` |
+| `gnx_sounds_sfx_sets` | `s_gnx_sound.gml` |
 | `gnx_sounds_voice_banks` | `s_gnx_sound.gml` |
 | `gnx_sounds_voice_map` | `s_gnx_sound.gml` |
 | `gnx_spawn_info_norm` | `s_gnx_content.gml` |
