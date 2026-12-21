@@ -13,7 +13,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 189 | 7594 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 110 | 3195 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 42 | 1489 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 621 | 13507 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 624 | 13563 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 76 | 2075 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 85 | 3533 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 74 | 1769 |
@@ -25,7 +25,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 69 | 1976 |
 | `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 75 | 2680 |
 | `s_gnx_util.gml` | logging and small shared helpers | 33 | 656 |
-| `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3502 |
+| `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3503 |
 
 ## Every GNX function
 
@@ -991,6 +991,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_cell_phys` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_point` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_required` | `s_gnx_harness.gml` |
+| `gnx_scn_cell_row_lit` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_scene_mons` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_seat_count` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_set_off` | `s_gnx_harness.gml` |
@@ -1000,6 +1001,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_clear_notis` | `s_gnx_harness.gml` |
 | `gnx_scn_click` | `s_gnx_harness.gml` |
 | `gnx_scn_click_title` | `s_gnx_harness.gml` |
+| `gnx_scn_close_cell_windows` | `s_gnx_harness.gml` |
 | `gnx_scn_close_textbox` | `s_gnx_harness.gml` |
 | `gnx_scn_cmap_has` | `s_gnx_harness.gml` |
 | `gnx_scn_cond` | `s_gnx_harness.gml` |
@@ -1212,6 +1214,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_preg_is_custom` | `s_gnx_harness.gml` |
 | `gnx_scn_press_all_tools` | `s_gnx_harness.gml` |
 | `gnx_scn_press_cell_off` | `s_gnx_harness.gml` |
+| `gnx_scn_press_cell_row` | `s_gnx_harness.gml` |
 | `gnx_scn_press_frog_row` | `s_gnx_harness.gml` |
 | `gnx_scn_press_nth` | `s_gnx_harness.gml` |
 | `gnx_scn_press_save` | `s_gnx_harness.gml` |
