@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13326 @@
+@@ -0,0 +1,13506 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -210,7 +210,8 @@
 +        fail: 0,
 +        snaps: {},
 +        frame_n: 0,
-+        draw_always: variable_struct_exists(_data, "draw_always") && _data.draw_always
++        draw_always: variable_struct_exists(_data, "draw_always") && _data.draw_always,
++        stay_open: variable_struct_exists(_data, "stay_open") && _data.stay_open
 +    };
 +    gnx_scn_log("START " + arg0 + " steps=" + string(array_length(_data.steps)));
 +
@@ -1716,8 +1717,19 @@
 +function scr_gnx_scn_finish()
 +{
 +    gnx_scn_log("DONE " + string(global.gnx_scn.pass) + "/" + string(global.gnx_scn.pass + global.gnx_scn.fail) + " passed");
++    var _stay = global.gnx_scn.stay_open;
 +    global.gnx_scn = -1;
 +    gnx_log_flush();
++
++    // scenario key "stay_open" (manual checks with --keep-open): the game goes on at normal speed, sound on
++    if (_stay)
++    {
++        game_set_speed(60, gamespeed_fps);
++        draw_enable_drawevent(true);
++        audio_master_gain(1);
++        exit;
++    }
++
 +    game_end();
 +}
 +
@@ -4114,6 +4126,170 @@
 +    }
 +
 +    return _r;
++}
++
++
++// F76, for {"assert": "fn"} / {"until_fn"}: place arg1 (default 0) of the first worker cell of h_type arg0 as
++// "<state>:<its monster shown>" (state 0 free, 1 monster on its way, 2 working; shown 1 / 0, "-" without a live
++// monster), "none" without the cell
++function gnx_scn_worker_state(arg0)
++{
++    var _p = (argument_count > 1) ? argument[1] : 0;
++    var _c = gnx_scn_first_cell(arg0);
++
++    if (_c == -1)
++        return "none";
++
++    if (!variable_instance_exists(_c, "gnx_work") || !is_struct(_c.gnx_work) || _p >= array_length(_c.gnx_work.ws))
++        return "0:-";
++
++    var _e = _c.gnx_work.ws[_p];
++    return string(_e.state) + ":" + (gnx_is_live_inst(_e.mon) ? (_e.mon.visible ? "1" : "0") : "-");
++}
++
++
++// F76, for {"until_fn"}: how many places of the first worker cell of h_type arg0 are working
++function gnx_scn_worker_busy(arg0)
++{
++    var _c = gnx_scn_first_cell(arg0);
++    var _n = 0;
++
++    if (_c != -1 && variable_instance_exists(_c, "gnx_work") && is_struct(_c.gnx_work))
++    {
++        for (var p = 0; p < array_length(_c.gnx_work.ws); p++)
++        {
++            if (_c.gnx_work.ws[p].state == 2)
++                _n++;
++        }
++    }
++
++    return _n;
++}
++
++
++// F76, for {"until_fn"} / {"assert": "fn"}: how many works were paid (on_work) since the last load
++function gnx_scn_worker_paid()
++{
++    return variable_global_exists("gnx_worker_paid") ? global.gnx_worker_paid : 0;
++}
++
++
++// F76, for {"assert": "fn"}: monsters inside the first cell of h_type arg0 (state 1, slot_id it) that are neither in
++// its scene (mon_placement) nor a worker of one of its places right now: 0 when a load left nobody stray
++function gnx_scn_cell_stray_mons(arg0)
++{
++    var _c = gnx_scn_first_cell(arg0);
++    var _n = 0;
++
++    if (_c == -1)
++        return -1;
++
++    with (obj_mon)
++    {
++        if (mon_data.slot_id != _c || mon_data.mon_state != 1 || array_contains(_c.slot_data.mon_placement, id))
++            continue;
++
++        var _working = false;
++
++        if (variable_instance_exists(_c, "gnx_work") && is_struct(_c.gnx_work))
++        {
++            for (var p = 0; p < array_length(_c.gnx_work.ws); p++)
++            {
++                if (_c.gnx_work.ws[p].mon == id && _c.gnx_work.ws[p].state == 2)
++                    _working = true;
++            }
++        }
++
++        if (!_working)
++            _n++;
++    }
++
++    return _n;
++}
++
++
++// F76, for reading in the log ({"assert": "fn"} with any "is"): the monsters whose slot_id is the first cell of
++// h_type arg0, as "state/shown/worker flag/in mon_placement" each
++function gnx_scn_cell_mons_desc(arg0)
++{
++    var _c = gnx_scn_first_cell(arg0);
++    var _s = "";
++
++    with (obj_mon)
++    {
++        if (mon_data.slot_id == _c)
++            _s += string(mon_data.mon_state) + "/" + string(visible) + "/" + string(variable_struct_exists(mon_data, "gnx_worker") && mon_data.gnx_worker) + "/" + string(array_contains(_c.slot_data.mon_placement, id)) + " ";
++    }
++
++    return _s;
++}
++
++
++// for {"assert": "fn"}: how many monsters the load watchdog (scr_gnx_watchdog) gave cell art
++// again since the last {"call": "gnx_scn_watchdog_reset"}
++function gnx_scn_watchdog_repairs()
++{
++    return variable_global_exists("gnx_watchdog_repairs") ? global.gnx_watchdog_repairs : 0;
++}
++
++
++// for {"call"}: starts gnx_scn_watchdog_repairs over at 0 (before a reload)
++function gnx_scn_watchdog_reset()
++{
++    global.gnx_watchdog_repairs = 0;
++}
++
++
++// F76, for {"assert": "fn"}: how many scene monsters (mon_placement) the first cell of h_type arg0 has
++function gnx_scn_cell_scene_mons(arg0)
++{
++    var _c = gnx_scn_first_cell(arg0);
++    var _n = 0;
++
++    if (_c == -1)
++        return -1;
++
++    for (var i = 0; i < array_length(_c.slot_data.mon_placement); i++)
++    {
++        if (gnx_is_live_inst(_c.slot_data.mon_placement[i]))
++            _n++;
++    }
++
++    return _n;
++}
++
++
++// F76, for {"assert": "fn"}: 1 when a worker's art was drawn since the last call (and resets the count)
++function gnx_scn_worker_drawn()
++{
++    var _n = variable_global_exists("gnx_worker_drawn") ? global.gnx_worker_drawn : 0;
++    global.gnx_worker_drawn = 0;
++    return (_n > 0) ? 1 : 0;
++}
++
++
++// F76, for {"assert": "fn"}: how many monsters are marked as workers (on their way to or inside a worker cell)
++function gnx_scn_worker_mons()
++{
++    var _n = 0;
++
++    with (obj_mon)
++    {
++        if (variable_struct_exists(mon_data, "gnx_worker") && mon_data.gnx_worker)
++            _n++;
++    }
++
++    return _n;
++}
++
++
++// F76, for {"call"}: turns the first cell of h_type arg0 off (arg1 = 1) or on (0), as its on/off button does
++function gnx_scn_cell_set_off(arg0, arg1)
++{
++    var _c = gnx_scn_first_cell(arg0);
++
++    if (_c != -1)
++        _c.slot_data.gnx_off = (arg1 == 1);
 +}
 +
 +
@@ -6756,8 +6932,12 @@
 +
 +function gnx_scn_st_camera_cell(_s, _st)
 +{
-+    // {"camera_cell": h_type}: the view on the first occupied cell of that type (its floor and the one below)
++    // {"camera_cell": h_type}: the view on the first occupied cell of that type (its floor and the one below), else on
++    // its first built cell
 +    var _cc = gnx_scn_occupied_cell(gnx_scn_ref(_st.camera_cell));
++
++    if (_cc == -1)
++        _cc = gnx_scn_first_cell(gnx_scn_ref(_st.camera_cell));  // F76: a cell that takes no captive
 +
 +    if (_cc != -1)
 +    {

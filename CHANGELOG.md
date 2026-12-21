@@ -5,6 +5,7 @@
 ### New Features
 
 - GNX intro at boot: after the Bad Color Palette and editor logos, the GNX logo fades in and spins for 3 seconds, then the menu opens.
+- Worker cells: a cell with `worker` calls monsters from its floor to work in it. Each walks in, works for `work_frames` while its place draws the `art`, then goes home, and the cell's new `on_work` triggers run (make food, milk, items, gold...); `on_work_start` runs when it arrives. Several workers at once with `places`; with `when` the cell takes no captive (pump houses, forges, kitchens) or has workers beside its captive's scene; `behind` draws them behind the cell. A cell turned off sends its workers home. See GNX_MODDING 29.8. Asked for by Ian.
 
 ### Bug Fixes
 

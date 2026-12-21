@@ -781,6 +781,8 @@ def boot(box, timeout, keep_open, scenario=None, expect_dialog=None, today=None,
                     run_peak = max(run_peak, rss)
                 except Exception:
                     ram_probe = None
+            if keep_open and scenario and box.scn_log.is_file() and "] DONE " in box.scn_log.read_text(encoding="utf-8", errors="replace"):
+                break  # scenario key "stay_open": the game goes on for the player, the run is over
             if r["done"] and not scenario:
                 if keep_open:
                     break
@@ -1251,7 +1253,7 @@ def main(argv=None):
                 shutil.copy2(REPO / f["from"], dst)
             box.load_ticket = LOAD.gate(ram_est(name))  # room under the CPU / RAM limit (EXIT_BUSY if it never comes)
             try:
-                r = boot(box, sc.get("timeout", a.timeout), a.keep_open and not name, name, sc.get("expect_dialog"), sc.get("today"), sc.get("launch"))
+                r = boot(box, sc.get("timeout", a.timeout), a.keep_open and (not name or bool(sc.get("stay_open"))), name, sc.get("expect_dialog"), sc.get("today"), sc.get("launch"))
             finally:
                 LOAD.done(box.load_ticket)
                 box.load_ticket = None

@@ -4,6 +4,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 
 ## Contents
 
+- [New stuff (next release)](#new-stuff-next-release)
 - [New stuff (GNX 1.6.1)](#new-stuff-gnx-161)
 - [New stuff (GNX 1.6)](#new-stuff-gnx-16)
 - [New stuff (GNX 1.5.4)](#new-stuff-gnx-154)
@@ -42,6 +43,12 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 - [Appendix A. Vanilla IDs and cell list](#appendix-a-vanilla-ids-and-cell-list)
 - [Appendix B. Troubleshooting](#appendix-b-troubleshooting)
 - [Appendix C. Old monster keys](#appendix-c-old-monster-keys)
+
+## New stuff (next release)
+
+| What | Details |
+|---|---|
+| Worker cells: `worker`, triggers `on_work_start`, `on_work` | [29.8](#298-worker-cells-monsters-without-a-captive) |
 
 ## New stuff (GNX 1.6.1)
 
@@ -6822,9 +6829,10 @@ Mistakes are mod errors when the mod loads (log, [3.5](#35-the-log-file-gnx_debu
 | `on_ej` | the captive reaches the ejaculation phase |
 | `on_birth` | a monster is born in the cell |
 | `on_milk` | the cell is milked |
+| `on_work_start`, `on_work` | a worker cell's monster starts work / finishes it ([29.8](#298-worker-cells-monsters-without-a-captive)) |
 | `on_<phase>_start`, `on_<phase>_end` | the captive's art phase changes: the old phase ends, the new one starts. Phases: `start`, `idle`, `loop`, `ej`, `birth`, `idle_start`, `start_loop`, `loop_ej`, `ej_birth` (e.g. `on_loop_start`, `on_idle_end`) |
 
-Only `on_mon_enter` and `on_mon_exit` know their monster (`mon` below). A phase ends when the next one starts, so the last phase of a scene ends when the next scene's first phase starts, or when the captive leaves the cell.
+Only `on_mon_enter`, `on_mon_exit`, `on_work_start` and `on_work` know their monster (`mon` below). A phase ends when the next one starts, so the last phase of a scene ends when the next scene's first phase starts, or when the captive leaves the cell.
 
 ### 29.3 Conditions on the event
 
@@ -6963,6 +6971,44 @@ New in 1.6.1. `scene_requires` holds a cell's scene back until its conditions ho
 ### 29.7 Seeing events
 
 GNX DEBUG > EVENTS writes every event to the log ([3.5](#35-the-log-file-gnx_debugtxt)) as `[GNX-EVENT]` lines: its name, the source cell, its monster and how many triggers listen. Each `modify` logs the old and new value. When a mod loads, each of its triggers is logged as `[GNX] cell trigger cell=<name> hook=<event> from=<from> ...`.
+
+
+### 29.8 Worker cells: monsters that work in a cell
+
+A cell with `worker` calls monsters from its floor to work in it, one per place. A worker walks in, works there for a while, then goes home, and the cell's `on_work` triggers run. The cell can take no captive (a pump house, a forge, a kitchen), or have workers beside its captive's scene (a goblin at a milking machine).
+
+```json
+{
+  "name": "PUMP HOUSE",
+  "slot_type": 0,
+  "category": "utility",
+  "price": 300,
+  "sprites": { "pump_goblin": { "strip": "strips/pump_goblin.png", "frames": 6, "xorig": 0, "yorig": 66 } },
+  "physical": { "layers": [[0, "spr_slot_wall_1_back", false, -1]], "scr_draw": "scr_draw_slot_gnx" },
+  "worker": { "mon_types": ["goblin"], "every": 600, "work_frames": 300, "fps": 8, "art": "gnx:pump_goblin" },
+  "triggers": {
+    "on_work": [ { "side_effects": [ { "type": "add_milk", "amount": 1, "grade": 0 } ] } ]
+  }
+}
+```
+
+| Key | What it does | Default |
+|---|---|---|
+| `mon_types` | Which monsters come, tried in this order: names (`"goblin"`, `"hobgoblin"`, `"ogre"`, a custom type's name) or numbers 0-3. Tentacles (and types `like` a tentacle) do not walk and are skipped. | `["goblin"]` |
+| `every` | Frames between two calls (60-36000, game time). Each call brings one monster for a free place. | 600 |
+| `work_frames` | How long a monster works (30-36000). | 300 |
+| `fps` | Speed of the work art, frames per second (1-60). | 8 |
+| `places` | Where the workers are, as `[x, y]` offsets from the cell, 1 to 8 of them: one worker per place. | `[[0, 0]]` |
+| `art` | The picture drawn at a place while its monster works, looped: a sprite (`"gnx:key"`, a game sprite name), or an object by monster type name with `"any"` for the rest (`{ "goblin": "gnx:g_pump", "any": "gnx:pump" }`). A list gives each place its own (the last entry for the places after it). Drawn where the cell's layers are drawn plus the place's offset, with the sprite's own origin: make it like a layer of the cell. | none (nothing drawn) |
+| `when` | `"empty"`: the cell takes no captive and only works. `"captive"`: workers come only while a captive is in the cell, beside her scene. `"always"`: with or without a captive. | `"empty"` |
+| `behind` | `true`: the workers are drawn before the cell (behind the captive and the cell's layers); else over the cell. | `false` |
+
+- **The call:** a monster of the first type that has one free: one wandering on the cell's floor, else a new one from the nest through the nearest door, as cells call monsters ([11.1](#111-mon_placements)). Nobody free: it tries again `every` frames later. A cell whose `scene_requires` ([29.6](#296-cells-that-use-up-and-make-resources)) do not hold calls nobody; work already started ends normally. A cell turned off calls nobody, and its workers, on their way or at work, go home at once without `on_work`.
+- **At work** the monster is hidden and its place draws `art`. `on_work_start` runs when it arrives, `on_work` when it is done, once per worker; both know the monster (`mon`).
+- **Beside a scene** (`"captive"`, `"always"`): the cell is an ordinary scene cell with its own scene monsters; workers never take part in the scene, and the scene monsters never become workers. With `"captive"`, a worker already there finishes when the captive leaves, and nobody new comes. Such a cell needs the full `physical` block of any new cell.
+- **No captive** (`"empty"`): the cell is `slot_h: false` and has no scene. The scene keys a new cell needs elsewhere (`scr_idle`, `scr_h`, `allow_preg`, `max_mon_num`, the `hand_*`, `sq_*` and `sp_*` keys) can be left out of `physical`; `layers` and `scr_draw` are still needed.
+- **Saving:** the work is not saved. A monster at work when the game is saved goes home after loading; one on its way still comes and takes a free place. Selling or rebuilding the cell sends its workers home, without `on_work`.
+- Off-screen cells pause their work, as other cells do.
 
 ## Appendix A. Vanilla IDs and cell list
 
