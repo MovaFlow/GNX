@@ -26993,7 +26993,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13656 @@
+@@ -0,0 +1,13714 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -30941,6 +30941,64 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    }
 +    
 +    return _n;
++}
++
++
++// F79, for {"assert": "fn"}: the first loot entry of stage arg0, level arg1 for item arg2, as "type,num,index[,repeat,chance]"
++// with the type left out ("num,index,..."), or "none"
++function gnx_scn_loot_entry(arg0, arg1, arg2)
++{
++    var _t = gnx_scn_item_type(arg2);
++    var _list = global.val.stage_item[arg0][arg1];
++
++    for (var _i = 0; _i < array_length(_list); _i++)
++    {
++        if (_list[_i][0] == _t)
++        {
++            var _s = "";
++
++            for (var _k = 1; _k < array_length(_list[_i]); _k++)
++                _s += ((_k > 1) ? "," : "") + string(_list[_i][_k]);
++
++            return _s;
++        }
++    }
++
++    return "none";
++}
++
++
++// F79: a won raid bringing arg3 of item arg2 (index arg4) home from stage arg0, level arg1 (the raid result's
++// gnx_loot_take); returns the chest count left
++function gnx_scn_loot_take(arg0, arg1, arg2, arg3, arg4)
++{
++    gnx_loot_take(arg0, arg1, scr_set_item_data(gnx_scn_item_type(arg2), arg3, arg4));
++    return gnx_loot_left(global.val.stage_item[arg0][arg1]);
++}
++
++
++// F79: how often in arg1 rolls the first loot entry of stage 0 level 0 for item arg0 joins a raid's pool, in %;
++// with arg2 / arg3 given, "ok" when that rate is within them, else the rate
++function gnx_scn_loot_roll_rate(arg0, arg1)
++{
++    var _t = gnx_scn_item_type(arg0);
++    var _list = global.val.stage_item[0][0];
++
++    for (var _i = 0; _i < array_length(_list); _i++)
++    {
++        if (_list[_i][0] == _t)
++        {
++            var _n = 0;
++
++            repeat (arg1)
++                _n += gnx_loot_rolls(_list[_i]) ? 1 : 0;
++
++            var _r = round(100 * _n / arg1);
++            return (argument_count > 3 && _r >= argument[2] && _r <= argument[3]) ? "ok" : _r;
++        }
++    }
++
++    return -1;
 +}
 +
 +
@@ -40653,7 +40711,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_items.gml
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
 +++ gml/gml_GlobalScript_s_gnx_items.gml
-@@ -0,0 +1,2074 @@
+@@ -0,0 +1,2133 @@
 +// GNX: mod items (items.json): registry, raid loot, inventory counts for quests
 +// (the functions are global, callable from any script)
 +
@@ -40998,6 +41056,17 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 +            continue;
 +        }
 +        
++        // F79: "repeat": true = found again every time (stays in the stage's loot, not counted as its finds);
++        // "chance" 1-100 = joins a raid's pool only that often. Stored as [type, num, index, repeat 0/1, chance]
++        var _rep = variable_struct_exists(_l, "repeat") && gnx_json_bool(variable_struct_get(_l, "repeat"), false, _who, "repeat");  // "repeat" is a GML keyword: no _l.repeat
++        var _chance = clamp(floor(gnx_json_num(gnx_opt(_l, "chance", 100), 100)), 1, 100);
++
++        if (_rep || _chance < 100)
++        {
++            array_push(_entry, _rep ? 1 : 0, _chance);
++            _what += _rep ? " repeat" : "";
++        }
++
 +        // the once-per-save key: mod, entry number and what it gives, without dots (a struct name with a dot is not found)
 +        var _key = string_replace_all(_r.mod_name + "|" + string(_r.index) + "|" + _what, ".", "_");
 +        array_push(global.gnx_loot, { key: _key, stage: _stage, level: _level, entry: _entry, mod_name: _r.mod_name });
@@ -41030,13 +41099,61 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 +            continue;
 +
 +        var _list = global.val.stage_item[_s][_l.level];
-+        array_push(_list, [_l.entry[0], _l.entry[1], _l.entry[2]]);
++        array_push(_list, variable_clone(_l.entry));
 +        global.val.stage_item[_s][_l.level] = _list;
 +        variable_struct_set(global.val.gnx_loot_given, _l.key, true);
 +        var _log = gnx_log_open();
 +        gnx_log_write(_log, "[GNX] loot " + _l.key + " added to stage " + string(_l.stage) + " level " + string(_l.level) + "\n");
 +        gnx_log_close(_log);
 +    }
++}
++
++
++// F79: a stage loot entry ([type, num, index] or [type, num, index, repeat, chance]) that is found again every time
++function gnx_loot_repeats(arg0)
++{
++    return array_length(arg0) > 3 && arg0[3] == 1;
++}
++
++
++// F79: does stage loot entry arg0 join this raid's item pool (its "chance" roll; entries without one always do)
++function gnx_loot_rolls(arg0)
++{
++    return array_length(arg0) < 5 || irandom_range(1, 100) <= arg0[4];
++}
++
++
++// F79: the finds left in loot list arg0, as the raid window's chest shows them: repeat entries are not counted
++function gnx_loot_left(arg0)
++{
++    var _n = 0;
++
++    for (var i = 0; i < array_length(arg0); i++)
++    {
++        if (!gnx_loot_repeats(arg0[i]))
++            _n++;
++    }
++
++    return _n;
++}
++
++
++// F79: a won raid brought item arg2 (item data) home from stage arg0, level arg1: its find leaves the stage's
++// loot, as vanilla, unless it is a repeat entry. With both kinds alike in the list, the once-only one goes
++function gnx_loot_take(arg0, arg1, arg2)
++{
++    var _list = global.val.stage_item[arg0][arg1];
++
++    for (var ii = 0; ii < array_length(_list); ii++)
++    {
++        if (_list[ii][0] == arg2.item_type && _list[ii][1] == arg2.num && _list[ii][2] == arg2.index && !gnx_loot_repeats(_list[ii]))
++        {
++            array_delete(_list, ii, 1);
++            break;
++        }
++    }
++
++    global.val.stage_item[arg0][arg1] = _list;
 +}
 +
 +
@@ -53263,7 +53380,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 diff -uN gml_138/gml_GlobalScript_s_gnx_raid.gml gml/gml_GlobalScript_s_gnx_raid.gml
 --- gml_138/gml_GlobalScript_s_gnx_raid.gml
 +++ gml/gml_GlobalScript_s_gnx_raid.gml
-@@ -0,0 +1,2202 @@
+@@ -0,0 +1,2205 @@
 +// GNX: raid encounter pools, post-raid escape, no-capture encounters
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -54448,7 +54565,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_raid.gml gml/gml_GlobalScript_s_gnx_raid
 +    var _loot = global.val.stage_item[arg0][_lvl];
 +
 +    for (var i = 0; i < array_length(_loot); i++)
-+        array_push(_item_pool, scr_set_item_data(_loot[i][0], _loot[i][1], _loot[i][2]));
++    {
++        if (gnx_loot_rolls(_loot[i]))  // F79: a loot entry with a "chance" joins the pool only that often
++            array_push(_item_pool, scr_set_item_data(_loot[i][0], _loot[i][1], _loot[i][2]));
++    }
 +
 +    var _item = [];
 +
@@ -75084,7 +75204,30 @@ diff -uN gml_138/gml_GlobalScript_s_raid_cal_stat.gml gml/gml_GlobalScript_s_rai
      var _data = global.val.stage_info[raid_data.stage].info[_stage_lvl];
      var _md = scr_calculate_mood_rate();
      var _player_hp = floor(obj_np.obj_raid.raid_data.ap[0]);
-@@ -255,7 +255,10 @@
+@@ -213,21 +213,9 @@
+                 if (_data.item[_a].item_type != UnknownEnum.Value_1 || _data.item[_a].item_type != UnknownEnum.Value_0)
+                 {
+                     ds_list_add(global.raid_inv_list, _data.item[_a]);
+-                    var _list = global.val.stage_item[raid_data.stage][_stage_lvl];
+-                    var _list_num = array_length(_list);
+-                    
+-                    for (var ii = 0; ii < _list_num; ii++)
+-                    {
+-                        if (_list[ii][0] == _data.item[_a].item_type && _list[ii][1] == _data.item[_a].num && _list[ii][2] == _data.item[_a].index)
+-                        {
+-                            array_delete(_list, ii, 1);
+-                            ii = _list_num;
+-                        }
+-                    }
+-                    
++                    gnx_loot_take(raid_data.stage, _stage_lvl, _data.item[_a]);  // F79: repeat loot stays
+                     _ar_num--;
+                     array_delete(_data.item, _a, 1);
+-                    global.val.stage_item[raid_data.stage][_stage_lvl] = _list;
+                 }
+                 else
+                 {
+@@ -255,7 +243,10 @@
          scr_check_steam_achievement(UnknownEnum.Value_7);
          var _selene_grace = false;
          var _cap_start = 1;
@@ -75096,7 +75239,7 @@ diff -uN gml_138/gml_GlobalScript_s_raid_cal_stat.gml gml/gml_GlobalScript_s_rai
          for (var i = 0; i < array_length(global.val.cage); i++)
          {
              var _unit_list2 = [];
-@@ -277,13 +280,35 @@
+@@ -277,13 +268,35 @@
              
              var _c_rate = ((((_over_diff - 1) / (1 + (_max_lvl * 0.3))) * 100) + (_cap_mul * 100)) * _cap_start;
              _c_rate = max(floor(_c_rate), 0);
@@ -75134,7 +75277,7 @@ diff -uN gml_138/gml_GlobalScript_s_raid_cal_stat.gml gml/gml_GlobalScript_s_rai
                  {
                      var _aa = _a;
                      
-@@ -294,6 +319,14 @@
+@@ -294,6 +307,14 @@
                      _a = _aa;
                  }
                  
@@ -75149,7 +75292,7 @@ diff -uN gml_138/gml_GlobalScript_s_raid_cal_stat.gml gml/gml_GlobalScript_s_rai
                  _cap_start = _cap_start * 0.9;
                  var _lvl_mul = scr_check_skill_data(UnknownEnum.Value_10);
                  
-@@ -307,6 +340,8 @@
+@@ -307,6 +328,8 @@
                  global.val.cap_num++;
                  scr_check_steam_achievement(UnknownEnum.Value_5);
                  global.val.cage[_cage_num] = _unit_data;
@@ -75158,7 +75301,7 @@ diff -uN gml_138/gml_GlobalScript_s_raid_cal_stat.gml gml/gml_GlobalScript_s_rai
                  array_delete(_data.unit_list, _a, 1);
                  _cage_num++;
                  
-@@ -366,6 +401,13 @@
+@@ -366,6 +389,13 @@
                      }
                  }
                  
@@ -75172,7 +75315,7 @@ diff -uN gml_138/gml_GlobalScript_s_raid_cal_stat.gml gml/gml_GlobalScript_s_rai
                  if (array_length(_data.unit_list) == 0)
                      i = array_length(global.val.cage);
              }
-@@ -488,6 +530,8 @@
+@@ -488,6 +518,8 @@
                          _m_lvl = 1;
                  }
                  
@@ -75181,7 +75324,7 @@ diff -uN gml_138/gml_GlobalScript_s_raid_cal_stat.gml gml/gml_GlobalScript_s_rai
                  scr_add_milk_item(_m_lvl, 1);
              }
          }
-@@ -499,6 +543,10 @@
+@@ -499,6 +531,10 @@
          
          if (_selene_grace)
              scr_pop_up_create(UnknownEnum.Value_27);
@@ -75548,7 +75691,7 @@ diff -uN gml_138/gml_GlobalScript_s_raid_draw.gml gml/gml_GlobalScript_s_raid_dr
                  _dd = true;
              
              _num = ((_over_diff - 1) / (1 + (_max_lvl * 0.3))) * 100;
-@@ -461,7 +468,7 @@
+@@ -461,11 +468,11 @@
          draw_text(241, 156, "%");
          draw_text(273, 156, "%");
          
@@ -75557,6 +75700,11 @@ diff -uN gml_138/gml_GlobalScript_s_raid_draw.gml gml/gml_GlobalScript_s_raid_dr
          {
              _x = 285;
              _y = 129;
+-            _num = array_length(global.val.stage_item[raid_data.stage][_stage_lvl]);
++            _num = gnx_loot_left(global.val.stage_item[raid_data.stage][_stage_lvl]);  // F79: repeat loot is not counted
+             draw_set_halign(fa_left);
+             draw_sprite(spr_chest, 0, _x, _y);
+             draw_sprite(spr_x, 0, _x + 9, _y + 1);
 @@ -476,38 +483,42 @@
  
  function scr_draw_stage_icon()
@@ -75869,7 +76017,8 @@ diff -uN gml_138/gml_GlobalScript_s_raid_encounter.gml gml/gml_GlobalScript_s_ra
 +                        var _lvl = _pick.lvl;
                          
 -                        if (_chnc <= 30)
--                        {
++                        if (variable_struct_exists(_pick, "ap_override"))
+                         {
 -                            _class = UnknownEnum.Value_6;
 -                            
 -                            if (irandom_range(1, 100) <= 60)
@@ -75878,8 +76027,7 @@ diff -uN gml_138/gml_GlobalScript_s_raid_encounter.gml gml/gml_GlobalScript_s_ra
 -                                _lvl = 3;
 -                        }
 -                        else if (_chnc <= 60)
-+                        if (variable_struct_exists(_pick, "ap_override"))
-                         {
+-                        {
 -                            _class = UnknownEnum.Value_2;
 -                            
 -                            if (irandom_range(1, 100) <= 50)
@@ -76475,7 +76623,23 @@ diff -uN gml_138/gml_GlobalScript_s_raid_encounter.gml gml/gml_GlobalScript_s_ra
          array_push(_item_pool, _item_data);
      }
      
-@@ -669,9 +738,10 @@
+@@ -641,11 +710,14 @@
+     
+     for (i = 0; i < _ar_num; i++)
+     {
++        if (!gnx_loot_rolls(_item_array[i]))  // F79: a loot entry with a "chance" joins the pool only that often
++            continue;
++
+         var _item_data = scr_set_item_data(_item_array[i][0], _item_array[i][1], _item_array[i][2]);
+         array_push(_item_pool, _item_data);
+     }
+     
+-    _pool_num += i;
++    _pool_num = array_length(_item_pool);
+     var _num = min(array_length(_item_pool), 3 + arg1);
+     
+     for (i = 0; i < _num; i++)
+@@ -669,9 +741,10 @@
  {
      var _stage = [];
      
@@ -76488,7 +76652,7 @@ diff -uN gml_138/gml_GlobalScript_s_raid_encounter.gml gml/gml_GlobalScript_s_ra
              _stage[i] = min(2, global.val.stage_info[i].max_lvl);
          else
              _stage[i] = -1;
-@@ -692,55 +762,10 @@
+@@ -692,55 +765,10 @@
  
  function scr_stage_raid_reward()
  {

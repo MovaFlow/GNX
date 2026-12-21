@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_items.gml
 +++ gml/gml_GlobalScript_s_gnx_items.gml
-@@ -0,0 +1,2074 @@
+@@ -0,0 +1,2133 @@
 +// GNX: mod items (items.json): registry, raid loot, inventory counts for quests
 +// (the functions are global, callable from any script)
 +
@@ -345,6 +345,17 @@
 +            continue;
 +        }
 +        
++        // F79: "repeat": true = found again every time (stays in the stage's loot, not counted as its finds);
++        // "chance" 1-100 = joins a raid's pool only that often. Stored as [type, num, index, repeat 0/1, chance]
++        var _rep = variable_struct_exists(_l, "repeat") && gnx_json_bool(variable_struct_get(_l, "repeat"), false, _who, "repeat");  // "repeat" is a GML keyword: no _l.repeat
++        var _chance = clamp(floor(gnx_json_num(gnx_opt(_l, "chance", 100), 100)), 1, 100);
++
++        if (_rep || _chance < 100)
++        {
++            array_push(_entry, _rep ? 1 : 0, _chance);
++            _what += _rep ? " repeat" : "";
++        }
++
 +        // the once-per-save key: mod, entry number and what it gives, without dots (a struct name with a dot is not found)
 +        var _key = string_replace_all(_r.mod_name + "|" + string(_r.index) + "|" + _what, ".", "_");
 +        array_push(global.gnx_loot, { key: _key, stage: _stage, level: _level, entry: _entry, mod_name: _r.mod_name });
@@ -377,13 +388,61 @@
 +            continue;
 +
 +        var _list = global.val.stage_item[_s][_l.level];
-+        array_push(_list, [_l.entry[0], _l.entry[1], _l.entry[2]]);
++        array_push(_list, variable_clone(_l.entry));
 +        global.val.stage_item[_s][_l.level] = _list;
 +        variable_struct_set(global.val.gnx_loot_given, _l.key, true);
 +        var _log = gnx_log_open();
 +        gnx_log_write(_log, "[GNX] loot " + _l.key + " added to stage " + string(_l.stage) + " level " + string(_l.level) + "\n");
 +        gnx_log_close(_log);
 +    }
++}
++
++
++// F79: a stage loot entry ([type, num, index] or [type, num, index, repeat, chance]) that is found again every time
++function gnx_loot_repeats(arg0)
++{
++    return array_length(arg0) > 3 && arg0[3] == 1;
++}
++
++
++// F79: does stage loot entry arg0 join this raid's item pool (its "chance" roll; entries without one always do)
++function gnx_loot_rolls(arg0)
++{
++    return array_length(arg0) < 5 || irandom_range(1, 100) <= arg0[4];
++}
++
++
++// F79: the finds left in loot list arg0, as the raid window's chest shows them: repeat entries are not counted
++function gnx_loot_left(arg0)
++{
++    var _n = 0;
++
++    for (var i = 0; i < array_length(arg0); i++)
++    {
++        if (!gnx_loot_repeats(arg0[i]))
++            _n++;
++    }
++
++    return _n;
++}
++
++
++// F79: a won raid brought item arg2 (item data) home from stage arg0, level arg1: its find leaves the stage's
++// loot, as vanilla, unless it is a repeat entry. With both kinds alike in the list, the once-only one goes
++function gnx_loot_take(arg0, arg1, arg2)
++{
++    var _list = global.val.stage_item[arg0][arg1];
++
++    for (var ii = 0; ii < array_length(_list); ii++)
++    {
++        if (_list[ii][0] == arg2.item_type && _list[ii][1] == arg2.num && _list[ii][2] == arg2.index && !gnx_loot_repeats(_list[ii]))
++        {
++            array_delete(_list, ii, 1);
++            break;
++        }
++    }
++
++    global.val.stage_item[arg0][arg1] = _list;
 +}
 +
 +

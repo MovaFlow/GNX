@@ -50,6 +50,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 |---|---|
 | Worker cells: `worker`, triggers `on_work_start`, `on_work` | [29.8](#298-worker-cells-monsters-that-work-in-a-cell) |
 | MATCH on the load page (the mods a save was made with), ALL ON / ALL OFF in the MODS menu | [4.5](#45-requires-and-the-mods-menu) |
+| Raid loot that drops again every time: `repeat`, `chance` | [25.2](#252-raid-loot) |
 
 ## New stuff (GNX 1.6.1)
 
@@ -6268,9 +6269,11 @@ Each entry of `loot` adds **one find** to a raid stage, like the game's own find
 | `blueprint` | A cell (`"ALTAR"`, `"other_mod.CELL"`): one blueprint **piece** of it. | text |
 | `piece` | Which piece: 0, 1 or 2, default 0. Three different pieces combine into the cell, as for the game's cells. | number |
 | `complete` | `true`: the whole blueprint instead of a piece, which unlocks the cell when it is picked up; `piece` is then not read. | true/false |
+| `repeat` | `true`: a find that is never used up. A won raid can bring it home every time; it stays in the stage's reward list and the chest count on the raid window leaves it out, so a stage can show 0 finds left and still drop it. New in the next release. | true/false |
+| `chance` | How often in 100 raids the entry can drop at all, 1 to 100, default 100. Most useful with `repeat`: `"chance": 25` makes a common find rarer. | number |
 
 - A stage or level the map does not have is skipped (it is added if it appears later, for example on a mod map).
-- Changing an entry of an existing save does not add it again; add a new entry instead.
+- Changing an entry of an existing save does not add it again; add a new entry instead. That holds for `repeat` too: turning an existing entry into a repeat one does not change saves that already have it.
 
 > **When** an entry names an item or a cell that no loaded mod has, or has neither `item` nor `blueprint`, it is skipped and the log says so (`[GNX] ERROR: Mod 'my_mod': loot[1]: blueprint 'ALTER' is not a cell of any loaded mod; skipped`). The log lists each find it adds: `[GNX] loot my_mod|0|item MOON SHARD added to stage 0 level 1`.
 

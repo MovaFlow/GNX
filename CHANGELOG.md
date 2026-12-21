@@ -6,6 +6,7 @@
 
 - GNX intro at boot: after the Bad Color Palette and editor logos, the GNX logo fades in and spins for 3 seconds, then the menu opens.
 - Mod sets per save: loading a save made with other mods than are on now (missing ones, or extra ones such as a vanilla save while mods are on) offers MATCH, which turns on exactly the mods the save was made with, turns the others off and loads it. The MODS menu has ALL ON and ALL OFF. Asked for by Zapp3d (Mayor).
+- Repeatable raid loot: a loot entry with `"repeat": true` can drop on every raid; it is never used up and the chest count leaves it out. `"chance"` (1-100) makes an entry drop less often. Asked for by Dalith.
 - Worker cells: a cell with `worker` calls monsters from its floor to work in it. Each walks in, works for `work_frames` while its place draws the `art`, then goes home, and the cell's new `on_work` triggers run (make food, milk, items, gold...); `on_work_start` runs when it arrives. Several workers at once with `places`; with `when` the cell takes no captive (pump houses, forges, kitchens) or has workers beside its captive's scene; `behind` draws them behind the cell. A cell turned off sends its workers home. See GNX_MODDING 29.8. Asked for by Ian.
 
 ### Bug Fixes
