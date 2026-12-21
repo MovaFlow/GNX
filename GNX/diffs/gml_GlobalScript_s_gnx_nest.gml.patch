@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_nest.gml
 +++ gml/gml_GlobalScript_s_gnx_nest.gml
-@@ -0,0 +1,1768 @@
+@@ -0,0 +1,1859 @@
 +// GNX: nest features: floor edit and copy, save slots, prison sort, mod birth list
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -575,11 +575,102 @@
 +}
 +
 +
-+// GNX-FLOOR: index of FLOOR in an entrance's menu (after NEW, EDIT and, from the second floor on, UP and DOWN:
-+// moving a floor is offered on its entrance only, passages no longer have it)
++// GNX-FLOOR: index of FLOOR in an entrance's menu (after NEW, EDIT and, from the second floor on, UP, DOWN and
++// MOVE (F89): moving a floor is offered on its entrance only, passages no longer have it)
 +function gnx_entrance_floor_button()
 +{
-+    return 2 + (2 * max(0, sign(global.val.floor)));
++    return 2 + (3 * max(0, sign(global.val.floor)));
++}
++
++
++// F89: MOVE on the entrance arg0's menu (arg1 = the MOVE button): the game's number pad asks the floor to move to,
++// counted from 1 at the top as the floor tags show; it starts on the floor's own number
++function gnx_floor_move_ask(arg0, arg1)
++{
++    var _info = { save_num: arg0.slot_data.slot_floor + 1, max_num: global.val.floor + 1, gnx_move: arg0, menu: arg1.source_id };
++    // beside the MOVE button (above it would cover UP and DOWN): on its left, or on its right near the room's left edge
++    var _px = (arg1.x > 140) ? (arg1.x - 45) : (arg1.x + 125);
++    scr_create_window_num_sel(_px, arg1.y, arg1, arg1.depth - 10, false, _info, -1, gnx_floor_move_enter, -1);
++}
++
++
++// F89: the number pad's OK (self = the pad): the floor moves, the menu under the pad closes
++function gnx_floor_move_enter()
++{
++    var _e = info.gnx_move;
++
++    if (instance_exists(info.menu))
++    {
++        with (info.menu)
++            instance_destroy();
++    }
++
++    if (instance_exists(_e))
++        gnx_floor_move(_e.slot_data.slot_floor, clamp(num, 1, global.val.floor + 1) - 1);
++
++    instance_destroy();
++}
++
++
++// F89: floor arg0 goes to place arg1 (0 = top); the floors in between shift one place towards arg0 and keep their
++// order. It runs the game's swap of two neighbouring floors (scr_swap_floors, which UP and DOWN use) once per step,
++// so slots, monsters and underground bands move as they do there. The view follows the floor. false = no move
++function gnx_floor_move(arg0, arg1)
++{
++    if (arg0 == arg1 || arg0 < 0 || arg1 < 0 || arg0 > global.val.floor || arg1 > global.val.floor)
++        return false;
++
++    var _d = sign(arg1 - arg0);
++
++    for (var _f = arg0; _f != arg1; _f += _d)
++        scr_swap_floors(_f, _f + _d);
++
++    var _e = gnx_frog_entrance(arg1);
++
++    if (_e != -1)
++    {
++        with (obj_camera)
++            y = _e.y - 120;
++    }
++
++    scr_gnx_pop_up_create("Floor moved to " + string(arg1 + 1) + ".");
++    return true;
++}
++
++
++// F89: the floor tags: each floor's number (1 = top) left of its entrance, on the floors on screen, while a slot
++// menu or the MOVE pad is open. Drawn by obj_fg
++function gnx_draw_floor_tags()
++{
++    var _show = false;
++
++    with (obj_window)
++    {
++        if (interact_type == 0 || (interact_type == 3 && variable_instance_exists(id, "info") && is_struct(info) && variable_struct_exists(info, "gnx_move")))
++            _show = true;
++    }
++
++    if (!_show)
++        return;
++
++    var _vy = camera_get_view_y(view_camera[0]);
++    var _vh = camera_get_view_height(view_camera[0]);
++    var _c = draw_get_color();
++    draw_set_halign(fa_left);
++    draw_set_color(c_white);
++
++    for (var _f = 0; _f <= global.val.floor; _f++)
++    {
++        var _y = (175 + gnx_floor_off(_f)) - 93;  // GNX-UG: floor top incl. underground bands, as the frog marks
++        var _e = gnx_frog_entrance(_f);
++
++        if (_e == -1 || _y < (_vy - 20) || _y > (_vy + _vh + 20))
++            continue;
++
++        gnx_ui_text(_e.x + 6, _y, "FLOOR " + string(_f + 1));
++    }
++
++    draw_set_color(_c);
 +}
 +
 +

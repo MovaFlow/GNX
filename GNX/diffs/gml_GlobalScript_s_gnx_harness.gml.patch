@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13714 @@
+@@ -0,0 +1,13843 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4800,6 +4800,135 @@
 +
 +    if (array_length(_seen) != array_length(global.gnx_scn_prison))
 +        return string(array_length(global.gnx_scn_prison) - array_length(_seen)) + " prisoner(s) lost";
++
++    return "ok";
++}
++
++
++// F89, for {"assert": "fn"}: the text of the open button of interact type arg0, button_num arg1, or "none"
++function gnx_scn_btn_text(arg0, arg1)
++{
++    var _t = "none";
++
++    with (obj_button)
++    {
++        if (interact_type == arg0 && button_num == arg1 && variable_instance_exists(id, "button_text"))
++            _t = button_text;
++    }
++
++    return _t;
++}
++
++
++// F89, for {"assert": "fn"}: the value of the open number pad (obj_window type 3), -1 when none is open
++function gnx_scn_num_pad()
++{
++    var _n = -1;
++
++    with (obj_window)
++    {
++        if (interact_type == 3)
++            _n = num;
++    }
++
++    return _n;
++}
++
++
++// F89: each floor's signature: the slot types and cells of its slots left to right, "T:h" joined
++function gnx_scn_floor_sigs()
++{
++    var _out = [];
++
++    for (var _f = 0; _f <= global.val.floor; _f++)
++    {
++        var _s = "";
++        var _l = global.slot_list[_f];
++
++        for (var i = 0; i < ds_list_size(_l); i++)
++        {
++            var _sd = ds_list_find_value(_l, i).slot_data;
++            _s += string(_sd.slot_type) + ":" + string(variable_struct_exists(_sd, "h_type") ? _sd.h_type : -1) + " ";
++        }
++
++        array_push(_out, _s);
++    }
++
++    return _out;
++}
++
++
++// F89: remembers the floors' signatures and how many monsters stand on each floor (gnx_scn_floor_moved compares)
++function gnx_scn_floor_mark()
++{
++    global.gnx_scn_floor_mark = gnx_scn_floor_sigs();
++    global.gnx_scn_floor_mons = gnx_scn_floor_mon_counts();
++    return array_length(global.gnx_scn_floor_mark);
++}
++
++
++function gnx_scn_floor_mon_counts()
++{
++    var _n = array_create(global.val.floor + 1, 0);
++
++    with (obj_mon)
++    {
++        if (mon_data.mon_floor >= 0 && mon_data.mon_floor < array_length(_n))
++            _n[mon_data.mon_floor]++;
++    }
++
++    return _n;
++}
++
++
++// F89, for {"assert": "fn"}: "ok" when the floors are the marked ones with floor arg0 moved to place arg1 (0 = top)
++// and the others in order, every slot's slot_floor matches its list and its y sits on that floor; arg2 true also
++// checks the monster counts per floor (not after a reload: monsters walk). Else what differs
++function gnx_scn_floor_moved(arg0, arg1)
++{
++    if (!variable_global_exists("gnx_scn_floor_mark"))
++        return "no mark";
++
++    var _want = variable_clone(global.gnx_scn_floor_mark);
++    var _wm = variable_clone(global.gnx_scn_floor_mons);
++    var _sig = _want[arg0];
++    var _mn = _wm[arg0];
++    array_delete(_want, arg0, 1);
++    array_insert(_want, arg1, _sig);
++    array_delete(_wm, arg0, 1);
++    array_insert(_wm, arg1, _mn);
++    var _got = gnx_scn_floor_sigs();
++
++    for (var _f = 0; _f < array_length(_want); _f++)
++    {
++        if (_f >= array_length(_got) || _got[_f] != _want[_f])
++            return "floor " + string(_f + 1) + " is not the expected one";
++
++        var _l = global.slot_list[_f];
++        var _top = 175 + gnx_floor_off(_f);
++
++        for (var i = 0; i < ds_list_size(_l); i++)
++        {
++            var _s = ds_list_find_value(_l, i);
++
++            if (_s.slot_data.slot_floor != _f)
++                return "floor " + string(_f + 1) + ": a slot says floor " + string(_s.slot_data.slot_floor + 1);
++
++            if (abs(_s.y - _top) > 140)
++                return "floor " + string(_f + 1) + ": a slot at y " + string(_s.y) + ", floor top " + string(_top);
++        }
++    }
++
++    if (argument_count > 2 && argument[2])
++    {
++        var _gm = gnx_scn_floor_mon_counts();
++
++        for (var _f = 0; _f < array_length(_wm); _f++)
++        {
++            if (_gm[_f] != _wm[_f])
++                return "floor " + string(_f + 1) + ": " + string(_gm[_f]) + " monsters, want " + string(_wm[_f]);
++        }
++    }
 +
 +    return "ok";
 +}
