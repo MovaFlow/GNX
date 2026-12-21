@@ -146,7 +146,8 @@ ACTIONS = ["scene_start", "scene_end", "mon_enter", "mon_exit", "ej", "birth", "
 TRIGGERS = {"type": "object", "description": "Cell triggers (guide, cell triggers): on_<action> keys (from defaults to self), hook names or event ids with a colon (from defaults to any).",
             "properties": dict([("on_" + a, TRIGLIST) for a in ACTIONS] + [(h, TRIGLIST) for h in ["post_raid_win", "post_raid", "post_raid_loss", "cell_built", "day_start", "map_arrive"]]
                                + [("every", {"type": "array", "description": "Timers: each entry runs every \"frames\" frames of game time (60 or more) for each built cell of this type (guide 29.1).",
-                                             "items": {"type": "object", "required": ["frames", "side_effects"], "properties": {"frames": {"type": "integer", "minimum": 60}}}})]),
+                                             "items": {"type": "object", "required": ["frames", "side_effects"], "properties": {"frames": {"type": "integer", "minimum": 60}}}})]
+                               + [("on_work_start", TRIGLIST), ("on_work", TRIGLIST)]),  # F76: worker cells
             "patternProperties": {":": TRIGLIST, "^_": {}}, "additionalProperties": False}
 CELL_TRIGGER = obj({
     "from": {"enum": ["self", "any", "other"], "description": "Whose events count: self = this cell's, other = any other cell's, any = all."},
@@ -155,6 +156,27 @@ CELL_TRIGGER = obj({
     "side_effects": {"type": "array", "items": {"$ref": "quests.schema.json#/definitions/side_effect"}},
 }, "One trigger: when its conditions hold, its side effects run, once per built cell of this type.", required=["side_effects"])
 
+# F76: worker cells (guide 29.8)
+SPR_BY_TYPE = {"type": "object", "additionalProperties": S}
+WORKER = {
+    "description": "F76: the cell calls monsters to work in it, one per place, in an empty cell or beside a scene (guide 29.8).",
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "mon_types": {"description": "Monster types that come, in order: names (goblin, hobgoblin, ogre, a custom type) or numbers 0-3. Default [\"goblin\"].",
+                      "type": "array", "minItems": 1, "items": {"type": ["string", "integer"]}},
+        "every": {"description": "Frames between calls while nobody works (60-36000). Default 600.", "type": "number", "minimum": 60, "maximum": 36000},
+        "work_frames": {"description": "How long the monster works (30-36000). Default 300.", "type": "number", "minimum": 30, "maximum": 36000},
+        "fps": {"description": "Speed of the work art (1-60). Default 8.", "type": "number", "minimum": 1, "maximum": 60},
+        "art": {"description": "Drawn at a place while its monster works: a sprite, an object by monster type name with \"any\" for the rest, or a list of those, one per place.",
+                "oneOf": [S, SPR_BY_TYPE, {"type": "array", "minItems": 1, "items": {"oneOf": [S, SPR_BY_TYPE]}}]},
+        "places": {"description": "Where the workers are: 1 to 8 [x, y] offsets from the cell, one worker per place. Default [[0, 0]].",
+                   "type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": N}},
+        "when": {"description": "empty (default): the cell takes no captive; captive: workers only while a captive is in, beside her scene; always.",
+                 "enum": ["empty", "captive", "always"]},
+        "behind": {"description": "true: workers drawn behind the cell. Default false.", "type": "boolean"},
+    },
+}
 ART = {"description": "One sprite or an object of sprites (guide 24).", "type": ["object", "string", "integer"]}
 cell = obj({
     "h_type": {"description": "The cell's ID, a whole number of 0 or more (text of digits counts); a vanilla number makes the entry a patch (guide 8.3, 12). true / false read as 1 / 0.", "oneOf": [{"type": "integer", "minimum": 0}, {"type": "string", "pattern": "^[0-9]+$"}]},
@@ -189,6 +211,7 @@ cell = obj({
     "sprites": {"$ref": C + "sprites"},
     "triggers": TRIGGERS,
     "scene_requires": {"description": "Conditions (one or a list) that must all hold for the cell to call a monster, so a scene starts. event_equals is refused.", "oneOf": [{"$ref": C + "condition"}, {"type": "array", "items": {"$ref": C + "condition"}, "minItems": 1}]},
+    "worker": WORKER,
 }, "One cell, or a patch of a vanilla cell (guide 8, 12).",
     patternProperties={"^mon_spr_[a-z][a-z0-9_]*$": mon_spr, "^_": {}})  # _hob/_ogr/_pN, mon_spr_<type name> and its _pN
 
