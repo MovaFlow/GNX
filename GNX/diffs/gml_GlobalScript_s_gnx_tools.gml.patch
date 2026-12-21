@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_tools.gml
 +++ gml/gml_GlobalScript_s_gnx_tools.gml
-@@ -0,0 +1,1975 @@
+@@ -0,0 +1,2228 @@
 +// GNX: tools.json menus, actions, keybinds, continuous effects, GNX DEBUG
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -874,7 +874,7 @@
 +// tool action "unlock_breeds" (scr_gnx_exec_tool_action)
 +function gnx_tool_act_unlock_breeds(arg0, arg1)
 +{
-+    global.val.br_unlock = [[[0, 7], [6, 4], [2, 5], [1, 3]], [[1, 5], [0, 6], [4, 2], [3, 7]], [[6, 4], [0, 1], [2, 5], [3, 7]], [[0, 6], [4, 2], [1, 3], [7, 5]]];
++    global.val.br_unlock = gnx_br_full();
 +
 +    // GNX-FIX: the tips of mod classes too (the hover list gnx_br_list), by the same birth_class rules as scr_mon_birth
 +    var _keys = ds_map_keys_to_array(global.class_registry);
@@ -890,13 +890,7 @@
 +
 +        for (var _t = 0; _t < gnx_mon_type_count(); _t++)
 +        {
-+            var _mc = gnx_birth_class_for(_rc, _t);
-+            var _lk = gnx_mon_like(_t);
-+
-+            if (_mc == -1)
-+                _mc = (variable_struct_exists(_rc, "birth_classes") && is_array(_rc.birth_classes) && _lk < array_length(_rc.birth_classes)) ? _rc.birth_classes[_lk] : 0;
-+
-+            var _list = gnx_br_list(_t, clamp(floor(gnx_json_num(_mc, 0)), 0, 3));
++            var _list = gnx_br_list(_t, gnx_mod_birth_mon_class(_rc, _t));
 +
 +            if (!array_contains(_list, _cid))
 +                array_push(_list, _cid);
@@ -1675,7 +1669,7 @@
 +    // GNX-FIX: a translated title in its language's font, moved by its shift (gnx_tr_font)
 +    var _gnx_tt = gnx_tr(_title);
 +    var _gnx_lp = gnx_tr_font(_gnx_tt, _title);
-+    draw_text(_lx + _gnx_lp[0], _ly + _gnx_lp[1], _gnx_tt);
++    draw_text(_lx + _gnx_lp[0], _ly + _gnx_lp[1], gnx_fit_text(_gnx_tt, 42));  // F81: what the title box shows
 +    draw_set_font(fnt_base_font_eng);
 +    
 +    if (variable_instance_exists(id, "gnx_show_rank") && gnx_show_rank)
@@ -1696,6 +1690,9 @@
 +        draw_text(_lx, _ly + 33, _rtxt);
 +    }
 +    
++    if (variable_instance_exists(id, "gnx_nav_current") && is_struct(gnx_nav_current) && variable_struct_exists(gnx_nav_current, "gnx_bst"))
++        gnx_bst_draw(x, y, gnx_nav_current.gnx_bst);  // F81
++
 +    if (variable_instance_exists(id, "gnx_page_count") && gnx_page_count > 1)
 +    {
 +        draw_set_color(c_gray);
@@ -1708,9 +1705,246 @@
 +}
 +
 +
++// F81: the game's breeding table, monster type 0-3 x monster class 0-3 -> the two vanilla classes (0-7) born as it
++function gnx_br_full()
++{
++    return [[[0, 7], [6, 4], [2, 5], [1, 3]], [[1, 5], [0, 6], [4, 2], [3, 7]], [[6, 4], [0, 1], [2, 5], [3, 7]], [[0, 6], [4, 2], [1, 3], [7, 5]]];
++}
++
++// F81: monster class 0-3 a mod class entry arg0 gives with type arg1 (birth_class, else birth_classes, else 0), as scr_mon_birth
++function gnx_mod_birth_mon_class(arg0, arg1)
++{
++    var _mc = gnx_birth_class_for(arg0, arg1);
++    var _lk = gnx_mon_like(arg1);
++
++    if (_mc == -1)
++        _mc = (variable_struct_exists(arg0, "birth_classes") && is_array(arg0.birth_classes) && _lk < array_length(arg0.birth_classes)) ? arg0.birth_classes[_lk] : 0;
++
++    return clamp(floor(gnx_json_num(_mc, 0)), 0, 3);
++}
++
++// F81: monster class 0-3 captive class arg0 gives with type arg1 (a father birth_class_by_father names first)
++function gnx_bst_mon_class(arg0, arg1)
++{
++    var _rc = ds_map_find_value(global.class_registry, arg0);
++
++    if (arg0 >= 14 && is_struct(_rc))
++    {
++        var _fn = gnx_mon_type_name(arg1);
++
++        if (variable_struct_exists(_rc, "gnx_bc_father") && _fn != "" && variable_struct_exists(_rc.gnx_bc_father, _fn))
++            return clamp(floor(gnx_json_num(variable_struct_get(_rc.gnx_bc_father, _fn), 0)), 0, 3);
++
++        return gnx_mod_birth_mon_class(_rc, arg1);
++    }
++
++    var _full = gnx_br_full();
++    var _tab = _full[gnx_mon_like(arg1)];
++
++    for (var _mc = 0; _mc < 4; _mc++)
++    {
++        if (array_contains(_tab[_mc], arg0))
++            return _mc;
++    }
++
++    return 0;  // the special classes (8-13): monster class 0, as in scr_mon_birth
++}
++
++// F81: true once class arg0 has given birth with type arg1 (the hover tips' lists); the special classes are never hidden
++function gnx_bst_known(arg0, arg1)
++{
++    var _mc = gnx_bst_mon_class(arg0, arg1);
++
++    if (arg0 >= 8 && arg0 < 14)
++        return true;
++
++    if (arg0 < 8 && arg1 < 4)
++        return array_contains(global.val.br_unlock[arg1][_mc], arg0);
++
++    return array_contains(gnx_br_list(arg1, _mc), arg0);
++}
++
++// F81: the names of the cells made only for class arg0 (required_class naming her)
++function gnx_bst_cells(arg0)
++{
++    var _out = [];
++    var _k = ds_map_find_first(global.cell_registry);
++
++    while (!is_undefined(_k))
++    {
++        var _c = ds_map_find_value(global.cell_registry, _k);
++        var _rq = (is_struct(_c) && variable_struct_exists(_c, "physical") && is_struct(_c.physical) && variable_struct_exists(_c.physical, "required_class")) ? _c.physical.required_class : -1;
++
++        if ((is_array(_rq) && array_contains(_rq, arg0)) || (is_numeric(_rq) && _rq == arg0 && arg0 != -1))
++            array_push(_out, variable_struct_exists(_c, "name") ? gnx_tr(string(_c.name)) : string(_k));
++
++        _k = ds_map_find_next(global.cell_registry, _k);
++    }
++
++    array_sort(_out, true);
++    return _out;
++}
++
++// F81: the CAPTIVES tree for the DEBUG menu: GAME, then one node per mod with classes, each holding a node per class
++// ({label, gnx_bst: class id}); built each time the root page shows, so a travel's mods are in it
++function gnx_bst_root()
++{
++    var _game = { label: "GAME", categories: [] };
++    var _mods = {};
++    var _order = [];
++    var _ids = ds_map_keys_to_array(global.class_registry);
++    array_sort(_ids, true);
++
++    for (var i = 0; i < array_length(_ids); i++)
++    {
++        var _rc = ds_map_find_value(global.class_registry, _ids[i]);
++        var _node = { label: string_upper(gnx_tr(scr_lang_class_name(_ids[i], variable_struct_exists(_rc, "name") ? _rc.name : ""))), gnx_bst: _ids[i] };
++
++        if (_ids[i] < 14 || !variable_struct_exists(_rc, "mod_name"))
++        {
++            array_push(_game.categories, _node);
++            continue;
++        }
++
++        if (!variable_struct_exists(_mods, _rc.mod_name))
++        {
++            variable_struct_set(_mods, _rc.mod_name, { label: gnx_bst_mod_title(_rc.mod_name), categories: [] });
++            array_push(_order, _rc.mod_name);
++        }
++
++        array_push(variable_struct_get(_mods, _rc.mod_name).categories, _node);
++    }
++
++    var _root = { label: "CAPTIVES", categories: [_game] };
++
++    for (var i = 0; i < array_length(_order); i++)
++    {
++        var _src = variable_struct_get(_mods, _order[i]);
++        array_sort(_src.categories, function(_a, _b) { return (_a.label < _b.label) ? -1 : ((_a.label > _b.label) ? 1 : 0); });  // a mod's classes by name (their IDs are hashes)
++        array_push(_root.categories, _src);
++    }
++
++    return _root;
++}
++
++// F81: mod folder arg0's name from its manifest (the mod menu's), else the folder
++function gnx_bst_mod_title(arg0)
++{
++    if (variable_global_exists("gnx_mod_list") && is_array(global.gnx_mod_list))
++    {
++        for (var i = 0; i < array_length(global.gnx_mod_list); i++)
++        {
++            if (global.gnx_mod_list[i].folder == arg0)
++                return string_upper(global.gnx_mod_list[i].name);
++        }
++    }
++
++    return string_upper(arg0);
++}
++
++// F81: the names of class arg0's own cells as one text ("" without any), for the draw and the scenario
++function gnx_bst_cells_text(arg0)
++{
++    var _cells = gnx_bst_cells(arg0);
++    var _s = "";
++
++    for (var i = 0; i < array_length(_cells); i++)
++        _s += ((i > 0) ? ", " : "") + _cells[i];
++
++    return _s;
++}
++
++// F81: class arg0's lore, translated ("" without one)
++function gnx_bst_lore(arg0)
++{
++    var _rc = ds_map_find_value(global.class_registry, arg0);
++    return (is_struct(_rc) && variable_struct_exists(_rc, "lore")) ? gnx_tr(_rc.lore) : "";
++}
++
++// F81: one captive's page, in the tool window at (arg0, arg1): her head left; lore, BIRTHS (one monster head per type,
++// "?" until that birth happened once) and CELLS right
++function gnx_bst_draw(arg0, arg1, arg2)
++{
++    var _rc = ds_map_find_value(global.class_registry, arg2);
++    var _lx = arg0 - 97;
++    var _ly = arg1 + 50;
++
++    if (arg2 < 14)
++        gnx_bst_draw_vanilla_head(_lx, _ly, arg2);
++    else if (is_struct(_rc) && _rc.icon_spr != -1)
++        gnx_draw_sprite_ext(_rc.icon_spr, 0, _lx, _ly, 2, 2, 0, c_white, 1);  // a mod class without an icon shows no head
++
++    var _rx = arg0 - 62;
++    var _ry = arg1 + 4;
++    var _w = 100;
++    draw_set_halign(fa_left);
++    draw_set_color(c_white);
++    var _name = gnx_tr(scr_lang_class_name(arg2, (is_struct(_rc) && variable_struct_exists(_rc, "name")) ? _rc.name : ""));
++
++    if (string_width(string_upper(_name)) > 42)  // the title box cuts it: the whole name heads the page
++    {
++        draw_text_ext(_rx, _ry, string_upper(_name), 9, _w);
++        _ry += string_height_ext(string_upper(_name), 9, _w) + 4;
++    }
++
++    var _lore = gnx_bst_lore(arg2);
++
++    if (_lore != "")
++    {
++        draw_text_ext(_rx, _ry, _lore, 9, _w);
++        _ry += string_height_ext(_lore, 9, _w) + 4;
++    }
++
++    draw_set_color(c_gray);
++    draw_text(_rx, _ry, gnx_tr("BIRTHS"));
++    draw_set_color(c_white);
++    _ry += 12;
++    var _n = gnx_mon_type_count();
++
++    for (var t = 0; t < _n; t++)
++    {
++        var _hx = _rx + 8 + ((t mod 4) * 22);
++        var _hy = _ry + 8 + ((t div 4) * 22);
++
++        if (gnx_bst_known(arg2, t))
++        {
++            var _hd = gnx_mon_head(t, gnx_bst_mon_class(arg2, t));
++            gnx_draw_sprite_ext(_hd[0], _hd[1], _hx, _hy, 1, 1, 0, c_white, 1);
++        }
++        else
++        {
++            draw_set_halign(fa_center);
++            draw_text(_hx, _hy - 4, "?");
++            draw_set_halign(fa_left);
++        }
++    }
++
++    _ry += 22 * ceil(_n / 4) + 2;
++    var _cells = gnx_bst_cells_text(arg2);
++
++    if (_cells != "")
++    {
++        draw_set_color(c_gray);
++        draw_text(_rx, _ry, gnx_tr("CELLS"));
++        draw_set_color(c_white);
++        draw_text_ext(_rx, _ry + 12, _cells, 9, _w);
++    }
++}
++
++// F81: a vanilla class's head as the prison draws it (skin 0, hair 0), at twice the size like a mod class's icon
++function gnx_bst_draw_vanilla_head(arg0, arg1, arg2)
++{
++    var _index = (arg2 < 8) ? ((arg2 * 3) + 0) : (arg2 + 16);
++    draw_sprite_ext(spr_unit_icon_head, _index, arg0, arg1, 2, 2, 0, c_white, 1);
++
++    if (arg2 < 8)
++        draw_sprite_ext(spr_unit_icon_hair, arg2 * 3, arg0, arg1, 2, 2, 0, c_white, 1);
++}
++
++
 +function scr_gnx_tool_top_cats()
 +{
-+    var _list = [];
++    var _list = [{ node: gnx_bst_root(), mod_index: -1 }];  // F81: CAPTIVES first
 +    
 +    for (var _mi = 0; _mi < array_length(global.gnx_tool_registry); _mi++)
 +    {
@@ -1732,12 +1966,7 @@
 +
 +function scr_gnx_tool_cat_count()
 +{
-+    var _count = 0;
-+    
-+    for (var _mi = 0; _mi < array_length(global.gnx_tool_registry); _mi++)
-+        _count += array_length(global.gnx_tool_registry[_mi].categories);
-+    
-+    return _count;
++    return array_length(scr_gnx_tool_top_cats());  // F81: the same list the buttons read (CAPTIVES included)
 +}
 +
 +
@@ -1766,6 +1995,15 @@
 +    {
 +        var _node = gnx_nav_current;
 +        gnx_nav_title = _node.label;
++
++        if (variable_struct_exists(_node, "gnx_bst"))  // F81: one captive's page: drawn by gnx_bst_draw, only BACK
++        {
++            gnx_page_count = 1;
++            gnx_show_rank = false;
++            scr_create_button(-97, 12 + (17 * 5), _depth - 1, spr_button_long, 9003, id, scr_gnx_create_tool_back_cat, -1, scr_gnx_draw_tool_button, 0, 3);
++            exit;
++        }
++
 +        var _has_subs = variable_struct_exists(_node, "categories") && array_length(_node.categories) > 0;
 +        var _has_btns = variable_struct_exists(_node, "buttons") && array_length(_node.buttons) > 0;
 +        _back_type = 9003;
@@ -1924,13 +2162,28 @@
 +}
 +
 +
++// F81: text arg0 cut to fit arg1 px in the current font, ending in ".." when cut
++function gnx_fit_text(arg0, arg1)
++{
++    if (string_width(arg0) <= arg1)
++        return arg0;
++
++    var _s = arg0;
++
++    while (string_length(_s) > 1 && string_width(_s + "..") > arg1)
++        _s = string_copy(_s, 1, string_length(_s) - 1);
++
++    return _s + "..";
++}
++
++
 +function scr_gnx_draw_tool_button()
 +{
 +    gnx_draw_sprite_ext(sprite_index, image_index, x, y, image_xscale, image_yscale, image_angle, image_blend, image_alpha);
 +    draw_set_halign(fa_center);
 +    var _lang_pos = scr_change_lang();
 +    var _alpha = clamp(!(image_index % 2), 0.5, 1);
-+    draw_text_color(x + 1 + _lang_pos[0], (y - 3) + _lang_pos[1], gnx_tr(guide_text), c_white, c_white, c_white, c_white, _alpha);
++    draw_text_color(x + 1 + _lang_pos[0], (y - 3) + _lang_pos[1], gnx_fit_text(gnx_tr(guide_text), sprite_get_width(sprite_index) - 6), c_white, c_white, c_white, c_white, _alpha);  // F81: a long label is cut with ".."
 +    
 +    if (hover != -1 && hover && !trigger)
 +    {

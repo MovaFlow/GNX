@@ -89,6 +89,7 @@ cls = obj({
     "hand_color": SPR,
     "icon": SPR,
     "icon_hair": SPR,
+    "lore": {"type": "string", "description": "A short text shown on her page of the CAPTIVES guide (guide 17.3)."},
     "default_leg": {"type": "integer", "minimum": 0, "maximum": 2, "description": "Fixed leg pose: 1 or 2, or 0 (kneeling)."},
     "scr_unit": {"type": "integer", "description": "Passive effect in a cell: 0 = milk refills like Hathor, 1 = pregnancies refill (guide 6.6)."},
     "only_listed_cells": {"type": ["boolean", "integer"], "description": "true = enters only cells whose required_class lists it."},

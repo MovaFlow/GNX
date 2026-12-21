@@ -51,6 +51,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 | Worker cells: `worker`, triggers `on_work_start`, `on_work` | [29.8](#298-worker-cells-monsters-that-work-in-a-cell) |
 | MATCH on the load page (the mods a save was made with), ALL ON / ALL OFF in the MODS menu | [4.5](#45-requires-and-the-mods-menu) |
 | Raid loot that drops again every time: `repeat`, `chance` | [25.2](#252-raid-loot) |
+| CAPTIVES guide (settings > DEBUG): every class with her births and own cells; class key `lore` | [17.3](#173-built-in-menus-spawn-and-gnx-debug) |
 | Cell sound types: `"sfx_type": "none"` (no voice) and your own sound sets (`sfx_sets` in sounds.json) | [18.5](#185-cell-sound-types-sfx_type) |
 | Breed and birth counter on every captive (`BRED n  BIRTHS n` in her hover window) | [14.3.1](#1431-breeding-keys-always_preg-birth_class_by_father-birth_count-milk_by_father) |
 
@@ -1402,6 +1403,7 @@ On vanilla classes (0–13) these keys have **no effect**; the game's built-in r
 | `hand_color` | Hand overlay (gloves or skin colour) for normal classes in standard and big cells; tentacle cells use the per-leg `hand` of `clothing_tent`. 6 frames: 3 skins × open/closed. | sprite or -1 | `-1` |
 | `icon` | Head icon in menus and on the raid screen, 3 frames (one per skin). Without it the game shows an unrelated picture from its icon sheet, so always set it. | sprite or -1 | `-1` |
 | `icon_hair` | Hair on the icon, 3 frames (one per hair variant); drawn only with `icon` and hair. | sprite or -1 | `-1` |
+| `lore` | A short text about her, shown on her page of the CAPTIVES guide (settings > DEBUG > CAPTIVES, [17.3](#173-built-in-menus-spawn-and-gnx-debug)). About 150 characters fit. Translatable through `lang/`. | text | none |
 | `default_leg` | Fixed [leg variant](#2-glossary) for the class: `1` or `2` (normal poses) or `0` (kneeling body of vanilla Shaman, Warrior and Bastet). | number | random 1 or 2 |
 | `scr_unit` | Passive effect in a cell: `0` = milk refills over time like Hathor, `1` = remaining pregnancies slowly refill to the starting number like Selene, `-1` = none. | number | `-1` |
 | `only_listed_cells` | `true` = enters only cells whose `required_class` lists it ([§8](#8-cells-cellsjson)); vanilla cells must be patched to allow it ([§12](#12-patching-vanilla-cells-and-classes)). IDs ≥ 14 only. | true/false | `false` |
@@ -4499,10 +4501,11 @@ Not in the list, on purpose: props (`spr_crate`, `spr_fence` and the like, which
 
 In the options window, click the button next to **DEBUG** to open the **TOOLS** menu. GNX always adds it, even when no mod has a `tools.json`. It lists:
 
-1. the top-level categories of every mod's `tools.json`, in mod load order ([§3](#3-mod-folder-and-loading));
-2. **SPAWN** and 3. **GNX DEBUG**, which GNX builds itself ([§17.3](#173-built-in-menus-spawn-and-gnx-debug)).
+1. **CAPTIVES**, the captive guide GNX builds itself ([§17.3](#173-built-in-menus-spawn-and-gnx-debug));
+2. the top-level categories of every mod's `tools.json`, in mod load order ([§3](#3-mod-folder-and-loading));
+3. **SPAWN** and 4. **GNX DEBUG**, which GNX builds itself ([§17.3](#173-built-in-menus-spawn-and-gnx-debug)).
 
-Every list shows at most 10 entries per page in two columns, with arrow buttons and a page number (such as `1/2`) when there are more. **BACK** goes one level up.
+Every list shows at most 10 entries per page in two columns, with arrow buttons and a page number (such as `1/2`) when there are more. A label too long for its button is cut and ends in `..`. **BACK** goes one level up.
 
 > **When** two mods use the same category label, two identical entries appear: GNX merges all categories into one list without mod names. Use labels that show the mod (`WITCH TOOLS`, not `CHEATS`).
 
@@ -4554,6 +4557,12 @@ The TOOLS menu shows `WITCH SPAWNS`; it opens a sub-menu `GOBLINS` with two butt
 ### 17.3 Built-in menus: SPAWN and GNX DEBUG
 
 GNX builds both after all mods have loaded.
+
+**CAPTIVES** is a guide to every captive class, not a cheat. Its first page lists **GAME** (the 14 classes of the base game, with any mod's override of them) and then every loaded mod that adds classes, by the `name` in its manifest. Each opens the list of its classes (a mod's by name). A class's page shows:
+
+- her head (a mod class's `icon`, [6](#6-classes-classesjson); none without one), her whole name when the title cuts it, and her `lore` text from `classes.json`, if she has one;
+- **BIRTHS**: one monster head per monster type, the troop type a child of her and that monster joins ([14.2](#142-birth_class-which-troop-the-child-joins)). A birth that has not happened yet in this save shows `?`, like the hover tips in the raid window; the tool action `unlock_breeds` reveals them all. The special classes (Cow, Nyx, Lilith, Cat, Morrigan, Princess) always show theirs;
+- **CELLS**: the cells made for her, that is the cells whose `required_class` names her ([9](#9-the-physical-block-how-a-cell-behaves)).
 
 **SPAWN** has three sub-menus:
 

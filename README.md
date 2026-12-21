@@ -20,7 +20,7 @@ GNX is a mod layer patched into `data.win` that lets you add custom content via 
 
 **Raid & Boss Mechanics**  - custom raid encounter pools with conditional spawning, AP overrides, per-encounter limits, post-raid cage escape behaviors, birth-class mapping (human class to goblin troop class per species), and tower boss support (modded classes as endgame tower bosses via `tower_boss_condition`).
 
-**Tool System**  - mod-defined cheat/debug menus with 40 action types, keybind support (single keys, ranges, modifiers), toggle buttons with save-state persistence, guard conditions, and continuous effects.
+**Tool System**  - mod-defined cheat/debug menus with 40 action types, keybind support (single keys, ranges, modifiers), toggle buttons with save-state persistence, guard conditions, and continuous effects. The same menu holds CAPTIVES, a guide to every captive class (her lore, what each monster type gives with her, her own cells).
 
 **Sound & Voice**  - runtime-loaded moan voice banks and h-scene SFX (orgasm, plap, ejaculation, oral) via `sounds.json`, per-class voice assignment, positional 3D audio, and an in-game SOUND settings page (volume + frequency sliders). Cells can be silent (`"sfx_type": "none"`) or play a sound set of their own (`sfx_sets`). Sounds persist with the save.
 
