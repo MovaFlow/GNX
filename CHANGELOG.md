@@ -9,6 +9,7 @@
 
 ### Bug Fixes
 
+- Crash "mood_shift_y not set" in obj_mon's draw: some monsters (the M.PRESS goblin among them) had no mood bubble offset, so a mood bubble on them, from a mod's `mood` side effect or an angry goblin, stopped the game. Every monster now has one, saves included. Found by Cody56, narrowed down with Thiatyr.
 - The HOME and LOOP rows of a cell's window showed the dark button when on and the lit one when off, the opposite of the game's own rows. They now show lit when on. Found by NoelProel.
 - Tools: `unlock_raid` now shows the raid button at once (before, it only showed after a reload), and `unlock_breeds` also lists mod classes in the breeding tips. A toggle saved ON (such as MOOD LOCK) now gets its effect back when the save loads; before, it showed ON but did nothing until clicked off and on. Found by Dark Doomers.
 

@@ -26925,7 +26925,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13562 @@
+@@ -0,0 +1,13581 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -31147,6 +31147,25 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    }
 +
 +    return _s;
++}
++
++
++// for {"assert": "fn"}: makes a monster of type arg0 for the first cell of h_type arg1 (as the cell's call does:
++// scr_create_mon with that cell, so the M.PRESS goblin for h_type 4), gives it a mood bubble, and returns 1 when it
++// has a mood bubble offset (obj_mon's draw reads mood_shift_x / y). The monster stays, so the next frames draw it
++function gnx_scn_mon_mood_ready(arg0, arg1)
++{
++    var _c = gnx_scn_first_cell(arg1);
++
++    if (_c == -1)
++        return -1;
++
++    var _fl = _c.slot_data.slot_floor;
++    var _m = scr_create_mon(arg0, _c.x + 20, _c.y, _fl, ds_list_find_index(global.slot_list[_fl], _c), 0);
++    global.val.nest_num[arg0 + 1]++;
++    _m.mon_data.mood_type = 1;
++    _m.mon_data.mood_timer = 600;
++    return (variable_struct_exists(_m.mon_data, "mood_shift_x") && variable_struct_exists(_m.mon_data, "mood_shift_y")) ? 1 : 0;
 +}
 +
 +
@@ -71583,7 +71602,18 @@ diff -uN gml_138/gml_GlobalScript_s_mon_draw.gml gml/gml_GlobalScript_s_mon_draw
 diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_function.gml
 --- gml_138/gml_GlobalScript_s_mon_function.gml
 +++ gml/gml_GlobalScript_s_mon_function.gml
-@@ -58,8 +58,10 @@
+@@ -19,6 +19,10 @@
+         mon_data.placement_num = arg5;
+         mon_data.mood_slot_shift_x = 0;
+         mon_data.mood_slot_shift_y = 0;
++        // GNX-FIX: every monster gets a mood bubble offset (the goblin's); the branches below set their own. The M.PRESS
++        // goblin had none, so a mood bubble on it stopped the game in obj_mon's draw (mood_shift_y not set)
++        mon_data.mood_shift_x = 6;
++        mon_data.mood_shift_y = -56;
+         mon_data.display = false;
+         mon_data.task = UnknownEnum.Value_0;
+         mon_data.removed_set = -1;
+@@ -58,8 +62,10 @@
          }
          
          var _state;
@@ -71596,7 +71626,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
          {
              case UnknownEnum.Value_0:
                  if (_slot_h_type == UnknownEnum.Value_4)
-@@ -103,6 +105,7 @@
+@@ -103,6 +109,7 @@
                  spr_walk = spr_hobgoblin_walk;
                  spr_b_walk = spr_hobgoblin_b_walk;
                  spr_carry = spr_hobgoblin_carry;
@@ -71604,7 +71634,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
                  mon_data.mood_shift_x = 6;
                  mon_data.mood_shift_y = -82;
                  carry_emitter = -1;
-@@ -161,7 +164,54 @@
+@@ -161,7 +168,54 @@
                  };
                  break;
          }
@@ -71660,7 +71690,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
          mon_data.mon_state = _state;
          scr_mon_step = scr_mon_state;
          sprite_index = spr_empty;
-@@ -263,7 +313,9 @@
+@@ -263,7 +317,9 @@
      
      for (var i = 0; i < array_length(arg1); i++)
      {
@@ -71671,7 +71701,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
          {
              array_delete(arg1, i, 1);
              i--;
-@@ -282,6 +334,10 @@
+@@ -282,6 +338,10 @@
          with (h_unit_list[i])
              mon_data.index = arg0;
      }
@@ -71682,7 +71712,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
  }
  
  function scr_mon_contact(arg0, arg1, arg2)
-@@ -292,17 +348,38 @@
+@@ -292,17 +352,38 @@
      var _slot_width = -1;
      var _carry = false;
      var _set_spr = false;
@@ -71722,7 +71752,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
          case UnknownEnum.Value_0:
              mon_data.mon_state = UnknownEnum.Value_1;
              mon_data.ff = true;
-@@ -312,9 +389,9 @@
+@@ -312,9 +393,9 @@
              {
                  if (slot_data.anal != -1)
                  {
@@ -71734,7 +71764,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
                          slot_data.anal = true;
                      else
                          slot_data.anal = false;
-@@ -339,7 +416,7 @@
+@@ -339,7 +420,7 @@
                  }
              }
              
@@ -71743,7 +71773,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
              break;
          
          case UnknownEnum.Value_1:
-@@ -393,6 +470,14 @@
+@@ -393,6 +474,14 @@
                          break;
                      
                      case UnknownEnum.Value_17:
@@ -71758,7 +71788,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
                          var _set_move = true;
                          
                          for (var i = 0; i < slot_data.max_mon_num; i++)
-@@ -553,8 +638,19 @@
+@@ -553,8 +642,19 @@
          }
      }
      
@@ -71778,7 +71808,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
  }
  
  function scr_mon_num_edit(arg0, arg1, arg2, arg3)
-@@ -627,7 +723,35 @@
+@@ -627,7 +727,35 @@
                  if (global.val.ogre.num[i] != -1)
                      _num += global.val.ogre.num[i];
              }
@@ -71815,7 +71845,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
              break;
      }
      
-@@ -687,7 +811,7 @@
+@@ -687,7 +815,7 @@
          {
              spd_b = 0.75;
              
@@ -71824,7 +71854,7 @@ diff -uN gml_138/gml_GlobalScript_s_mon_function.gml gml/gml_GlobalScript_s_mon_
              {
                  with (mon_data.slot_id)
                  {
-@@ -697,6 +821,9 @@
+@@ -697,6 +825,9 @@
                      {
                          var _c_slot_id = _carry[0];
                          var _t_slot_id = _carry[1];
@@ -77431,11 +77461,11 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                        gnx_log_close(_gnx_pl);
 +                        continue;
 +                    }
-+                    
-+                    array_push(_gnx_kept, _pd);
                      
 -                    var _prop = scr_create_prop(id, _data.slot_data.prop[ii].prop_type, _infant, _data.slot_data.prop[ii].prop_step);
 -                    _prop.prop_data = _data.slot_data.prop[ii];
++                    array_push(_gnx_kept, _pd);
++                    
 +                    if (variable_struct_exists(_pd, "prop_pos"))
 +                        array_push(_gnx_rows, _pd.prop_pos);
 +                    
@@ -77528,10 +77558,17 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
              }
          }
          
-@@ -467,37 +867,56 @@
+@@ -467,37 +867,63 @@
                  var _old_slot_id = mon_data.slot_id;
                  mon_data = _data.mon_data;
                  mon_data.slot_id = _old_slot_id;
++
++                // GNX-FIX: a monster saved without a mood bubble offset (see scr_create_mon) gets the goblin's
++                if (!variable_struct_exists(mon_data, "mood_shift_x"))
++                    mon_data.mood_shift_x = 6;
++
++                if (!variable_struct_exists(mon_data, "mood_shift_y"))
++                    mon_data.mood_shift_y = -56;
 +
 +                // GNX-TYPES (P4): a custom type's mood bubble offset as monsters.json sets it now (a save made before the
 +                // mod set or changed mood_shift_x / y holds the old one), as scr_create_mon gives it
@@ -77598,7 +77635,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                              break;
                          
                          case UnknownEnum.Value_8:
-@@ -554,20 +973,94 @@
+@@ -554,20 +980,94 @@
                      case UnknownEnum.Value_10:
                          sprite_index = spr_patrol;
                          spr_unit = scr_set_patrol_spr_data(_old_slot_id.unit_data);
@@ -77694,7 +77731,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.unit_list);
          _num = array_length(_global.unit_list);
          
-@@ -585,7 +1078,22 @@
+@@ -585,7 +1085,22 @@
          
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row, _global.back_row[i]);
@@ -77718,7 +77755,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.new_button_list);
          _num = array_length(_global.new_button_list);
          
-@@ -606,11 +1114,21 @@
+@@ -606,11 +1121,21 @@
          
          ds_list_clear(global.quest_list);
          _num = array_length(_global.quest_list);
@@ -77741,7 +77778,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          }
          
          for (var i = 0; i < ds_list_size(global.quest_list); i++)
-@@ -634,7 +1152,12 @@
+@@ -634,7 +1159,12 @@
          _num = array_length(_global.noti_list);
          
          for (var i = 0; i < _num; i++)
@@ -77754,7 +77791,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1177,485 @@
+@@ -654,8 +1184,485 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -78240,7 +78277,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      }
      
      return _load;
-@@ -663,6 +1663,7 @@
+@@ -663,6 +1670,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -78248,7 +78285,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1683,25 @@
+@@ -682,33 +1690,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -78293,7 +78330,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
  }
  
  enum UnknownEnum
-@@ -733,3 +1726,120 @@
+@@ -733,3 +1733,120 @@
      Value_40 = 40,
      Value_52 = 52
  }
