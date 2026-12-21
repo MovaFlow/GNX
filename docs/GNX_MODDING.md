@@ -51,6 +51,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 | Worker cells: `worker`, triggers `on_work_start`, `on_work` | [29.8](#298-worker-cells-monsters-that-work-in-a-cell) |
 | MATCH on the load page (the mods a save was made with), ALL ON / ALL OFF in the MODS menu | [4.5](#45-requires-and-the-mods-menu) |
 | Raid loot that drops again every time: `repeat`, `chance` | [25.2](#252-raid-loot) |
+| Breed and birth counter on every captive (`BRED n  BIRTHS n` in her hover window) | [14.3.1](#1431-breeding-keys-always_preg-birth_class_by_father-birth_count-milk_by_father) |
 
 ## New stuff (GNX 1.6.1)
 
@@ -3713,6 +3714,7 @@ New in 1.6.1. Four class keys for breeding rules. Monster types are written by n
 
 - These keys are for mod classes (class ID 14 and up). `birth_class_by_father`, like `birth_class`, is not read for the game's own classes.
 - A save from before 1.6.1 has no father on a pregnancy already running: that child takes `birth_class`.
+- Every captive, of any class, counts how often she got pregnant and how often she gave birth. Her hover window in a cell or the prison shows `BRED n  BIRTHS n` once one of them is above 0. The counts are saved with her (`gnx_bred`, `gnx_births` in her unit data); a captive from an older save starts at 0.
 
 ### 14.4 birth_spr: birth animations
 

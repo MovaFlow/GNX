@@ -26,7 +26,7 @@ GNX is a mod layer patched into `data.win` that lets you add custom content via 
 
 **Custom Props**  - custom decorative props (lamps, barrels, swords, etc.) via `props.json`. Props appear in the edit-mode menu, support custom sprites (SprRef-aware), random placement offsets, and horizontal flip. Orphaned props from removed mods are sanitized on load.
 
-**Birth Sprites**  - modded classes can define custom birth/infant prop sprites per cell type and monster species via `birth_spr` in `classes.json`.
+**Birth Sprites**  - modded classes can define custom birth/infant prop sprites per cell type and monster species via `birth_spr` in `classes.json`. Every captive counts how often she was bred and gave birth (`BRED n  BIRTHS n` in her hover window).
 
 **Save Safety**  - mod removal sanitize system replaces orphaned cells and units with vanilla equivalents on load. No save corruption when removing mods.
 
