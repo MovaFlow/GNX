@@ -391,8 +391,9 @@ It's at `%LOCALAPPDATA%\goblin_nest\gnx_debug.txt`  - cleared on every launch.
 **Turning mods on and off:** the main menu's MODS button lists every installed
 mod with an ON/OFF toggle (APPLY reloads the game with your choice). Use it to
 test your mod alone, or against others, without moving folders around. Saves
-remember which mods they were made with, and the load page warns when one is
-missing.
+remember which mods they were made with: the load page warns when one is
+missing, and its MATCH button switches to exactly the mods a save was made with
+before loading it. ALL ON / ALL OFF switch every mod at once.
 
 **Self-test section**  - runs automatically after loading:
 ```

@@ -9,13 +9,13 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | File | What it holds | Functions | Lines |
 |---|---|---|---|
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 73 | 2484 |
-| `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 243 | 8204 |
+| `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 252 | 8272 |
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 189 | 7594 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 110 | 3195 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 42 | 1489 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 625 | 13582 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 629 | 13657 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 76 | 2075 |
-| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 85 | 3533 |
+| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3696 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 74 | 1769 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2480 |
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 94 | 2575 |
@@ -558,6 +558,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_lang_slot_text` | `s_gnx_cells.gml` |
 | `gnx_last_raid_is` | `s_gnx_raid.gml` |
 | `gnx_load_atlas_mod` | `s_gnx_draw.gml` |
+| `gnx_load_confirm_extra` | `s_gnx_mods.gml` |
 | `gnx_load_frames_gap_fill` | `s_gnx_cells.gml` |
 | `gnx_load_page_turn` | `s_gnx_nest.gml` |
 | `gnx_load_sprite_frames` | `s_gnx_cells.gml` |
@@ -631,11 +632,15 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_milk_tables` | `s_gnx_cells.gml` |
 | `gnx_missing_line` | `s_gnx_mods.gml` |
 | `gnx_mod_adds` | `s_gnx_mods.gml` |
+| `gnx_mod_confirm_pressed` | `s_gnx_mods.gml` |
 | `gnx_mod_dates_off` | `s_gnx_draw.gml` |
 | `gnx_mod_dates_warn` | `s_gnx_mods.gml` |
 | `gnx_mod_entry` | `s_gnx_mods.gml` |
 | `gnx_mod_map_claim` | `s_gnx_mods.gml` |
+| `gnx_mod_match_pressed` | `s_gnx_mods.gml` |
+| `gnx_mod_match_save` | `s_gnx_mods.gml` |
 | `gnx_mod_menu_leave` | `s_gnx_mods.gml` |
+| `gnx_mod_menu_set_all` | `s_gnx_mods.gml` |
 | `gnx_mod_row_missing_req` | `s_gnx_mods.gml` |
 | `gnx_mod_row_on` | `s_gnx_mods.gml` |
 | `gnx_mod_set_off` | `s_gnx_mods.gml` |
@@ -861,11 +866,13 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_runtime_frames` | `s_gnx_draw.gml` |
 | `gnx_same_set` | `s_gnx_mods.gml` |
 | `gnx_save_cache_clear` | `s_gnx_mods.gml` |
+| `gnx_save_extra` | `s_gnx_mods.gml` |
 | `gnx_save_file` | `s_gnx_nest.gml` |
 | `gnx_save_info_cached` | `s_gnx_mods.gml` |
 | `gnx_save_label` | `s_gnx_nest.gml` |
 | `gnx_save_menu_log` | `s_gnx_mods.gml` |
 | `gnx_save_menu_problem` | `s_gnx_mods.gml` |
+| `gnx_save_mod_ids` | `s_gnx_mods.gml` |
 | `gnx_save_page_turn` | `s_gnx_nest.gml` |
 | `gnx_save_pages` | `s_gnx_nest.gml` |
 | `gnx_save_recs_clean` | `s_gnx_mods.gml` |
@@ -942,6 +949,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_atlas_trim` | `s_gnx_harness.gml` |
 | `gnx_scn_beat_boss` | `s_gnx_harness.gml` |
 | `gnx_scn_bej_art` | `s_gnx_harness.gml` |
+| `gnx_scn_bench_worker` | `s_gnx_harness.gml` |
 | `gnx_scn_bgm` | `s_gnx_harness.gml` |
 | `gnx_scn_bgm_pool` | `s_gnx_harness.gml` |
 | `gnx_scn_bgm_track` | `s_gnx_harness.gml` |
@@ -1127,9 +1135,11 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_milk_skip` | `s_gnx_harness.gml` |
 | `gnx_scn_mod_error_count` | `s_gnx_harness.gml` |
 | `gnx_scn_mod_index` | `s_gnx_harness.gml` |
+| `gnx_scn_mod_page_on` | `s_gnx_harness.gml` |
 | `gnx_scn_mod_row_text` | `s_gnx_harness.gml` |
 | `gnx_scn_mod_rows` | `s_gnx_harness.gml` |
 | `gnx_scn_mod_state` | `s_gnx_harness.gml` |
+| `gnx_scn_mods_on` | `s_gnx_harness.gml` |
 | `gnx_scn_mon_frame` | `s_gnx_harness.gml` |
 | `gnx_scn_mon_frame_skin3` | `s_gnx_harness.gml` |
 | `gnx_scn_mon_frame_struct` | `s_gnx_harness.gml` |
@@ -1257,6 +1267,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_remap_payload` | `s_gnx_harness.gml` |
 | `gnx_scn_res_clamps` | `s_gnx_harness.gml` |
 | `gnx_scn_reward_type` | `s_gnx_harness.gml` |
+| `gnx_scn_room` | `s_gnx_harness.gml` |
 | `gnx_scn_room_to_gui` | `s_gnx_harness.gml` |
 | `gnx_scn_route` | `s_gnx_harness.gml` |
 | `gnx_scn_row_num` | `s_gnx_harness.gml` |
@@ -1809,16 +1820,25 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_vstage_ov` | `s_gnx_raid.gml` |
 | `gnx_warn_bad_draw` | `s_gnx_draw.gml` |
 | `gnx_was_captured` | `s_gnx_raid.gml` |
+| `gnx_worker_advance` | `s_gnx_cells.gml` |
 | `gnx_worker_call` | `s_gnx_cells.gml` |
 | `gnx_worker_contact` | `s_gnx_cells.gml` |
 | `gnx_worker_def` | `s_gnx_cells.gml` |
 | `gnx_worker_draw` | `s_gnx_cells.gml` |
+| `gnx_worker_draw_place` | `s_gnx_cells.gml` |
+| `gnx_worker_find_idle` | `s_gnx_cells.gml` |
 | `gnx_worker_finish` | `s_gnx_cells.gml` |
+| `gnx_worker_lost` | `s_gnx_cells.gml` |
 | `gnx_worker_parse_art` | `s_gnx_cells.gml` |
 | `gnx_worker_parse_places` | `s_gnx_cells.gml` |
+| `gnx_worker_place_kept` | `s_gnx_cells.gml` |
 | `gnx_worker_release_cell` | `s_gnx_cells.gml` |
 | `gnx_worker_release_loaded` | `s_gnx_cells.gml` |
+| `gnx_worker_spawn` | `s_gnx_cells.gml` |
 | `gnx_worker_state` | `s_gnx_cells.gml` |
+| `gnx_worker_stop_all` | `s_gnx_cells.gml` |
+| `gnx_worker_stranger` | `s_gnx_cells.gml` |
+| `gnx_worker_take_place` | `s_gnx_cells.gml` |
 | `gnx_worker_tick` | `s_gnx_cells.gml` |
 | `gnx_worker_wanted` | `s_gnx_cells.gml` |
 | `is_sprref` | `s_gnx_draw.gml` |

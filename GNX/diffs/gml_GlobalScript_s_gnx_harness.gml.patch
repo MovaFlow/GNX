@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13581 @@
+@@ -0,0 +1,13656 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4148,6 +4148,36 @@
 +}
 +
 +
++// F76 perf probe: microseconds per gnx_worker_tick and per gnx_worker_draw pair on the first cell of h_type arg0,
++// and per tick on a cell that is not a worker cell (the path every obj_slot takes), over arg1 calls each.
++// The ticks advance the cell's timers like real frames. Logged and returned as "tick=.. draw=.. idle=.."
++function gnx_scn_bench_worker(arg0, arg1)
++{
++    var _c = gnx_scn_first_cell(arg0);
++    var _o = noone;
++
++    with (obj_slot)
++    {
++        if (_o == noone && gnx_worker_def(id) == undefined)
++            _o = id;
++    }
++
++    if (_c == -1 || _o == noone)
++        return "none";
++
++    var _t0 = get_timer();
++    with (_c) repeat (arg1) gnx_worker_tick();
++    var _t1 = get_timer();
++    with (_c) repeat (arg1) { gnx_worker_draw(true); gnx_worker_draw(false); }
++    var _t2 = get_timer();
++    with (_o) repeat (arg1) gnx_worker_tick();
++    var _t3 = get_timer();
++    var _r = "tick=" + string_format((_t1 - _t0) / arg1, 1, 2) + " draw=" + string_format((_t2 - _t1) / arg1, 1, 2) + " idle=" + string_format((_t3 - _t2) / arg1, 1, 2);
++    gnx_scn_log("BENCH worker " + _r + " us/call");
++    return _r;
++}
++
++
 +// F76, for {"until_fn"}: how many places of the first worker cell of h_type arg0 are working
 +function gnx_scn_worker_busy(arg0)
 +{
@@ -4241,6 +4271,51 @@
 +    _m.mon_data.mood_type = 1;
 +    _m.mon_data.mood_timer = 600;
 +    return (variable_struct_exists(_m.mon_data, "mood_shift_x") && variable_struct_exists(_m.mon_data, "mood_shift_y")) ? 1 : 0;
++}
++
++
++// for {"until_fn"} / {"assert": "fn"}: the current room's name ("rm_menu", "rm_game", ...)
++function gnx_scn_room()
++{
++    return room_get_name(room);
++}
++
++
++// for {"assert": "fn"}: how many installed mods are on right now (gnx_mod_list status "on")
++function gnx_scn_mods_on()
++{
++    var _n = 0;
++
++    for (var _i = 0; _i < array_length(global.gnx_mod_list); _i++)
++    {
++        if (global.gnx_mod_list[_i].status == "on")
++            _n++;
++    }
++
++    return _n;
++}
++
++
++// for {"assert": "fn"}: how many installed mods the open mod page shows ON (its pending choice)
++function gnx_scn_mod_page_on()
++{
++    var _n = -1;
++
++    with (obj_window)
++    {
++        if (interact_type == 9071)
++        {
++            _n = 0;
++
++            for (var _i = 0; _i < array_length(rows); _i++)
++            {
++                if (rows[_i].installed && rows[_i].status != "bad" && gnx_mod_row_on(id, rows[_i]))
++                    _n++;
++            }
++        }
++    }
++
++    return _n;
 +}
 +
 +

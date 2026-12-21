@@ -48,7 +48,8 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 
 | What | Details |
 |---|---|
-| Worker cells: `worker`, triggers `on_work_start`, `on_work` | [29.8](#298-worker-cells-monsters-without-a-captive) |
+| Worker cells: `worker`, triggers `on_work_start`, `on_work` | [29.8](#298-worker-cells-monsters-that-work-in-a-cell) |
+| MATCH on the load page (the mods a save was made with), ALL ON / ALL OFF in the MODS menu | [4.5](#45-requires-and-the-mods-menu) |
 
 ## New stuff (GNX 1.6.1)
 
@@ -875,6 +876,7 @@ A listed file that is missing or broken is skipped with an error, shown in the m
 
 - The choice is stored in `gnx_mods_off.json` in the save folder and applies to every save. The mod files stay in `GNX_mods/`.
 - Every save remembers its mods and what it uses from each (cells, characters, a map). The menu warns before switching off a used mod, and the load page before loading a save whose mods are off or missing.
+- **MATCH** (next release): the load page also asks before loading a save made with fewer mods than are on now (a vanilla save while mods are on). Its MATCH button turns on exactly the mods the save was made with, turns the others off, reloads the mods and loads the save. Saves made before GNX recorded mods have no MATCH. **ALL ON** / **ALL OFF** on the mod page switch every installed mod at once (APPLY still confirms).
 - Loading such a save turns the missing mod's cells into basic vanilla cells and its characters into peasants. Saving then removes that content from the save for good. Back up the save before loading it with mods missing; if you loaded it anyway, do not save over it, but switch the mods back on and load the original save again.
 
 > **When** a mod seems to have vanished, check the MODS menu first: it may simply be switched off.
@@ -6829,7 +6831,7 @@ Mistakes are mod errors when the mod loads (log, [3.5](#35-the-log-file-gnx_debu
 | `on_ej` | the captive reaches the ejaculation phase |
 | `on_birth` | a monster is born in the cell |
 | `on_milk` | the cell is milked |
-| `on_work_start`, `on_work` | a worker cell's monster starts work / finishes it ([29.8](#298-worker-cells-monsters-without-a-captive)) |
+| `on_work_start`, `on_work` | a worker cell's monster starts work / finishes it ([29.8](#298-worker-cells-monsters-that-work-in-a-cell)) |
 | `on_<phase>_start`, `on_<phase>_end` | the captive's art phase changes: the old phase ends, the new one starts. Phases: `start`, `idle`, `loop`, `ej`, `birth`, `idle_start`, `start_loop`, `loop_ej`, `ej_birth` (e.g. `on_loop_start`, `on_idle_end`) |
 
 Only `on_mon_enter`, `on_mon_exit`, `on_work_start` and `on_work` know their monster (`mon` below). A phase ends when the next one starts, so the last phase of a scene ends when the next scene's first phase starts, or when the captive leaves the cell.

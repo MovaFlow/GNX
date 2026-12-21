@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8203 @@
+@@ -0,0 +1,8271 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -7904,45 +7904,14 @@
 +        exit;
 +
 +    var _st = gnx_worker_state(_w);
-+    var _n = array_length(_st.ws);
 +
 +    if (gnx_slot_off(id))
 +    {
-+        for (var p = 0; p < _n; p++)
-+        {
-+            if (_st.ws[p].state != 0)
-+                gnx_worker_finish(p, false);
-+        }
-+
++        gnx_worker_stop_all(_st);
 +        exit;
 +    }
 +
-+    var _free = -1;
-+
-+    for (var p = 0; p < _n; p++)
-+    {
-+        var _e = _st.ws[p];
-+
-+        // on its way: the monster is gone or was sent elsewhere
-+        if (_e.state == 1 && (!gnx_is_live_inst(_e.mon) || _e.mon.mon_data.slot_id != id))
-+        {
-+            _e.state = 0;
-+            _e.mon = noone;
-+        }
-+
-+        if (_e.state == 2)
-+        {
-+            _e.f += global.w_spd;
-+            _e.t -= global.w_spd;
-+
-+            if (_e.t <= 0)
-+                gnx_worker_finish(p, true);
-+        }
-+
-+        if (_e.state == 0 && _free == -1)
-+            _free = p;
-+    }
-+
++    var _free = gnx_worker_advance(_st);
 +    _st.t -= global.w_spd;
 +
 +    if (_st.t > 0)
@@ -7961,6 +7930,57 @@
 +        _st.ws[_free].mon = _mon;
 +        _mon.mon_data.gnx_worker_place = _free;
 +    }
++}
++
++
++// the cell is off (self = obj_slot): every place stops, its monster goes home unpaid
++function gnx_worker_stop_all(arg0)
++{
++    for (var p = 0; p < array_length(arg0.ws); p++)
++    {
++        if (arg0.ws[p].state != 0)
++            gnx_worker_finish(p, false);
++    }
++}
++
++
++// one frame of every place of cell self (state arg0): lost callers are dropped, work runs down and is paid at 0.
++// Returns the first free place, -1 when none
++function gnx_worker_advance(arg0)
++{
++    var _free = -1;
++
++    for (var p = 0; p < array_length(arg0.ws); p++)
++    {
++        var _e = arg0.ws[p];
++
++        if (gnx_worker_lost(_e))
++        {
++            _e.state = 0;
++            _e.mon = noone;
++        }
++
++        if (_e.state == 2)
++        {
++            _e.f += global.w_spd;
++            _e.t -= global.w_spd;
++
++            if (_e.t <= 0)
++                gnx_worker_finish(p, true);
++        }
++
++        if (_e.state == 0 && _free == -1)
++            _free = p;
++    }
++
++    return _free;
++}
++
++
++// place arg0 of cell self waits for a monster that is gone or was sent elsewhere
++function gnx_worker_lost(arg0)
++{
++    return arg0.state == 1 && (!gnx_is_live_inst(arg0.mon) || arg0.mon.mon_data.slot_id != id);
 +}
 +
 +
@@ -7984,7 +8004,6 @@
 +function gnx_worker_call(arg0)
 +{
 +    var _floor = slot_data.slot_floor;
-+    var _slot_id = id;
 +
 +    for (var i = 0; i < array_length(arg0.types); i++)
 +    {
@@ -7993,31 +8012,10 @@
 +        if (_type < 0 || gnx_mon_like(_type) == 2)  // unknown, or tentacle-like (tentacles do not walk)
 +            continue;
 +
-+        var _mon = noone;
++        var _mon = gnx_worker_find_idle(_type, _floor, id);
 +
-+        with (obj_mon)
-+        {
-+            if (mon_data.mon_state == 5 && mon_data.slot_id == -1 && mon_data.mon_floor == _floor && mon_data.task == 0 && mon_data.mon_type == _type)
-+            {
-+                mon_data.slot_id = _slot_id;
-+                mon_data.mon_state = 6;
-+                mon_data.ff = true;
-+                mon_data.placement_num = -1;  // no scene place: a load must not seat a worker in the cell's scene
-+                _mon = id;
-+                break;
-+            }
-+        }
-+
-+        if (_mon == noone && (global.val.mon_num[_type] - global.val.nest_num[_type + 1]) > 0 && array_length(scr_check_door_allow(_floor, [_type])) > 0)
-+        {
-+            var _door = scr_find_nearest_door(x + floor(image_xscale * 0.5), y, _floor);
-+
-+            if (_door != -1)
-+            {
-+                _mon = scr_create_mon(_type, _door.x + floor(_door.image_xscale * 0.5), _door.y, _floor, ds_list_find_index(global.slot_list[_floor], id), 0);
-+                global.val.nest_num[_type + 1]++;
-+            }
-+        }
++        if (_mon == noone)
++            _mon = gnx_worker_spawn(_type, _floor);
 +
 +        if (_mon != noone && _mon != -1)
 +        {
@@ -8031,6 +8029,46 @@
 +}
 +
 +
++// a monster of type arg0 wandering free on floor arg1, sent to cell arg2; noone when there is none
++function gnx_worker_find_idle(arg0, arg1, arg2)
++{
++    var _mon = noone;
++
++    with (obj_mon)
++    {
++        if (mon_data.mon_state == 5 && mon_data.slot_id == -1 && mon_data.mon_floor == arg1 && mon_data.task == 0 && mon_data.mon_type == arg0)
++        {
++            mon_data.slot_id = arg2;
++            mon_data.mon_state = 6;
++            mon_data.ff = true;
++            mon_data.placement_num = -1;  // no scene place: a load must not seat a worker in the cell's scene
++            _mon = id;
++            break;
++        }
++    }
++
++    return _mon;
++}
++
++
++// a new monster of type arg0 from the nest through the door nearest cell self on floor arg1 (as scr_slot_call_mon);
++// noone when the nest has none left or no door lets that type through
++function gnx_worker_spawn(arg0, arg1)
++{
++    if ((global.val.mon_num[arg0] - global.val.nest_num[arg0 + 1]) <= 0 || array_length(scr_check_door_allow(arg1, [arg0])) == 0)
++        return noone;
++
++    var _door = scr_find_nearest_door(x + floor(image_xscale * 0.5), y, arg1);
++
++    if (_door == -1)
++        return noone;
++
++    var _mon = scr_create_mon(arg0, _door.x + floor(_door.image_xscale * 0.5), _door.y, arg1, ds_list_find_index(global.slot_list[arg1], id), 0);
++    global.val.nest_num[arg0 + 1]++;
++    return _mon;
++}
++
++
 +// scr_mon_contact's first step (self = the arriving obj_mon): true when it was handled here. A monster called as
 +// a worker takes its place (or the first free one) and starts working; when it cannot (cell off or full, no
 +// longer a worker cell) it goes home. Other monsters reaching a cell that takes no captive go home too; in a
@@ -8038,47 +8076,20 @@
 +function gnx_worker_contact()
 +{
 +    var _sid = mon_data.slot_id;
-+    var _mine = variable_struct_exists(mon_data, "gnx_worker") && mon_data.gnx_worker;
 +    var _w = gnx_worker_def(_sid);
 +
-+    if (_w == undefined || !_mine)
-+    {
-+        if (!_mine && (_w == undefined || _w.when != "empty"))
-+            return false;
-+
-+        mon_data.gnx_worker = false;
-+        gnx_mon_release_from_slot();
-+        return true;
-+    }
++    if (!(variable_struct_exists(mon_data, "gnx_worker") && mon_data.gnx_worker))
++        return gnx_worker_stranger(_w);
 +
 +    var _me = id;
-+    var _want = variable_struct_exists(mon_data, "gnx_worker_place") ? mon_data.gnx_worker_place : -1;
 +    var _place = -1;
 +
-+    with (_sid)
++    if (_w != undefined)
 +    {
-+        var _st = gnx_worker_state(_w);
++        var _want = variable_struct_exists(mon_data, "gnx_worker_place") ? mon_data.gnx_worker_place : -1;
 +
-+        if (!gnx_slot_off(id))
-+        {
-+            if (_want >= 0 && _want < array_length(_st.ws) && _st.ws[_want].state != 2 && (_st.ws[_want].mon == _me || !gnx_is_live_inst(_st.ws[_want].mon) || _st.ws[_want].mon.mon_data.slot_id != id))
-+                _place = _want;
-+
-+            for (var p = 0; _place == -1 && p < array_length(_st.ws); p++)
-+            {
-+                if (_st.ws[p].state == 0)
-+                    _place = p;
-+            }
-+        }
-+
-+        if (_place != -1)
-+        {
-+            var _e = _st.ws[_place];
-+            _e.state = 2;
-+            _e.mon = _me;
-+            _e.t = _w.work;
-+            _e.f = 0;
-+        }
++        with (_sid)
++            _place = gnx_worker_take_place(_w, _want, _me);
 +    }
 +
 +    if (_place == -1)
@@ -8097,6 +8108,60 @@
 +    visible = false;
 +    gnx_cell_event(_sid, "work_start", { mon: _me, place: _place });
 +    return true;
++}
++
++
++// a monster that was not called as a worker reaches cell arg0's worker def (undefined: not a worker cell).
++// A cell that only works empty takes no captive: it goes home (true); else the game's code goes on (false)
++function gnx_worker_stranger(arg0)
++{
++    if (arg0 == undefined || arg0.when != "empty")
++        return false;
++
++    mon_data.gnx_worker = false;
++    gnx_mon_release_from_slot();
++    return true;
++}
++
++
++// cell self (worker def arg0) gives arriving worker arg2 its place: the one it was called for (arg1) when that is
++// still its, else the first free one, and starts the work. -1 when the cell is off or full
++function gnx_worker_take_place(arg0, arg1, arg2)
++{
++    if (gnx_slot_off(id))
++        return -1;
++
++    var _st = gnx_worker_state(arg0);
++    var _place = gnx_worker_place_kept(_st, arg1, arg2) ? arg1 : -1;
++
++    for (var p = 0; _place == -1 && p < array_length(_st.ws); p++)
++    {
++        if (_st.ws[p].state == 0)
++            _place = p;
++    }
++
++    if (_place != -1)
++    {
++        var _e = _st.ws[_place];
++        _e.state = 2;
++        _e.mon = arg2;
++        _e.t = arg0.work;
++        _e.f = 0;
++    }
++
++    return _place;
++}
++
++
++// place arg1 of cell self (state arg0) is still kept for monster arg2: not working, and waiting for it or for
++// nobody alive at this cell
++function gnx_worker_place_kept(arg0, arg1, arg2)
++{
++    if (arg1 < 0 || arg1 >= array_length(arg0.ws) || arg0.ws[arg1].state == 2)
++        return false;
++
++    var _m = arg0.ws[arg1].mon;
++    return _m == arg2 || !gnx_is_live_inst(_m) || _m.mon_data.slot_id != id;
 +}
 +
 +
@@ -8170,23 +8235,26 @@
 +        exit;
 +
 +    for (var p = 0; p < array_length(gnx_work.ws); p++)
-+    {
-+        var _e = gnx_work.ws[p];
++        gnx_worker_draw_place(_w, p, gnx_work.ws[p]);
++}
 +
-+        if (_e.state != 2 || !gnx_is_live_inst(_e.mon) || p >= array_length(_w.places))
-+            continue;
 +
-+        var _a = _w.art[min(p, array_length(_w.art) - 1)];
-+        var _n = gnx_mon_type_name(_e.mon.mon_data.mon_type);
-+        var _spr = variable_struct_exists(_a, _n) ? variable_struct_get(_a, _n) : (variable_struct_exists(_a, "any") ? _a.any : -1);
++// draws working place arg1 (entry arg2) of cell self with worker def arg0: its art for the monster's type, else "any"
++function gnx_worker_draw_place(arg0, arg1, arg2)
++{
++    if (arg2.state != 2 || !gnx_is_live_inst(arg2.mon) || arg1 >= array_length(arg0.places))
++        exit;
 +
-+        if (_spr == -1 || !scr_gnx_spr_ok(_spr))
-+            continue;
++    var _a = arg0.art[min(arg1, array_length(arg0.art) - 1)];
++    var _n = gnx_mon_type_name(arg2.mon.mon_data.mon_type);
++    var _spr = variable_struct_exists(_a, _n) ? variable_struct_get(_a, _n) : (variable_struct_exists(_a, "any") ? _a.any : -1);
 +
-+        var _num = max(1, gnx_sprite_get_number(_spr));
-+        global.gnx_worker_drawn = (variable_global_exists("gnx_worker_drawn") ? global.gnx_worker_drawn : 0) + 1;  // read by the harness
-+        gnx_draw_sprite_ext(_spr, floor(_e.f * _w.anim_fps / 60) mod _num, x + _w.places[p][0], y + _w.places[p][1], 1, 1, 0, c_white, 1);
-+    }
++    if (_spr == -1 || !scr_gnx_spr_ok(_spr))
++        exit;
++
++    var _num = max(1, gnx_sprite_get_number(_spr));
++    global.gnx_worker_drawn = (variable_global_exists("gnx_worker_drawn") ? global.gnx_worker_drawn : 0) + 1;  // read by the harness
++    gnx_draw_sprite_ext(_spr, floor(arg2.f * arg0.anim_fps / 60) mod _num, x + arg0.places[arg1][0], y + arg0.places[arg1][1], 1, 1, 0, c_white, 1);
 +}
 +
 +

@@ -11,7 +11,7 @@ diff -uN gml_138/gml_GlobalScript_s_button_activate.gml gml/gml_GlobalScript_s_b
 +            if (interact_type == 9063)
 +                scr_gnx_travel_menu_activate();
 +            
-+            if (interact_type >= 9070 && interact_type <= 9077)
++            if (interact_type >= 9070 && interact_type <= 9078)  // F78: 9078 ALL ON / ALL OFF
 +                scr_gnx_mod_menu_activate();
 +            
              switch (interact_type)
@@ -6431,7 +6431,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8203 @@
+@@ -0,0 +1,8271 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -14335,45 +14335,14 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        exit;
 +
 +    var _st = gnx_worker_state(_w);
-+    var _n = array_length(_st.ws);
 +
 +    if (gnx_slot_off(id))
 +    {
-+        for (var p = 0; p < _n; p++)
-+        {
-+            if (_st.ws[p].state != 0)
-+                gnx_worker_finish(p, false);
-+        }
-+
++        gnx_worker_stop_all(_st);
 +        exit;
 +    }
 +
-+    var _free = -1;
-+
-+    for (var p = 0; p < _n; p++)
-+    {
-+        var _e = _st.ws[p];
-+
-+        // on its way: the monster is gone or was sent elsewhere
-+        if (_e.state == 1 && (!gnx_is_live_inst(_e.mon) || _e.mon.mon_data.slot_id != id))
-+        {
-+            _e.state = 0;
-+            _e.mon = noone;
-+        }
-+
-+        if (_e.state == 2)
-+        {
-+            _e.f += global.w_spd;
-+            _e.t -= global.w_spd;
-+
-+            if (_e.t <= 0)
-+                gnx_worker_finish(p, true);
-+        }
-+
-+        if (_e.state == 0 && _free == -1)
-+            _free = p;
-+    }
-+
++    var _free = gnx_worker_advance(_st);
 +    _st.t -= global.w_spd;
 +
 +    if (_st.t > 0)
@@ -14392,6 +14361,57 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        _st.ws[_free].mon = _mon;
 +        _mon.mon_data.gnx_worker_place = _free;
 +    }
++}
++
++
++// the cell is off (self = obj_slot): every place stops, its monster goes home unpaid
++function gnx_worker_stop_all(arg0)
++{
++    for (var p = 0; p < array_length(arg0.ws); p++)
++    {
++        if (arg0.ws[p].state != 0)
++            gnx_worker_finish(p, false);
++    }
++}
++
++
++// one frame of every place of cell self (state arg0): lost callers are dropped, work runs down and is paid at 0.
++// Returns the first free place, -1 when none
++function gnx_worker_advance(arg0)
++{
++    var _free = -1;
++
++    for (var p = 0; p < array_length(arg0.ws); p++)
++    {
++        var _e = arg0.ws[p];
++
++        if (gnx_worker_lost(_e))
++        {
++            _e.state = 0;
++            _e.mon = noone;
++        }
++
++        if (_e.state == 2)
++        {
++            _e.f += global.w_spd;
++            _e.t -= global.w_spd;
++
++            if (_e.t <= 0)
++                gnx_worker_finish(p, true);
++        }
++
++        if (_e.state == 0 && _free == -1)
++            _free = p;
++    }
++
++    return _free;
++}
++
++
++// place arg0 of cell self waits for a monster that is gone or was sent elsewhere
++function gnx_worker_lost(arg0)
++{
++    return arg0.state == 1 && (!gnx_is_live_inst(arg0.mon) || arg0.mon.mon_data.slot_id != id);
 +}
 +
 +
@@ -14415,7 +14435,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +function gnx_worker_call(arg0)
 +{
 +    var _floor = slot_data.slot_floor;
-+    var _slot_id = id;
 +
 +    for (var i = 0; i < array_length(arg0.types); i++)
 +    {
@@ -14424,31 +14443,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        if (_type < 0 || gnx_mon_like(_type) == 2)  // unknown, or tentacle-like (tentacles do not walk)
 +            continue;
 +
-+        var _mon = noone;
++        var _mon = gnx_worker_find_idle(_type, _floor, id);
 +
-+        with (obj_mon)
-+        {
-+            if (mon_data.mon_state == 5 && mon_data.slot_id == -1 && mon_data.mon_floor == _floor && mon_data.task == 0 && mon_data.mon_type == _type)
-+            {
-+                mon_data.slot_id = _slot_id;
-+                mon_data.mon_state = 6;
-+                mon_data.ff = true;
-+                mon_data.placement_num = -1;  // no scene place: a load must not seat a worker in the cell's scene
-+                _mon = id;
-+                break;
-+            }
-+        }
-+
-+        if (_mon == noone && (global.val.mon_num[_type] - global.val.nest_num[_type + 1]) > 0 && array_length(scr_check_door_allow(_floor, [_type])) > 0)
-+        {
-+            var _door = scr_find_nearest_door(x + floor(image_xscale * 0.5), y, _floor);
-+
-+            if (_door != -1)
-+            {
-+                _mon = scr_create_mon(_type, _door.x + floor(_door.image_xscale * 0.5), _door.y, _floor, ds_list_find_index(global.slot_list[_floor], id), 0);
-+                global.val.nest_num[_type + 1]++;
-+            }
-+        }
++        if (_mon == noone)
++            _mon = gnx_worker_spawn(_type, _floor);
 +
 +        if (_mon != noone && _mon != -1)
 +        {
@@ -14462,6 +14460,46 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +}
 +
 +
++// a monster of type arg0 wandering free on floor arg1, sent to cell arg2; noone when there is none
++function gnx_worker_find_idle(arg0, arg1, arg2)
++{
++    var _mon = noone;
++
++    with (obj_mon)
++    {
++        if (mon_data.mon_state == 5 && mon_data.slot_id == -1 && mon_data.mon_floor == arg1 && mon_data.task == 0 && mon_data.mon_type == arg0)
++        {
++            mon_data.slot_id = arg2;
++            mon_data.mon_state = 6;
++            mon_data.ff = true;
++            mon_data.placement_num = -1;  // no scene place: a load must not seat a worker in the cell's scene
++            _mon = id;
++            break;
++        }
++    }
++
++    return _mon;
++}
++
++
++// a new monster of type arg0 from the nest through the door nearest cell self on floor arg1 (as scr_slot_call_mon);
++// noone when the nest has none left or no door lets that type through
++function gnx_worker_spawn(arg0, arg1)
++{
++    if ((global.val.mon_num[arg0] - global.val.nest_num[arg0 + 1]) <= 0 || array_length(scr_check_door_allow(arg1, [arg0])) == 0)
++        return noone;
++
++    var _door = scr_find_nearest_door(x + floor(image_xscale * 0.5), y, arg1);
++
++    if (_door == -1)
++        return noone;
++
++    var _mon = scr_create_mon(arg0, _door.x + floor(_door.image_xscale * 0.5), _door.y, arg1, ds_list_find_index(global.slot_list[arg1], id), 0);
++    global.val.nest_num[arg0 + 1]++;
++    return _mon;
++}
++
++
 +// scr_mon_contact's first step (self = the arriving obj_mon): true when it was handled here. A monster called as
 +// a worker takes its place (or the first free one) and starts working; when it cannot (cell off or full, no
 +// longer a worker cell) it goes home. Other monsters reaching a cell that takes no captive go home too; in a
@@ -14469,47 +14507,20 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +function gnx_worker_contact()
 +{
 +    var _sid = mon_data.slot_id;
-+    var _mine = variable_struct_exists(mon_data, "gnx_worker") && mon_data.gnx_worker;
 +    var _w = gnx_worker_def(_sid);
 +
-+    if (_w == undefined || !_mine)
-+    {
-+        if (!_mine && (_w == undefined || _w.when != "empty"))
-+            return false;
-+
-+        mon_data.gnx_worker = false;
-+        gnx_mon_release_from_slot();
-+        return true;
-+    }
++    if (!(variable_struct_exists(mon_data, "gnx_worker") && mon_data.gnx_worker))
++        return gnx_worker_stranger(_w);
 +
 +    var _me = id;
-+    var _want = variable_struct_exists(mon_data, "gnx_worker_place") ? mon_data.gnx_worker_place : -1;
 +    var _place = -1;
 +
-+    with (_sid)
++    if (_w != undefined)
 +    {
-+        var _st = gnx_worker_state(_w);
++        var _want = variable_struct_exists(mon_data, "gnx_worker_place") ? mon_data.gnx_worker_place : -1;
 +
-+        if (!gnx_slot_off(id))
-+        {
-+            if (_want >= 0 && _want < array_length(_st.ws) && _st.ws[_want].state != 2 && (_st.ws[_want].mon == _me || !gnx_is_live_inst(_st.ws[_want].mon) || _st.ws[_want].mon.mon_data.slot_id != id))
-+                _place = _want;
-+
-+            for (var p = 0; _place == -1 && p < array_length(_st.ws); p++)
-+            {
-+                if (_st.ws[p].state == 0)
-+                    _place = p;
-+            }
-+        }
-+
-+        if (_place != -1)
-+        {
-+            var _e = _st.ws[_place];
-+            _e.state = 2;
-+            _e.mon = _me;
-+            _e.t = _w.work;
-+            _e.f = 0;
-+        }
++        with (_sid)
++            _place = gnx_worker_take_place(_w, _want, _me);
 +    }
 +
 +    if (_place == -1)
@@ -14528,6 +14539,60 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    visible = false;
 +    gnx_cell_event(_sid, "work_start", { mon: _me, place: _place });
 +    return true;
++}
++
++
++// a monster that was not called as a worker reaches cell arg0's worker def (undefined: not a worker cell).
++// A cell that only works empty takes no captive: it goes home (true); else the game's code goes on (false)
++function gnx_worker_stranger(arg0)
++{
++    if (arg0 == undefined || arg0.when != "empty")
++        return false;
++
++    mon_data.gnx_worker = false;
++    gnx_mon_release_from_slot();
++    return true;
++}
++
++
++// cell self (worker def arg0) gives arriving worker arg2 its place: the one it was called for (arg1) when that is
++// still its, else the first free one, and starts the work. -1 when the cell is off or full
++function gnx_worker_take_place(arg0, arg1, arg2)
++{
++    if (gnx_slot_off(id))
++        return -1;
++
++    var _st = gnx_worker_state(arg0);
++    var _place = gnx_worker_place_kept(_st, arg1, arg2) ? arg1 : -1;
++
++    for (var p = 0; _place == -1 && p < array_length(_st.ws); p++)
++    {
++        if (_st.ws[p].state == 0)
++            _place = p;
++    }
++
++    if (_place != -1)
++    {
++        var _e = _st.ws[_place];
++        _e.state = 2;
++        _e.mon = arg2;
++        _e.t = arg0.work;
++        _e.f = 0;
++    }
++
++    return _place;
++}
++
++
++// place arg1 of cell self (state arg0) is still kept for monster arg2: not working, and waiting for it or for
++// nobody alive at this cell
++function gnx_worker_place_kept(arg0, arg1, arg2)
++{
++    if (arg1 < 0 || arg1 >= array_length(arg0.ws) || arg0.ws[arg1].state == 2)
++        return false;
++
++    var _m = arg0.ws[arg1].mon;
++    return _m == arg2 || !gnx_is_live_inst(_m) || _m.mon_data.slot_id != id;
 +}
 +
 +
@@ -14601,23 +14666,26 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        exit;
 +
 +    for (var p = 0; p < array_length(gnx_work.ws); p++)
-+    {
-+        var _e = gnx_work.ws[p];
++        gnx_worker_draw_place(_w, p, gnx_work.ws[p]);
++}
 +
-+        if (_e.state != 2 || !gnx_is_live_inst(_e.mon) || p >= array_length(_w.places))
-+            continue;
 +
-+        var _a = _w.art[min(p, array_length(_w.art) - 1)];
-+        var _n = gnx_mon_type_name(_e.mon.mon_data.mon_type);
-+        var _spr = variable_struct_exists(_a, _n) ? variable_struct_get(_a, _n) : (variable_struct_exists(_a, "any") ? _a.any : -1);
++// draws working place arg1 (entry arg2) of cell self with worker def arg0: its art for the monster's type, else "any"
++function gnx_worker_draw_place(arg0, arg1, arg2)
++{
++    if (arg2.state != 2 || !gnx_is_live_inst(arg2.mon) || arg1 >= array_length(arg0.places))
++        exit;
 +
-+        if (_spr == -1 || !scr_gnx_spr_ok(_spr))
-+            continue;
++    var _a = arg0.art[min(arg1, array_length(arg0.art) - 1)];
++    var _n = gnx_mon_type_name(arg2.mon.mon_data.mon_type);
++    var _spr = variable_struct_exists(_a, _n) ? variable_struct_get(_a, _n) : (variable_struct_exists(_a, "any") ? _a.any : -1);
 +
-+        var _num = max(1, gnx_sprite_get_number(_spr));
-+        global.gnx_worker_drawn = (variable_global_exists("gnx_worker_drawn") ? global.gnx_worker_drawn : 0) + 1;  // read by the harness
-+        gnx_draw_sprite_ext(_spr, floor(_e.f * _w.anim_fps / 60) mod _num, x + _w.places[p][0], y + _w.places[p][1], 1, 1, 0, c_white, 1);
-+    }
++    if (_spr == -1 || !scr_gnx_spr_ok(_spr))
++        exit;
++
++    var _num = max(1, gnx_sprite_get_number(_spr));
++    global.gnx_worker_drawn = (variable_global_exists("gnx_worker_drawn") ? global.gnx_worker_drawn : 0) + 1;  // read by the harness
++    gnx_draw_sprite_ext(_spr, floor(arg2.f * arg0.anim_fps / 60) mod _num, x + arg0.places[arg1][0], y + arg0.places[arg1][1], 1, 1, 0, c_white, 1);
 +}
 +
 +
@@ -26925,7 +26993,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13581 @@
+@@ -0,0 +1,13656 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -31073,6 +31141,36 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +}
 +
 +
++// F76 perf probe: microseconds per gnx_worker_tick and per gnx_worker_draw pair on the first cell of h_type arg0,
++// and per tick on a cell that is not a worker cell (the path every obj_slot takes), over arg1 calls each.
++// The ticks advance the cell's timers like real frames. Logged and returned as "tick=.. draw=.. idle=.."
++function gnx_scn_bench_worker(arg0, arg1)
++{
++    var _c = gnx_scn_first_cell(arg0);
++    var _o = noone;
++
++    with (obj_slot)
++    {
++        if (_o == noone && gnx_worker_def(id) == undefined)
++            _o = id;
++    }
++
++    if (_c == -1 || _o == noone)
++        return "none";
++
++    var _t0 = get_timer();
++    with (_c) repeat (arg1) gnx_worker_tick();
++    var _t1 = get_timer();
++    with (_c) repeat (arg1) { gnx_worker_draw(true); gnx_worker_draw(false); }
++    var _t2 = get_timer();
++    with (_o) repeat (arg1) gnx_worker_tick();
++    var _t3 = get_timer();
++    var _r = "tick=" + string_format((_t1 - _t0) / arg1, 1, 2) + " draw=" + string_format((_t2 - _t1) / arg1, 1, 2) + " idle=" + string_format((_t3 - _t2) / arg1, 1, 2);
++    gnx_scn_log("BENCH worker " + _r + " us/call");
++    return _r;
++}
++
++
 +// F76, for {"until_fn"}: how many places of the first worker cell of h_type arg0 are working
 +function gnx_scn_worker_busy(arg0)
 +{
@@ -31166,6 +31264,51 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    _m.mon_data.mood_type = 1;
 +    _m.mon_data.mood_timer = 600;
 +    return (variable_struct_exists(_m.mon_data, "mood_shift_x") && variable_struct_exists(_m.mon_data, "mood_shift_y")) ? 1 : 0;
++}
++
++
++// for {"until_fn"} / {"assert": "fn"}: the current room's name ("rm_menu", "rm_game", ...)
++function gnx_scn_room()
++{
++    return room_get_name(room);
++}
++
++
++// for {"assert": "fn"}: how many installed mods are on right now (gnx_mod_list status "on")
++function gnx_scn_mods_on()
++{
++    var _n = 0;
++
++    for (var _i = 0; _i < array_length(global.gnx_mod_list); _i++)
++    {
++        if (global.gnx_mod_list[_i].status == "on")
++            _n++;
++    }
++
++    return _n;
++}
++
++
++// for {"assert": "fn"}: how many installed mods the open mod page shows ON (its pending choice)
++function gnx_scn_mod_page_on()
++{
++    var _n = -1;
++
++    with (obj_window)
++    {
++        if (interact_type == 9071)
++        {
++            _n = 0;
++
++            for (var _i = 0; _i < array_length(rows); _i++)
++            {
++                if (rows[_i].installed && rows[_i].status != "bad" && gnx_mod_row_on(id, rows[_i]))
++                    _n++;
++            }
++        }
++    }
++
++    return _n;
 +}
 +
 +
@@ -42588,7 +42731,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3532 @@
+@@ -0,0 +1,3695 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -43342,6 +43485,16 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +        return;
 +    }
 +
++    // F78: MATCH MODS reloaded the mods; now the save it was asked for loads
++    if (variable_global_exists("gnx_after_apply_load") && global.gnx_after_apply_load >= 0)
++    {
++        global.load_file = global.gnx_after_apply_load;
++        global.gnx_after_apply_load = -1;
++        global.click_lock = true;
++        obj_np.load_state = 6;
++        return;
++    }
++
 +    scr_gnx_season_notice();
 +}
 +
@@ -43441,7 +43594,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +{
 +    with (obj_button)
 +    {
-+        if (interact_type >= 9072 && interact_type <= 9075)
++        if ((interact_type >= 9072 && interact_type <= 9075) || interact_type == 9078)
 +            instance_destroy();
 +    }
 +
@@ -43474,7 +43627,12 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +        scr_create_button(250, 197, depth - 1, spr_button_arrow, 9073, id, scr_gnx_create_tool_page_button, -1, scr_draw_hover_button, 1, 0);
 +    }
 +
-+    var _b = scr_create_button(330, 233, depth - 1, spr_button_long, 9074, id, scr_gnx_init_label_button, -1, scr_gnx_draw_apply_button, 0, 0);
++    // F78: every installed mod on / off at once (pending, APPLY still confirms)
++    var _b = scr_create_button(210, 233, depth - 1, spr_button_long, 9078, id, scr_gnx_init_label_button, -1, scr_gnx_draw_label_button, 0, 0);
++    _b.text = "ALL ON";
++    _b = scr_create_button(265, 233, depth - 1, spr_button_long, 9078, id, scr_gnx_init_label_button, -1, scr_gnx_draw_label_button, 1, 0);
++    _b.text = "ALL OFF";
++    _b = scr_create_button(330, 233, depth - 1, spr_button_long, 9074, id, scr_gnx_init_label_button, -1, scr_gnx_draw_apply_button, 0, 0);
 +    _b.text = "APPLY";
 +    _b = scr_create_button(385, 233, depth - 1, spr_button_long, 9075, id, scr_gnx_init_label_button, -1, scr_gnx_draw_label_button, 0, 0);
 +    _b.text = "BACK";
@@ -43510,7 +43668,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +}
 +
 +
-+// confirm dialog: arg0 = lines, arg1 = labels for buttons 0 / 1 / 2 ("" = no button), arg2 = what "yes" does
++// confirm dialog: arg0 = lines, arg1 = labels for buttons 0 / 1 / 2 / 3 ("" or left out = no button), arg2 = what "yes" does
 +// ("off:<row>" turn a mod off, "load:<slot>" load a save), arg3 = the window that asked
 +function scr_gnx_mod_confirm(arg0, arg1, arg2, arg3)
 +{
@@ -43528,8 +43686,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +        box_h = 34 + (array_length(lines) * 11);
 +        var _by = 135 + (box_h / 2) - 12;
 +        var _nb = 0;
++        var _nl = min(4, array_length(arg1));
 +
-+        for (var _i = 0; _i < 3; _i++)
++        for (var _i = 0; _i < _nl; _i++)
 +        {
 +            if (arg1[_i] != "")
 +                _nb++;
@@ -43537,13 +43696,14 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +
 +        var _bi = 0;
 +
-+        for (var _i = 0; _i < 3; _i++)
++        for (var _i = 0; _i < _nl; _i++)
 +        {
 +            if (arg1[_i] == "")
 +                continue;
 +
 +            var _x3 = [175, 305, 240];  // 3 buttons: 0 left, 2 middle, 1 right
-+            var _bx = (_nb == 1) ? 240 : ((_nb == 2) ? ((_bi == 0) ? 200 : 280) : _x3[_i]);
++            var _x4 = [150, 330, 270, 210];  // 4 buttons (F78): 0, 3, 2, 1 from left to right
++            var _bx = (_nb == 1) ? 240 : ((_nb == 2) ? ((_bi == 0) ? 200 : 280) : ((_nb == 4) ? _x4[_i] : _x3[min(_i, 2)]));  // 3 buttons with 3 = MATCH MODS: it takes the middle
 +            var _b = scr_create_button(_bx, _by, depth - 1, spr_button_long, 9077, id, scr_gnx_init_label_button, -1, scr_gnx_draw_label_button, _i, 0);
 +            _b.text = arg1[_i];
 +            _bi++;
@@ -43753,6 +43913,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +
 +            break;
 +
++        case 9078:  // F78: ALL ON (0) / ALL OFF (1)
++            gnx_mod_menu_set_all(source_id, button_num == 1);
++            break;
++
 +        case 9073:
 +            var _w = source_id;
 +            _w.page += (button_num == 0) ? -1 : 1;
@@ -43782,56 +43946,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +            break;
 +
 +        case 9077:
-+            var _c = source_id;
-+            var _act = _c.action;
-+            var _asker = _c.asker;
-+            var _btn = button_num;
-+            gnx_close_mod_confirm();
-+
-+            if (_btn == 1)
-+                break;
-+
-+            if (_act == "notice")  // GNX-SEASON: OK, the main menu's buttons come back
-+            {
-+                gnx_mod_menu_leave();
-+                break;
-+            }
-+
-+            if (_act == "back")  // leaving the mod page with changes: 0 APPLY, 2 DISCARD (1 STAY returned above)
-+            {
-+                if (_btn == 0)
-+                    scr_gnx_mod_menu_apply(_asker);
-+                else
-+                    gnx_mod_menu_leave();
-+
-+                break;
-+            }
-+
-+            if (_btn == 2)  // MODS (from the load warning)
-+            {
-+                with (obj_window)
-+                    instance_destroy();
-+
-+                scr_gnx_open_mod_menu();
-+                break;
-+            }
-+
-+            if (string_copy(_act, 1, 4) == "off:")
-+            {
-+                var _ri = real(string_delete(_act, 1, 4));
-+                gnx_mod_set_off(_asker, _asker.rows[_ri].folder, true);
-+
-+                with (_asker)
-+                    scr_gnx_mod_menu_buttons();
-+            }
-+            else if (string_copy(_act, 1, 5) == "load:")
-+            {
-+                scr_sfx_play(0);
-+                global.load_file = real(string_delete(_act, 1, 5));
-+                global.click_lock = true;
-+                obj_np.load_state = 6;
-+            }
-+
++            gnx_mod_confirm_pressed(source_id, button_num);
 +            break;
 +    }
 +}
@@ -43840,8 +43955,14 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +// load page, LOAD pressed: a save that needs mods that are off or missing asks first. true = handled here
 +function scr_gnx_load_confirm(arg0)  // arg0 = the load-file window
 +{
-+    if (!is_struct(arg0.load_data) || !variable_struct_exists(arg0.load_data, "gnx_missing") || array_length(arg0.load_data.gnx_missing) == 0)
++    if (!is_struct(arg0.load_data) || !variable_struct_exists(arg0.load_data, "gnx_missing"))
 +        return false;
++
++    // F78: MATCH MODS turns on exactly the mods the save was made with, then loads it (saves with a mod record only)
++    var _match = (variable_struct_exists(arg0.load_data, "gnx_match_ids") && is_array(arg0.load_data.gnx_match_ids)) ? "MATCH" : "";
++
++    if (array_length(arg0.load_data.gnx_missing) == 0)
++        return gnx_load_confirm_extra(arg0, _match);
 +
 +    var _lines = [arg0.load_data.title + " uses mods that are off or missing:"];
 +    var _miss = arg0.load_data.gnx_missing;
@@ -43865,8 +43986,193 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +    // GNX-TYPES: monsters are not converted: their counts are kept (gnx_types_save_remap)
 +    if (_any_mons)
 +        array_push(_lines, "Their monsters wait in the save until the mod is back.");
-+    scr_gnx_mod_confirm(_lines, ["LOAD", "CANCEL", "MODS"], "load:" + string(arg0.button_num), arg0);
++    if (_match != "")
++        array_push(_lines, "MATCH turns on the mods it was made with, then loads it.");
++
++    scr_gnx_mod_confirm(_lines, ["LOAD", "CANCEL", "MODS", _match], "load:" + string(arg0.button_num), arg0);
 +    return true;
++}
++
++// the mod-page confirm window (9077): arg0 = the confirm window, arg1 = the button pressed
++function gnx_mod_confirm_pressed(arg0, arg1)
++{
++    var _c = arg0;
++    var _act = _c.action;
++    var _asker = _c.asker;
++    var _btn = arg1;
++    gnx_close_mod_confirm();
++
++    if (_btn == 1)
++        return;
++
++    if (_act == "notice")  // GNX-SEASON: OK, the main menu's buttons come back
++    {
++        gnx_mod_menu_leave();
++        return;
++    }
++
++    if (_act == "back")  // leaving the mod page with changes: 0 APPLY, 2 DISCARD (1 STAY returned above)
++    {
++        if (_btn == 0)
++            scr_gnx_mod_menu_apply(_asker);
++        else
++            gnx_mod_menu_leave();
++
++        return;
++    }
++
++    if (_btn == 3 && gnx_mod_match_pressed(_act, _asker))  // F78: MATCH
++        return;
++
++    if (_btn == 2)  // MODS (from the load warning)
++    {
++        with (obj_window)
++            instance_destroy();
++
++        scr_gnx_open_mod_menu();
++        return;
++    }
++
++    if (string_copy(_act, 1, 4) == "off:")
++    {
++        var _ri = real(string_delete(_act, 1, 4));
++        gnx_mod_set_off(_asker, _asker.rows[_ri].folder, true);
++
++        with (_asker)
++            scr_gnx_mod_menu_buttons();
++    }
++    else if (string_copy(_act, 1, 5) == "load:")
++    {
++        scr_sfx_play(0);
++        global.load_file = real(string_delete(_act, 1, 5));
++        global.click_lock = true;
++        obj_np.load_state = 6;
++    }
++
++}
++
++
++// F78: a save made with fewer mods than are on now (a vanilla save while mods are on) asks too: LOAD as it is, or
++// MATCH MODS to turn the others off first. false (load at once) when nothing extra is on or the save has no record
++function gnx_load_confirm_extra(arg0, arg1)
++{
++    if (arg1 == "" || !variable_struct_exists(arg0.load_data, "gnx_extra") || array_length(arg0.load_data.gnx_extra) == 0)
++        return false;
++
++    var _ex = arg0.load_data.gnx_extra;
++    var _n = array_length(_ex);
++    var _lines = [arg0.load_data.title + " was made with " + string(_n) + " fewer mod" + ((_n == 1) ? "" : "s") + " than are on now:"];
++
++    for (var _i = 0; _i < min(4, _n); _i++)
++        array_push(_lines, "  " + _ex[_i]);
++
++    if (_n > 4)
++        array_push(_lines, "  and " + string(_n - 4) + " more");
++
++    array_push(_lines, "LOAD keeps them on (saving then adds their content).");
++    array_push(_lines, "MATCH turns them off and loads the save.");
++    scr_gnx_mod_confirm(_lines, ["LOAD", "CANCEL", "", arg1], "load:" + string(arg0.button_num), arg0);
++    return true;
++}
++
++
++// F78: the folders of the mods a save was made with (its gnx_mods record), -1 for a save without a record
++function gnx_save_mod_ids(arg0)
++{
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "gnx_mods") || !is_array(arg0.gnx_mods))
++        return -1;
++
++    var _ids = [];
++
++    for (var _i = 0; _i < array_length(arg0.gnx_mods); _i++)
++    {
++        var _r = arg0.gnx_mods[_i];
++
++        if (is_struct(_r) && variable_struct_exists(_r, "id"))
++            array_push(_ids, _r.id);
++    }
++
++    return _ids;
++}
++
++
++// F78: names of the mods on now that are not in arg0 (gnx_save_mod_ids; [] for -1)
++function gnx_save_extra(arg0)
++{
++    var _out = [];
++
++    if (!is_array(arg0))
++        return _out;
++
++    for (var _i = 0; _i < array_length(global.gnx_mod_list); _i++)
++    {
++        var _e = global.gnx_mod_list[_i];
++
++        if (_e.status == "on" && !gnx_array_has(arg0, _e.folder))
++            array_push(_out, _e.name);
++    }
++
++    return _out;
++}
++
++
++// F78: MATCH MODS: the off-list becomes every installed mod the save was not made with (arg1 = its folders), the
++// mods are loaded again as APPLY does, and the menu then loads save slot arg0 (scr_gnx_menu_add_mods_button)
++function gnx_mod_menu_set_all(arg0, arg1)
++{
++    // F78: ALL ON (arg1 false: empty off-list) / ALL OFF (arg1 true: every installed mod that loads)
++    arg0.pending = [];
++
++    if (arg1)
++    {
++        for (var _i = 0; _i < array_length(arg0.rows); _i++)
++        {
++            if (arg0.rows[_i].installed && arg0.rows[_i].status != "bad")
++                array_push(arg0.pending, arg0.rows[_i].folder);
++        }
++    }
++
++    with (arg0)
++        scr_gnx_mod_menu_buttons();
++}
++
++function gnx_mod_match_pressed(arg0, arg1)
++{
++    // F78: MATCH on a load confirm ("load:<slot>"): turn on the save's mod set, then load it
++    if (string_copy(arg0, 1, 5) != "load:" || !instance_exists(arg1) || !is_struct(arg1.load_data))
++        return false;
++
++    gnx_mod_match_save(real(string_delete(arg0, 1, 5)), arg1.load_data.gnx_match_ids);
++    return true;
++}
++
++function gnx_mod_match_save(arg0, arg1)
++{
++    var _off = [];
++
++    for (var _i = 0; _i < array_length(global.gnx_mod_list); _i++)
++    {
++        var _e = global.gnx_mod_list[_i];
++
++        if (!gnx_array_has(arg1, _e.folder))
++            array_push(_off, _e.folder);
++    }
++
++    scr_gnx_write_mods_off(_off);
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX] match mods of save " + string(arg0) + ": off = " + json_stringify(_off) + chr(10));
++    gnx_log_close(_l);
++    global.gnx_after_apply_load = arg0;
++
++    with (obj_button)
++        instance_destroy();
++
++    with (obj_window)
++        instance_destroy();
++
++    gnx_game_teardown();
++    scr_create_initials();
++    room_goto(rm_menu);
 +}
 +
 +
@@ -68098,7 +68404,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
                      scr_choose_track(last_track);
              }
              
-@@ -168,10 +186,15 @@
+@@ -168,11 +186,18 @@
              break;
          
          case UnknownEnum.Value_4:
@@ -68110,11 +68416,15 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
                  instance_create_depth(0, 0, -2000, obj_control);
              
              scr_create_button_layout(240, 181, 0, 4, 1, 0, 20, 0, spr_button_menu, UnknownEnum.Value_51, id, false, scr_create_menu_button, -1, scr_draw_menu_button);
+-            load_state = UnknownEnum.Value_5;
 +            scr_gnx_menu_add_mods_button();
-             load_state = UnknownEnum.Value_5;
++
++            if (load_state != UnknownEnum.Value_6)  // F78: MATCH MODS asked for a save to load (6 = go to the game)
++                load_state = UnknownEnum.Value_5;
              break;
          
-@@ -182,10 +205,20 @@
+         case UnknownEnum.Value_5:
+@@ -182,10 +207,20 @@
              room_goto(rm_game);
              break;
      }
@@ -68135,7 +68445,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
      with (obj_camera)
      {
          var _transition = !abs(global.zoom_target);
-@@ -197,7 +230,7 @@
+@@ -197,7 +232,7 @@
          if (global.zoom_target == 4)
              _border_y = 10000;
          else
@@ -68144,7 +68454,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
          
          y = clamp(y, _start_y, _border_y);
          camera_set_view_pos(camera, x, y);
-@@ -210,6 +243,10 @@
+@@ -210,6 +245,10 @@
          }
      }
      
@@ -68155,7 +68465,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
      if (instance_exists(obj_button))
      {
          with (obj_button)
-@@ -245,11 +282,23 @@
+@@ -245,11 +284,23 @@
      {
          with (obj_tent)
          {
@@ -68181,7 +68491,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
      if (instance_exists(obj_prop))
      {
          with (obj_prop)
-@@ -261,6 +310,10 @@
+@@ -261,6 +312,10 @@
                  x = _source.x + prop_data.shift_x;
                  y = _source.y + prop_data.shift_y;
              }
@@ -68192,7 +68502,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
          }
      }
      
-@@ -268,6 +321,10 @@
+@@ -268,6 +323,10 @@
      {
          with (obj_slot)
          {
@@ -68203,7 +68513,7 @@ diff -uN gml_138/gml_GlobalScript_s_main_room_step.gml gml/gml_GlobalScript_s_ma
              if (h_unit_list != -1 && array_length(h_unit_list) > 0)
              {
                  for (var i = 0; i < array_length(h_unit_list); i++)
-@@ -281,6 +338,12 @@
+@@ -281,6 +340,12 @@
              }
          }
      }
@@ -97529,13 +97839,51 @@ diff -uN gml_138/gml_GlobalScript_s_window_num_draw.gml gml/gml_GlobalScript_s_w
 diff -uN gml_138/gml_GlobalScript_scr_create_menu_button.gml gml/gml_GlobalScript_scr_create_menu_button.gml
 --- gml_138/gml_GlobalScript_scr_create_menu_button.gml
 +++ gml/gml_GlobalScript_scr_create_menu_button.gml
-@@ -19,116 +19,61 @@
+@@ -19,114 +19,63 @@
  function scr_create_load_file(arg0)
  {
      var _data = -1;
--    
++    // GNX-SAVES: one code path for the autosave (0) and every save slot
++    var _file = gnx_save_file(arg0);
++
++    // GNX-FIX: a save the page cannot read (broken JSON, missing fields) stopped the game here; it now
++    // shows as an empty slot (the file is kept, gnx_save_menu_log says why). && = and
++    var _info = (_file != -1 && file_exists(_file)) ? gnx_save_info_cached(_file) : undefined;  // parsed once per change, shared with the mod page
++    
++    if (_info != undefined && _info.exists && _info.menu_bad == "")
++    {
++        var _load_data = _info.data;
++        var _time = time_convert(_load_data.global_list.val.day_timer);
++        _data =
++        {
++            title: (arg0 == 0) ? "AUTO SAVE" : ("SAVE " + string(arg0)),
++            mon_num: _load_data.global_list.mon_num,
++            unit_num: _load_data.global_list.unit_num,
++            food: _load_data.global_list.val.food,
++            coin: _load_data.global_list.val.money,
++            day: _load_data.global_list.val.day,
++            h_timer: _time[0],
++            m_timer: _time[1],
++            ver: _load_data.global_list.val.version
++        };
++        
++        // GNX-FIX: play_time 0 when the save lacks it or it is no number (shown as 0, the file is kept; reading
++        // it, or doing sums with text, stopped the game). && = and, is_real = a number
++        _data.play_time = (variable_struct_exists(_load_data.global_list.val, "play_time") && is_real(_load_data.global_list.val.play_time)) ? _load_data.global_list.val.play_time : 0;
++        
++        // the map's id as text (a broken value counts as the village)
++        _data.gnx_map = (variable_struct_exists(_load_data, "gnx_active_map") && is_string(_load_data.gnx_active_map)) ? _load_data.gnx_active_map : "";
++    }
++
++    if (_data != -1 && !variable_struct_exists(_data, "play_time"))
++    {
++        scr_delete_save(arg0);
++        _data = -1;
++    }
+     
 -    switch (arg0)
--    {
++    if (_data != -1 && variable_struct_exists(_data, "gnx_map") && _data.gnx_map != "" && _data.gnx_map != "vanilla")
+     {
 -        case 0:
 -            if (file_exists("save_file_a.json"))
 -            {
@@ -97585,7 +97933,8 @@ diff -uN gml_138/gml_GlobalScript_scr_create_menu_button.gml gml/gml_GlobalScrip
 -            }
 -            
 -            break;
--        
++        _data.gnx_map_label = gnx_map_display_name(_data.gnx_map, variable_struct_exists(_load_data, "gnx_mods") ? _load_data.gnx_mods : -1);
+         
 -        case 2:
 -            if (file_exists("save_file_2.json"))
 -            {
@@ -97610,37 +97959,13 @@ diff -uN gml_138/gml_GlobalScript_scr_create_menu_button.gml gml/gml_GlobalScrip
 -            }
 -            
 -            break;
-+    // GNX-SAVES: one code path for the autosave (0) and every save slot
-+    var _file = gnx_save_file(arg0);
-+
-+    // GNX-FIX: a save the page cannot read (broken JSON, missing fields) stopped the game here; it now
-+    // shows as an empty slot (the file is kept, gnx_save_menu_log says why). && = and
-+    var _info = (_file != -1 && file_exists(_file)) ? gnx_save_info_cached(_file) : undefined;  // parsed once per change, shared with the mod page
-+    
-+    if (_info != undefined && _info.exists && _info.menu_bad == "")
-+    {
-+        var _load_data = _info.data;
-+        var _time = time_convert(_load_data.global_list.val.day_timer);
-+        _data =
-+        {
-+            title: (arg0 == 0) ? "AUTO SAVE" : ("SAVE " + string(arg0)),
-+            mon_num: _load_data.global_list.mon_num,
-+            unit_num: _load_data.global_list.unit_num,
-+            food: _load_data.global_list.val.food,
-+            coin: _load_data.global_list.val.money,
-+            day: _load_data.global_list.val.day,
-+            h_timer: _time[0],
-+            m_timer: _time[1],
-+            ver: _load_data.global_list.val.version
-+        };
-+        
-+        // GNX-FIX: play_time 0 when the save lacks it or it is no number (shown as 0, the file is kept; reading
-+        // it, or doing sums with text, stopped the game). && = and, is_real = a number
-+        _data.play_time = (variable_struct_exists(_load_data.global_list.val, "play_time") && is_real(_load_data.global_list.val.play_time)) ? _load_data.global_list.val.play_time : 0;
-         
+-        
 -        case 3:
 -            if (file_exists("save_file_3.json"))
--            {
++        for (var _ti = 0; _ti < array_length(global.gnx_travel_locations); _ti++)
++        {
++            if (global.gnx_travel_locations[_ti].target == _data.gnx_map)
+             {
 -                var _buff = buffer_load("save_file_3.json");
 -                var _json = buffer_read(_buff, buffer_text);
 -                var _load_data = json_parse(_json);
@@ -97659,41 +97984,26 @@ diff -uN gml_138/gml_GlobalScript_scr_create_menu_button.gml gml/gml_GlobalScrip
 -                    ver: _load_data.global_list.val.version
 -                };
 -                buffer_delete(_buff);
--            }
--            
--            break;
-+        // the map's id as text (a broken value counts as the village)
-+        _data.gnx_map = (variable_struct_exists(_load_data, "gnx_active_map") && is_string(_load_data.gnx_active_map)) ? _load_data.gnx_active_map : "";
-     }
--    
-+
-     if (_data != -1 && !variable_struct_exists(_data, "play_time"))
-     {
-         scr_delete_save(arg0);
-         _data = -1;
-     }
-     
-+    if (_data != -1 && variable_struct_exists(_data, "gnx_map") && _data.gnx_map != "" && _data.gnx_map != "vanilla")
-+    {
-+        _data.gnx_map_label = gnx_map_display_name(_data.gnx_map, variable_struct_exists(_load_data, "gnx_mods") ? _load_data.gnx_mods : -1);
-+        
-+        for (var _ti = 0; _ti < array_length(global.gnx_travel_locations); _ti++)
-+        {
-+            if (global.gnx_travel_locations[_ti].target == _data.gnx_map)
-+            {
 +                _data.gnx_map_label = global.gnx_travel_locations[_ti].label;
 +                break;
-+            }
+             }
+-            
+-            break;
 +        }
-+    }
-+    
+     }
+     
+-    if (_data != -1 && !variable_struct_exists(_data, "play_time"))
 +    if (_data != -1)
+     {
+-        scr_delete_save(arg0);
+-        _data = -1;
 +        _data.gnx_missing = scr_gnx_save_missing(_load_data);  // mods the save needs that are off or missing
-+    
++        _data.gnx_match_ids = gnx_save_mod_ids(_load_data);  // F78: the mods that were on when it was saved (-1: no record)
++        _data.gnx_extra = gnx_save_extra(_data.gnx_match_ids);  // F78: mods on now that it was not saved with
+     }
+     
      load_data = _data;
-     button_num = arg0;
-     text_save = make_color_rgb(173, 99, 56);
-@@ -465,24 +410,8 @@
+@@ -465,24 +414,8 @@
      draw_sprite_ext(sprite_index, image_index, x, y, image_xscale, image_yscale, image_angle, image_blend, image_alpha);
      var _title;
      
@@ -97720,7 +98030,7 @@ diff -uN gml_138/gml_GlobalScript_scr_create_menu_button.gml gml/gml_GlobalScrip
      
      if (load_data != -1)
      {
-@@ -492,6 +421,29 @@
+@@ -492,6 +425,29 @@
          draw_text(x - 46, y - 17, _title);
          draw_set_color(text_save);
          draw_text(x - 45, y - 18, _title);
@@ -97750,7 +98060,7 @@ diff -uN gml_138/gml_GlobalScript_scr_create_menu_button.gml gml/gml_GlobalScrip
          draw_set_color(c_white);
          draw_set_halign(fa_center);
          var _lang_pos = scr_change_lang();
-@@ -659,65 +611,30 @@
+@@ -659,65 +615,30 @@
  
  function scr_set_save_date(arg0)
  {

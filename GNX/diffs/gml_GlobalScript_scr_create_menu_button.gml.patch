@@ -1,12 +1,50 @@
 --- gml_138/gml_GlobalScript_scr_create_menu_button.gml
 +++ gml/gml_GlobalScript_scr_create_menu_button.gml
-@@ -19,116 +19,61 @@
+@@ -19,114 +19,63 @@
  function scr_create_load_file(arg0)
  {
      var _data = -1;
--    
++    // GNX-SAVES: one code path for the autosave (0) and every save slot
++    var _file = gnx_save_file(arg0);
++
++    // GNX-FIX: a save the page cannot read (broken JSON, missing fields) stopped the game here; it now
++    // shows as an empty slot (the file is kept, gnx_save_menu_log says why). && = and
++    var _info = (_file != -1 && file_exists(_file)) ? gnx_save_info_cached(_file) : undefined;  // parsed once per change, shared with the mod page
++    
++    if (_info != undefined && _info.exists && _info.menu_bad == "")
++    {
++        var _load_data = _info.data;
++        var _time = time_convert(_load_data.global_list.val.day_timer);
++        _data =
++        {
++            title: (arg0 == 0) ? "AUTO SAVE" : ("SAVE " + string(arg0)),
++            mon_num: _load_data.global_list.mon_num,
++            unit_num: _load_data.global_list.unit_num,
++            food: _load_data.global_list.val.food,
++            coin: _load_data.global_list.val.money,
++            day: _load_data.global_list.val.day,
++            h_timer: _time[0],
++            m_timer: _time[1],
++            ver: _load_data.global_list.val.version
++        };
++        
++        // GNX-FIX: play_time 0 when the save lacks it or it is no number (shown as 0, the file is kept; reading
++        // it, or doing sums with text, stopped the game). && = and, is_real = a number
++        _data.play_time = (variable_struct_exists(_load_data.global_list.val, "play_time") && is_real(_load_data.global_list.val.play_time)) ? _load_data.global_list.val.play_time : 0;
++        
++        // the map's id as text (a broken value counts as the village)
++        _data.gnx_map = (variable_struct_exists(_load_data, "gnx_active_map") && is_string(_load_data.gnx_active_map)) ? _load_data.gnx_active_map : "";
++    }
++
++    if (_data != -1 && !variable_struct_exists(_data, "play_time"))
++    {
++        scr_delete_save(arg0);
++        _data = -1;
++    }
+     
 -    switch (arg0)
--    {
++    if (_data != -1 && variable_struct_exists(_data, "gnx_map") && _data.gnx_map != "" && _data.gnx_map != "vanilla")
+     {
 -        case 0:
 -            if (file_exists("save_file_a.json"))
 -            {
@@ -56,7 +94,8 @@
 -            }
 -            
 -            break;
--        
++        _data.gnx_map_label = gnx_map_display_name(_data.gnx_map, variable_struct_exists(_load_data, "gnx_mods") ? _load_data.gnx_mods : -1);
+         
 -        case 2:
 -            if (file_exists("save_file_2.json"))
 -            {
@@ -81,37 +120,13 @@
 -            }
 -            
 -            break;
-+    // GNX-SAVES: one code path for the autosave (0) and every save slot
-+    var _file = gnx_save_file(arg0);
-+
-+    // GNX-FIX: a save the page cannot read (broken JSON, missing fields) stopped the game here; it now
-+    // shows as an empty slot (the file is kept, gnx_save_menu_log says why). && = and
-+    var _info = (_file != -1 && file_exists(_file)) ? gnx_save_info_cached(_file) : undefined;  // parsed once per change, shared with the mod page
-+    
-+    if (_info != undefined && _info.exists && _info.menu_bad == "")
-+    {
-+        var _load_data = _info.data;
-+        var _time = time_convert(_load_data.global_list.val.day_timer);
-+        _data =
-+        {
-+            title: (arg0 == 0) ? "AUTO SAVE" : ("SAVE " + string(arg0)),
-+            mon_num: _load_data.global_list.mon_num,
-+            unit_num: _load_data.global_list.unit_num,
-+            food: _load_data.global_list.val.food,
-+            coin: _load_data.global_list.val.money,
-+            day: _load_data.global_list.val.day,
-+            h_timer: _time[0],
-+            m_timer: _time[1],
-+            ver: _load_data.global_list.val.version
-+        };
-+        
-+        // GNX-FIX: play_time 0 when the save lacks it or it is no number (shown as 0, the file is kept; reading
-+        // it, or doing sums with text, stopped the game). && = and, is_real = a number
-+        _data.play_time = (variable_struct_exists(_load_data.global_list.val, "play_time") && is_real(_load_data.global_list.val.play_time)) ? _load_data.global_list.val.play_time : 0;
-         
+-        
 -        case 3:
 -            if (file_exists("save_file_3.json"))
--            {
++        for (var _ti = 0; _ti < array_length(global.gnx_travel_locations); _ti++)
++        {
++            if (global.gnx_travel_locations[_ti].target == _data.gnx_map)
+             {
 -                var _buff = buffer_load("save_file_3.json");
 -                var _json = buffer_read(_buff, buffer_text);
 -                var _load_data = json_parse(_json);
@@ -130,41 +145,26 @@
 -                    ver: _load_data.global_list.val.version
 -                };
 -                buffer_delete(_buff);
--            }
--            
--            break;
-+        // the map's id as text (a broken value counts as the village)
-+        _data.gnx_map = (variable_struct_exists(_load_data, "gnx_active_map") && is_string(_load_data.gnx_active_map)) ? _load_data.gnx_active_map : "";
-     }
--    
-+
-     if (_data != -1 && !variable_struct_exists(_data, "play_time"))
-     {
-         scr_delete_save(arg0);
-         _data = -1;
-     }
-     
-+    if (_data != -1 && variable_struct_exists(_data, "gnx_map") && _data.gnx_map != "" && _data.gnx_map != "vanilla")
-+    {
-+        _data.gnx_map_label = gnx_map_display_name(_data.gnx_map, variable_struct_exists(_load_data, "gnx_mods") ? _load_data.gnx_mods : -1);
-+        
-+        for (var _ti = 0; _ti < array_length(global.gnx_travel_locations); _ti++)
-+        {
-+            if (global.gnx_travel_locations[_ti].target == _data.gnx_map)
-+            {
 +                _data.gnx_map_label = global.gnx_travel_locations[_ti].label;
 +                break;
-+            }
+             }
+-            
+-            break;
 +        }
-+    }
-+    
+     }
+     
+-    if (_data != -1 && !variable_struct_exists(_data, "play_time"))
 +    if (_data != -1)
+     {
+-        scr_delete_save(arg0);
+-        _data = -1;
 +        _data.gnx_missing = scr_gnx_save_missing(_load_data);  // mods the save needs that are off or missing
-+    
++        _data.gnx_match_ids = gnx_save_mod_ids(_load_data);  // F78: the mods that were on when it was saved (-1: no record)
++        _data.gnx_extra = gnx_save_extra(_data.gnx_match_ids);  // F78: mods on now that it was not saved with
+     }
+     
      load_data = _data;
-     button_num = arg0;
-     text_save = make_color_rgb(173, 99, 56);
-@@ -465,24 +410,8 @@
+@@ -465,24 +414,8 @@
      draw_sprite_ext(sprite_index, image_index, x, y, image_xscale, image_yscale, image_angle, image_blend, image_alpha);
      var _title;
      
@@ -191,7 +191,7 @@
      
      if (load_data != -1)
      {
-@@ -492,6 +421,29 @@
+@@ -492,6 +425,29 @@
          draw_text(x - 46, y - 17, _title);
          draw_set_color(text_save);
          draw_text(x - 45, y - 18, _title);
@@ -221,7 +221,7 @@
          draw_set_color(c_white);
          draw_set_halign(fa_center);
          var _lang_pos = scr_change_lang();
-@@ -659,65 +611,30 @@
+@@ -659,65 +615,30 @@
  
  function scr_set_save_date(arg0)
  {

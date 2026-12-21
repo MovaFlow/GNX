@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3532 @@
+@@ -0,0 +1,3695 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -754,6 +754,16 @@
 +        return;
 +    }
 +
++    // F78: MATCH MODS reloaded the mods; now the save it was asked for loads
++    if (variable_global_exists("gnx_after_apply_load") && global.gnx_after_apply_load >= 0)
++    {
++        global.load_file = global.gnx_after_apply_load;
++        global.gnx_after_apply_load = -1;
++        global.click_lock = true;
++        obj_np.load_state = 6;
++        return;
++    }
++
 +    scr_gnx_season_notice();
 +}
 +
@@ -853,7 +863,7 @@
 +{
 +    with (obj_button)
 +    {
-+        if (interact_type >= 9072 && interact_type <= 9075)
++        if ((interact_type >= 9072 && interact_type <= 9075) || interact_type == 9078)
 +            instance_destroy();
 +    }
 +
@@ -886,7 +896,12 @@
 +        scr_create_button(250, 197, depth - 1, spr_button_arrow, 9073, id, scr_gnx_create_tool_page_button, -1, scr_draw_hover_button, 1, 0);
 +    }
 +
-+    var _b = scr_create_button(330, 233, depth - 1, spr_button_long, 9074, id, scr_gnx_init_label_button, -1, scr_gnx_draw_apply_button, 0, 0);
++    // F78: every installed mod on / off at once (pending, APPLY still confirms)
++    var _b = scr_create_button(210, 233, depth - 1, spr_button_long, 9078, id, scr_gnx_init_label_button, -1, scr_gnx_draw_label_button, 0, 0);
++    _b.text = "ALL ON";
++    _b = scr_create_button(265, 233, depth - 1, spr_button_long, 9078, id, scr_gnx_init_label_button, -1, scr_gnx_draw_label_button, 1, 0);
++    _b.text = "ALL OFF";
++    _b = scr_create_button(330, 233, depth - 1, spr_button_long, 9074, id, scr_gnx_init_label_button, -1, scr_gnx_draw_apply_button, 0, 0);
 +    _b.text = "APPLY";
 +    _b = scr_create_button(385, 233, depth - 1, spr_button_long, 9075, id, scr_gnx_init_label_button, -1, scr_gnx_draw_label_button, 0, 0);
 +    _b.text = "BACK";
@@ -922,7 +937,7 @@
 +}
 +
 +
-+// confirm dialog: arg0 = lines, arg1 = labels for buttons 0 / 1 / 2 ("" = no button), arg2 = what "yes" does
++// confirm dialog: arg0 = lines, arg1 = labels for buttons 0 / 1 / 2 / 3 ("" or left out = no button), arg2 = what "yes" does
 +// ("off:<row>" turn a mod off, "load:<slot>" load a save), arg3 = the window that asked
 +function scr_gnx_mod_confirm(arg0, arg1, arg2, arg3)
 +{
@@ -940,8 +955,9 @@
 +        box_h = 34 + (array_length(lines) * 11);
 +        var _by = 135 + (box_h / 2) - 12;
 +        var _nb = 0;
++        var _nl = min(4, array_length(arg1));
 +
-+        for (var _i = 0; _i < 3; _i++)
++        for (var _i = 0; _i < _nl; _i++)
 +        {
 +            if (arg1[_i] != "")
 +                _nb++;
@@ -949,13 +965,14 @@
 +
 +        var _bi = 0;
 +
-+        for (var _i = 0; _i < 3; _i++)
++        for (var _i = 0; _i < _nl; _i++)
 +        {
 +            if (arg1[_i] == "")
 +                continue;
 +
 +            var _x3 = [175, 305, 240];  // 3 buttons: 0 left, 2 middle, 1 right
-+            var _bx = (_nb == 1) ? 240 : ((_nb == 2) ? ((_bi == 0) ? 200 : 280) : _x3[_i]);
++            var _x4 = [150, 330, 270, 210];  // 4 buttons (F78): 0, 3, 2, 1 from left to right
++            var _bx = (_nb == 1) ? 240 : ((_nb == 2) ? ((_bi == 0) ? 200 : 280) : ((_nb == 4) ? _x4[_i] : _x3[min(_i, 2)]));  // 3 buttons with 3 = MATCH MODS: it takes the middle
 +            var _b = scr_create_button(_bx, _by, depth - 1, spr_button_long, 9077, id, scr_gnx_init_label_button, -1, scr_gnx_draw_label_button, _i, 0);
 +            _b.text = arg1[_i];
 +            _bi++;
@@ -1165,6 +1182,10 @@
 +
 +            break;
 +
++        case 9078:  // F78: ALL ON (0) / ALL OFF (1)
++            gnx_mod_menu_set_all(source_id, button_num == 1);
++            break;
++
 +        case 9073:
 +            var _w = source_id;
 +            _w.page += (button_num == 0) ? -1 : 1;
@@ -1194,56 +1215,7 @@
 +            break;
 +
 +        case 9077:
-+            var _c = source_id;
-+            var _act = _c.action;
-+            var _asker = _c.asker;
-+            var _btn = button_num;
-+            gnx_close_mod_confirm();
-+
-+            if (_btn == 1)
-+                break;
-+
-+            if (_act == "notice")  // GNX-SEASON: OK, the main menu's buttons come back
-+            {
-+                gnx_mod_menu_leave();
-+                break;
-+            }
-+
-+            if (_act == "back")  // leaving the mod page with changes: 0 APPLY, 2 DISCARD (1 STAY returned above)
-+            {
-+                if (_btn == 0)
-+                    scr_gnx_mod_menu_apply(_asker);
-+                else
-+                    gnx_mod_menu_leave();
-+
-+                break;
-+            }
-+
-+            if (_btn == 2)  // MODS (from the load warning)
-+            {
-+                with (obj_window)
-+                    instance_destroy();
-+
-+                scr_gnx_open_mod_menu();
-+                break;
-+            }
-+
-+            if (string_copy(_act, 1, 4) == "off:")
-+            {
-+                var _ri = real(string_delete(_act, 1, 4));
-+                gnx_mod_set_off(_asker, _asker.rows[_ri].folder, true);
-+
-+                with (_asker)
-+                    scr_gnx_mod_menu_buttons();
-+            }
-+            else if (string_copy(_act, 1, 5) == "load:")
-+            {
-+                scr_sfx_play(0);
-+                global.load_file = real(string_delete(_act, 1, 5));
-+                global.click_lock = true;
-+                obj_np.load_state = 6;
-+            }
-+
++            gnx_mod_confirm_pressed(source_id, button_num);
 +            break;
 +    }
 +}
@@ -1252,8 +1224,14 @@
 +// load page, LOAD pressed: a save that needs mods that are off or missing asks first. true = handled here
 +function scr_gnx_load_confirm(arg0)  // arg0 = the load-file window
 +{
-+    if (!is_struct(arg0.load_data) || !variable_struct_exists(arg0.load_data, "gnx_missing") || array_length(arg0.load_data.gnx_missing) == 0)
++    if (!is_struct(arg0.load_data) || !variable_struct_exists(arg0.load_data, "gnx_missing"))
 +        return false;
++
++    // F78: MATCH MODS turns on exactly the mods the save was made with, then loads it (saves with a mod record only)
++    var _match = (variable_struct_exists(arg0.load_data, "gnx_match_ids") && is_array(arg0.load_data.gnx_match_ids)) ? "MATCH" : "";
++
++    if (array_length(arg0.load_data.gnx_missing) == 0)
++        return gnx_load_confirm_extra(arg0, _match);
 +
 +    var _lines = [arg0.load_data.title + " uses mods that are off or missing:"];
 +    var _miss = arg0.load_data.gnx_missing;
@@ -1277,8 +1255,193 @@
 +    // GNX-TYPES: monsters are not converted: their counts are kept (gnx_types_save_remap)
 +    if (_any_mons)
 +        array_push(_lines, "Their monsters wait in the save until the mod is back.");
-+    scr_gnx_mod_confirm(_lines, ["LOAD", "CANCEL", "MODS"], "load:" + string(arg0.button_num), arg0);
++    if (_match != "")
++        array_push(_lines, "MATCH turns on the mods it was made with, then loads it.");
++
++    scr_gnx_mod_confirm(_lines, ["LOAD", "CANCEL", "MODS", _match], "load:" + string(arg0.button_num), arg0);
 +    return true;
++}
++
++// the mod-page confirm window (9077): arg0 = the confirm window, arg1 = the button pressed
++function gnx_mod_confirm_pressed(arg0, arg1)
++{
++    var _c = arg0;
++    var _act = _c.action;
++    var _asker = _c.asker;
++    var _btn = arg1;
++    gnx_close_mod_confirm();
++
++    if (_btn == 1)
++        return;
++
++    if (_act == "notice")  // GNX-SEASON: OK, the main menu's buttons come back
++    {
++        gnx_mod_menu_leave();
++        return;
++    }
++
++    if (_act == "back")  // leaving the mod page with changes: 0 APPLY, 2 DISCARD (1 STAY returned above)
++    {
++        if (_btn == 0)
++            scr_gnx_mod_menu_apply(_asker);
++        else
++            gnx_mod_menu_leave();
++
++        return;
++    }
++
++    if (_btn == 3 && gnx_mod_match_pressed(_act, _asker))  // F78: MATCH
++        return;
++
++    if (_btn == 2)  // MODS (from the load warning)
++    {
++        with (obj_window)
++            instance_destroy();
++
++        scr_gnx_open_mod_menu();
++        return;
++    }
++
++    if (string_copy(_act, 1, 4) == "off:")
++    {
++        var _ri = real(string_delete(_act, 1, 4));
++        gnx_mod_set_off(_asker, _asker.rows[_ri].folder, true);
++
++        with (_asker)
++            scr_gnx_mod_menu_buttons();
++    }
++    else if (string_copy(_act, 1, 5) == "load:")
++    {
++        scr_sfx_play(0);
++        global.load_file = real(string_delete(_act, 1, 5));
++        global.click_lock = true;
++        obj_np.load_state = 6;
++    }
++
++}
++
++
++// F78: a save made with fewer mods than are on now (a vanilla save while mods are on) asks too: LOAD as it is, or
++// MATCH MODS to turn the others off first. false (load at once) when nothing extra is on or the save has no record
++function gnx_load_confirm_extra(arg0, arg1)
++{
++    if (arg1 == "" || !variable_struct_exists(arg0.load_data, "gnx_extra") || array_length(arg0.load_data.gnx_extra) == 0)
++        return false;
++
++    var _ex = arg0.load_data.gnx_extra;
++    var _n = array_length(_ex);
++    var _lines = [arg0.load_data.title + " was made with " + string(_n) + " fewer mod" + ((_n == 1) ? "" : "s") + " than are on now:"];
++
++    for (var _i = 0; _i < min(4, _n); _i++)
++        array_push(_lines, "  " + _ex[_i]);
++
++    if (_n > 4)
++        array_push(_lines, "  and " + string(_n - 4) + " more");
++
++    array_push(_lines, "LOAD keeps them on (saving then adds their content).");
++    array_push(_lines, "MATCH turns them off and loads the save.");
++    scr_gnx_mod_confirm(_lines, ["LOAD", "CANCEL", "", arg1], "load:" + string(arg0.button_num), arg0);
++    return true;
++}
++
++
++// F78: the folders of the mods a save was made with (its gnx_mods record), -1 for a save without a record
++function gnx_save_mod_ids(arg0)
++{
++    if (!is_struct(arg0) || !variable_struct_exists(arg0, "gnx_mods") || !is_array(arg0.gnx_mods))
++        return -1;
++
++    var _ids = [];
++
++    for (var _i = 0; _i < array_length(arg0.gnx_mods); _i++)
++    {
++        var _r = arg0.gnx_mods[_i];
++
++        if (is_struct(_r) && variable_struct_exists(_r, "id"))
++            array_push(_ids, _r.id);
++    }
++
++    return _ids;
++}
++
++
++// F78: names of the mods on now that are not in arg0 (gnx_save_mod_ids; [] for -1)
++function gnx_save_extra(arg0)
++{
++    var _out = [];
++
++    if (!is_array(arg0))
++        return _out;
++
++    for (var _i = 0; _i < array_length(global.gnx_mod_list); _i++)
++    {
++        var _e = global.gnx_mod_list[_i];
++
++        if (_e.status == "on" && !gnx_array_has(arg0, _e.folder))
++            array_push(_out, _e.name);
++    }
++
++    return _out;
++}
++
++
++// F78: MATCH MODS: the off-list becomes every installed mod the save was not made with (arg1 = its folders), the
++// mods are loaded again as APPLY does, and the menu then loads save slot arg0 (scr_gnx_menu_add_mods_button)
++function gnx_mod_menu_set_all(arg0, arg1)
++{
++    // F78: ALL ON (arg1 false: empty off-list) / ALL OFF (arg1 true: every installed mod that loads)
++    arg0.pending = [];
++
++    if (arg1)
++    {
++        for (var _i = 0; _i < array_length(arg0.rows); _i++)
++        {
++            if (arg0.rows[_i].installed && arg0.rows[_i].status != "bad")
++                array_push(arg0.pending, arg0.rows[_i].folder);
++        }
++    }
++
++    with (arg0)
++        scr_gnx_mod_menu_buttons();
++}
++
++function gnx_mod_match_pressed(arg0, arg1)
++{
++    // F78: MATCH on a load confirm ("load:<slot>"): turn on the save's mod set, then load it
++    if (string_copy(arg0, 1, 5) != "load:" || !instance_exists(arg1) || !is_struct(arg1.load_data))
++        return false;
++
++    gnx_mod_match_save(real(string_delete(arg0, 1, 5)), arg1.load_data.gnx_match_ids);
++    return true;
++}
++
++function gnx_mod_match_save(arg0, arg1)
++{
++    var _off = [];
++
++    for (var _i = 0; _i < array_length(global.gnx_mod_list); _i++)
++    {
++        var _e = global.gnx_mod_list[_i];
++
++        if (!gnx_array_has(arg1, _e.folder))
++            array_push(_off, _e.folder);
++    }
++
++    scr_gnx_write_mods_off(_off);
++    var _l = gnx_log_open();
++    gnx_log_write(_l, "[GNX] match mods of save " + string(arg0) + ": off = " + json_stringify(_off) + chr(10));
++    gnx_log_close(_l);
++    global.gnx_after_apply_load = arg0;
++
++    with (obj_button)
++        instance_destroy();
++
++    with (obj_window)
++        instance_destroy();
++
++    gnx_game_teardown();
++    scr_create_initials();
++    room_goto(rm_menu);
 +}
 +
 +

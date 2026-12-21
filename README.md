@@ -34,7 +34,7 @@ GNX is a mod layer patched into `data.win` that lets you add custom content via 
 
 **Multi-Map Travel**  - map mods add whole new nests (`map`, `map_info`, `map_start` in `manifest.json`). A map button on the raid window's world map opens a travel menu; a pre-travel selector takes gold, food, troops and prisoners along, depending on the map's tier. Each map keeps its own state; unlocks are shared; maps can unlock later through a condition.
 
-**Mod Menu**  - a MODS button on the main menu turns installed mods on and off (with `requires` dependencies between mods). Saves remember the mods they were made with, and the load page warns when one is missing.
+**Mod Menu**  - a MODS button on the main menu turns installed mods on and off (with `requires` dependencies between mods). Saves remember the mods they were made with: the load page warns when one is missing, and MATCH switches to exactly the mods a save was made with.
 
 **Building & Nest Management**  - edit a whole floor from its starting pillar, the one every new floor comes with (FLOOR: style, props and CLEAR for every passage at once), copy a floor onto the empty floor below (COPY DOWN, at the normal build price), move floors up or down from that pillar, sort the prison (class, level, milk, fertility), turn a cell off (it keeps its captive, no monster comes in), six save slots (three per page), and grouped prop menus (by `category` or mod).
 
