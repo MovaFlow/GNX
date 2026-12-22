@@ -52,6 +52,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 | Worker cells: `worker`, triggers `on_work_start`, `on_work` | [29.8](#298-worker-cells-monsters-that-work-in-a-cell) |
 | MATCH on the load page (the mods a save was made with), ALL ON / ALL OFF in the MODS menu | [4.5](#45-requires-and-the-mods-menu) |
 | Raid loot that drops again every time: `repeat`, `chance` | [25.2](#252-raid-loot) |
+| Underground pits in standard and XL cells: `ug_size` | [24.8](#248-standard-and-xl-pits-ug_size) |
 | Your own pages in the in-game guide: a MODS tab (`guide.json`) | [30](#30-guide-pages-guidejson) |
 | DIALOGUE log (settings > DEBUG): every dialogue seen in the save, replayed in the dialogue box | [17.3](#173-built-in-menus-spawn-and-gnx-debug) |
 | CAPTIVES guide (settings > DEBUG): every class with her births and own cells; class key `lore` | [17.3](#173-built-in-menus-spawn-and-gnx-debug) |
@@ -1951,7 +1952,7 @@ If you do write `h_type`:
 | `t_breed` | tentacle breeding | tentacle, 45 px | T.WALL 1–3, BIND 1–2 |
 | `t_utility` | tentacle utility | tentacle, 45 px | CLEAN, MILK 2, RECOVER |
 | `xl_breed` | XL breeding | XL, 150 px | none |
-| `ug_breed` | none, NEW → CUSTOM only | big, 77 px, with a pit below the floor line ([§24](#24-underground-cells), new in 1.5) | none |
+| `ug_breed` | none, NEW → CUSTOM only | big, 77 px, with a pit below the floor line ([§24](#24-underground-cells), new in 1.5); standard or XL with `ug_size` ([24.8](#248-standard-and-xl-pits-ug_size)) | none |
 
 **Blueprint colour.** A modded cell's blueprint takes the colour of its `category`, as in the base game: blue for `breed`, `utility` and `pleasure`, red for `b_breed`, `b_utility`, `xl_breed` and `ug_breed`, green for `t_breed` and `t_utility`, and the special print for `b_other` (new in 1.6.1; before, every modded cell showed the shrine marble).
 
@@ -6262,6 +6263,33 @@ How a milk strip plays:
 - **TRANSFER.** The hobgoblins of a TRANSFER cell take no captive out of an underground cell and bring none in. The player can still move captives in and out by hand. `"transfer": true` in `physical` allows it ([9.9](#99-optional-keys)).
 - **Frog shrine.** It works for underground cells: a captive with no pregnancies left, and not pregnant, is swapped for a unit of the same class from the prison that still has pregnancies. In a cell that milks, the swap waits until her milk is used up. A player can turn the swap off for a floor (FROG in the FLOOR menu of its entrance) or for a cell (frog row of its window); such a cell shows a crossed out frog next to the captive's head.
 - **Payout.** `spawn_info` is paid after each ejaculation, as in other cells ([8.6](#86-spawn_info-gold-and-mood)).
+
+### 24.8 Standard and XL pits (ug_size)
+
+```json
+{
+  "name": "NARROW PIT",
+  "category": "ug_breed",
+  "ug_size": "standard",
+  "physical": {
+    "layers": [[0, "gnx:pit_floor", false, -1], [8, -1, false, -1, false], [6, -1, false, -1, false], [10, -1, -2, -1, false, -1], [20, "gnx:pit_tent", false, -1]]
+  },
+  "sprites": {
+    "wall": { "strip": "strips/pit_wall.png", "frames": 1, "xorig": 0, "yorig": 109 }
+  }
+}
+```
+
+This is part of an underground cell entry such as the WITCH PIT of [§24](#24-underground-cells), with its own captive tables and sprites.
+
+| Key | What it means | Type | Default |
+|---|---|---|---|
+| `ug_size` | Top-level key: the size of the cell. `"big"` (77 px), `"standard"` (45 px) or `"xl"` (150 px). CUSTOM builds the cell on a new slot of that size, at that slot's price; an XL pit needs room for an XL slot on the floor, like an XL cell. | text | `"big"` |
+
+- **Bring your own art.** GNX's walls, cell floor and empty-cell tentacle are 77 px wide, so a standard or XL pit gets none of them. Give it `sprites.wall` (and `wall_2` for the swap button) and `physical.layers` with its cell floor (layer type 0) and its tentacle (layer type 20), all as wide as the cell. The floor band stays GNX's: it is repeated across the floor.
+- Everything else works as in a big pit: the scene, milking, birth, `frames`, the squirt and splash spots, and the floor that moves down. Without `human_spr.base_body` a standard or XL pit uses `"standard"`.
+
+> **When** a standard or XL pit has no `sprites.wall` or no `physical.layers`, the mod error dialog says `Mod 'my_mod': underground cell 'NARROW PIT' is standard size, and GNX's pit art fits big cells only: give it sprites.wall and physical.layers (its cell floor and tentacle); without it that part is not drawn`. The cell still loads.
 
 ---
 

@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8271 @@
+@@ -0,0 +1,8306 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -2565,6 +2565,39 @@
 +}
 +
 +
++/// F87: an underground cell's "ug_size": "big" (default, 77 px), "standard" (45 px) or "xl" (150 px). Stored on the
++/// JSON as gnx_ug_slot = the slot size it is built on (1 big, 0 standard, 6 XL) and returned
++function gnx_ug_size_parse(arg0, arg1)
++{
++    var _s = gnx_opt(arg0, "ug_size", "big");
++    var _n = (_s == "standard") ? 0 : ((_s == "xl") ? 6 : 1);
++
++    if (_s != "big" && _s != "standard" && _s != "xl")
++        gnx_report_mod_error("Mod '" + string(arg1) + "': underground cell '" + string(gnx_opt(arg0, "name", "?")) + "': ug_size must be \"standard\", \"big\" or \"xl\", not " + string(_s) + "; it is big");
++
++    arg0.gnx_ug_slot = _n;
++    return _n;
++}
++
++/// F87: a standard or XL underground cell brings its own art, GNX's is 77 px wide: a wall (sprites.wall) and
++/// physical.layers with its cell floor and tentacle. What is missing is a mod error and is not drawn
++function gnx_ug_own_art_check(arg0, arg1, arg2)
++{
++    if (arg2)
++        exit;
++
++    var _miss = [];
++
++    if (!variable_struct_exists(arg0, "sprites") || !is_struct(arg0.sprites) || !variable_struct_exists(arg0.sprites, "wall"))
++        array_push(_miss, "sprites.wall");
++
++    if (!is_struct(arg0.physical) || !variable_struct_exists(arg0.physical, "layers"))
++        array_push(_miss, "physical.layers (its cell floor and tentacle)");
++
++    if (array_length(_miss) > 0)
++        gnx_report_mod_error("Mod '" + string(arg1) + "': underground cell '" + string(gnx_opt(arg0, "name", "?")) + "' is " + string(arg0.ug_size) + " size, and GNX's pit art fits big cells only: give it " + _miss[0] + ((array_length(_miss) > 1) ? (" and " + _miss[1]) : "") + "; without it that part is not drawn");
++}
++
 +/// GNX-UG: fills what an underground cell (category "ug_breed") leaves out with GNX's own values:
 +/// scene scripts, layers with the GNX tentacle and floor, default frames, a 75 px underground part and
 +/// no squirt or drip effects. arg0 = the cell's JSON, arg1 = mod folder. Keys the mod wrote stay as written.
@@ -2574,6 +2607,8 @@
 +        arg0.physical = {};
 +    
 +    var _p = arg0.physical;
++    var _big = gnx_ug_size_parse(arg0, arg1) == 1;  // F87: GNX's own pit art fits big cells only
++    gnx_ug_own_art_check(arg0, arg1, _big);
 +    var _def = 
 +    {
 +        allow_preg: true,
@@ -2585,7 +2620,7 @@
 +        // 5 px of extra ground between the bottom of the cell and the next floor's ceiling
 +        underground_gap: 5,
 +        frames: {},
-+        layers: [[8, -1, false, -1, false], [6, -1, false, -1, false], [10, -1, -2, -1, false, -1], [21, "spr_empty", false, -1], [20, "spr_gnx_ug_tent_ready", false, -1], [0, "spr_gnx_ug_floor", false, -1]],
++        layers: [[8, -1, false, -1, false], [6, -1, false, -1, false], [10, -1, -2, -1, false, -1], [21, "spr_empty", false, -1], [20, _big ? "spr_gnx_ug_tent_ready" : "spr_empty", false, -1], [0, _big ? "spr_gnx_ug_floor" : "spr_empty", false, -1]],
 +        scr_idle: "scr_slot_h_gnx_ug_idle",
 +        scr_h: ["scr_slot_h_gnx_ug_start", "scr_slot_h_gnx_ug_loop", "scr_slot_h_gnx_ug_ej", "scr_slot_h_gnx_ug_birth", "scr_slot_h_gnx_ug_milk"],
 +        scr_draw: "scr_draw_slot_gnx",
@@ -2652,7 +2687,7 @@
 +    if (variable_struct_exists(arg0, "human_spr") && is_struct(arg0.human_spr))
 +    {
 +        if (!variable_struct_exists(arg0.human_spr, "base_body"))
-+            arg0.human_spr.base_body = "big";
++            arg0.human_spr.base_body = _big ? "big" : "standard";
 +        
 +        // fixed sprites draw the same captive for every class, so the cell should name its class
 +        if (variable_struct_exists(arg0.human_spr, "mode") && arg0.human_spr.mode == "fixed" && !variable_struct_exists(_p, "required_class"))

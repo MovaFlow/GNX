@@ -6495,7 +6495,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8271 @@
+@@ -0,0 +1,8306 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -9060,6 +9060,39 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +}
 +
 +
++/// F87: an underground cell's "ug_size": "big" (default, 77 px), "standard" (45 px) or "xl" (150 px). Stored on the
++/// JSON as gnx_ug_slot = the slot size it is built on (1 big, 0 standard, 6 XL) and returned
++function gnx_ug_size_parse(arg0, arg1)
++{
++    var _s = gnx_opt(arg0, "ug_size", "big");
++    var _n = (_s == "standard") ? 0 : ((_s == "xl") ? 6 : 1);
++
++    if (_s != "big" && _s != "standard" && _s != "xl")
++        gnx_report_mod_error("Mod '" + string(arg1) + "': underground cell '" + string(gnx_opt(arg0, "name", "?")) + "': ug_size must be \"standard\", \"big\" or \"xl\", not " + string(_s) + "; it is big");
++
++    arg0.gnx_ug_slot = _n;
++    return _n;
++}
++
++/// F87: a standard or XL underground cell brings its own art, GNX's is 77 px wide: a wall (sprites.wall) and
++/// physical.layers with its cell floor and tentacle. What is missing is a mod error and is not drawn
++function gnx_ug_own_art_check(arg0, arg1, arg2)
++{
++    if (arg2)
++        exit;
++
++    var _miss = [];
++
++    if (!variable_struct_exists(arg0, "sprites") || !is_struct(arg0.sprites) || !variable_struct_exists(arg0.sprites, "wall"))
++        array_push(_miss, "sprites.wall");
++
++    if (!is_struct(arg0.physical) || !variable_struct_exists(arg0.physical, "layers"))
++        array_push(_miss, "physical.layers (its cell floor and tentacle)");
++
++    if (array_length(_miss) > 0)
++        gnx_report_mod_error("Mod '" + string(arg1) + "': underground cell '" + string(gnx_opt(arg0, "name", "?")) + "' is " + string(arg0.ug_size) + " size, and GNX's pit art fits big cells only: give it " + _miss[0] + ((array_length(_miss) > 1) ? (" and " + _miss[1]) : "") + "; without it that part is not drawn");
++}
++
 +/// GNX-UG: fills what an underground cell (category "ug_breed") leaves out with GNX's own values:
 +/// scene scripts, layers with the GNX tentacle and floor, default frames, a 75 px underground part and
 +/// no squirt or drip effects. arg0 = the cell's JSON, arg1 = mod folder. Keys the mod wrote stay as written.
@@ -9069,6 +9102,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        arg0.physical = {};
 +    
 +    var _p = arg0.physical;
++    var _big = gnx_ug_size_parse(arg0, arg1) == 1;  // F87: GNX's own pit art fits big cells only
++    gnx_ug_own_art_check(arg0, arg1, _big);
 +    var _def = 
 +    {
 +        allow_preg: true,
@@ -9080,7 +9115,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        // 5 px of extra ground between the bottom of the cell and the next floor's ceiling
 +        underground_gap: 5,
 +        frames: {},
-+        layers: [[8, -1, false, -1, false], [6, -1, false, -1, false], [10, -1, -2, -1, false, -1], [21, "spr_empty", false, -1], [20, "spr_gnx_ug_tent_ready", false, -1], [0, "spr_gnx_ug_floor", false, -1]],
++        layers: [[8, -1, false, -1, false], [6, -1, false, -1, false], [10, -1, -2, -1, false, -1], [21, "spr_empty", false, -1], [20, _big ? "spr_gnx_ug_tent_ready" : "spr_empty", false, -1], [0, _big ? "spr_gnx_ug_floor" : "spr_empty", false, -1]],
 +        scr_idle: "scr_slot_h_gnx_ug_idle",
 +        scr_h: ["scr_slot_h_gnx_ug_start", "scr_slot_h_gnx_ug_loop", "scr_slot_h_gnx_ug_ej", "scr_slot_h_gnx_ug_birth", "scr_slot_h_gnx_ug_milk"],
 +        scr_draw: "scr_draw_slot_gnx",
@@ -9147,7 +9182,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    if (variable_struct_exists(arg0, "human_spr") && is_struct(arg0.human_spr))
 +    {
 +        if (!variable_struct_exists(arg0.human_spr, "base_body"))
-+            arg0.human_spr.base_body = "big";
++            arg0.human_spr.base_body = _big ? "big" : "standard";
 +        
 +        // fixed sprites draw the same captive for every class, so the cell should name its class
 +        if (variable_struct_exists(arg0.human_spr, "mode") && arg0.human_spr.mode == "fixed" && !variable_struct_exists(_p, "required_class"))
@@ -14770,7 +14805,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7641 @@
+@@ -0,0 +1,7648 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -16534,7 +16569,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    var _scr_draw = gnx_resolve_script(_phys.scr_draw);
 +    var _sp_spr_raw = gnx_opt(_phys, "sp_spr", -1);
 +    var _sp_spr = gnx_resolve_layer_sprite(_sp_spr_raw, _sprites_dict, _base_dir);
-+    var _walls = gnx_cell_walls(_sprites_dict, _base_dir, _hspr_cat);
++    var _walls = gnx_cell_walls(_sprites_dict, _base_dir, gnx_cell_wall_cat(arg0, _hspr_cat));
 +    var _spr_wall = _walls[0];
 +    var _spr_wall2 = _walls[1];
 +
@@ -16542,6 +16577,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    {
 +        h_type: _h,
 +        slot_type: gnx_opt(arg0, "slot_type", 0),
++        gnx_ug_slot: gnx_opt(arg0, "gnx_ug_slot", 1),  // F87: the slot size an underground cell is built on
 +        name: _cn,
 +        gnx_price: gnx_opt(arg0, "price", 100),
 +        gnx_code_text: gnx_opt(arg0, "code_text", -1),
@@ -16878,6 +16914,12 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    }
 +
 +    return true;
++}
++
++// F87: the category gnx_cell_walls reads for cell JSON arg0: GNX's own pit walls only go to big underground cells
++function gnx_cell_wall_cat(arg0, arg1)
++{
++    return (gnx_opt(arg0, "gnx_ug_slot", 1) == 1) ? arg1 : "";
 +}
 +
 +// scr_gnx_register_cell: human_spr.base_body, else the body of the cell's kind
@@ -27105,7 +27147,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14021 @@
+@@ -0,0 +1,14035 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -29124,6 +29166,20 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +function gnx_scn_tool_btn_labels()
 +{
 +    return gnx_scn_type_labels(9002);
++}
++
++// F87, for {"assert": "fn"}: the width (image_xscale) of the first built cell of h_type arg0, -1 with none
++function gnx_scn_cell_width(arg0)
++{
++    var _w = -1;
++
++    with (obj_slot)
++    {
++        if (_w == -1 && variable_struct_exists(slot_data, "h_type") && slot_data.h_type == arg0)
++            _w = image_xscale;
++    }
++
++    return _w;
 +}
 +
 +// F82, for {"assert": "fn"}: the labels (guide_text) of the buttons of interact type arg0, by button number, the
@@ -80870,7 +80926,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_button.gml gml/gml_GlobalScript_s_slot_
      draw_sprite(spr_price_tag, 0, _x, _y);
      draw_sprite_ext(spr_price_tag_mid, 0, _x + 4, _y, text_length, image_yscale, image_angle, image_blend, image_alpha);
      draw_sprite(spr_price_tag, 1, _x + 4 + text_length, _y);
-@@ -159,3 +180,127 @@
+@@ -159,3 +180,130 @@
      Value_0,
      Value_18 = 18
  }
@@ -80916,9 +80972,12 @@ diff -uN gml_138/gml_GlobalScript_s_slot_button.gml gml/gml_GlobalScript_s_slot_
 +    if (array_contains(_u.xl_breed, arg0))
 +        return 6;
 +    
-+    // GNX-UG: underground cells are built on a big (77 px) slot
++    // GNX-UG: underground cells are built on a big (77 px) slot, F87: or the standard / XL one of their ug_size
 +    if (variable_struct_exists(_u, "ug_breed") && array_contains(_u.ug_breed, arg0))
-+        return 1;
++    {
++        var _c = ds_map_find_value(global.cell_registry, arg0);
++        return (is_struct(_c) && variable_struct_exists(_c, "gnx_ug_slot")) ? _c.gnx_ug_slot : 1;
++    }
 +    
 +    return -1;
 +}
@@ -80949,7 +81008,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_button.gml gml/gml_GlobalScript_s_slot_
 +            if (!gnx_is_mod_cell(_h) || array_contains(_out, _h) || gnx_cell_disabled(_h))
 +                continue;
 +
-+            if (a == 8 && !_xl_room)
++            if ((a == 8 || (a == 9 && gnx_custom_cell_slot_type(_h) == 6)) && !_xl_room)  // F87: an XL pit needs the room too
 +                continue;
 +
 +            array_push(_out, _h);
@@ -86979,7 +87038,7 @@ diff -uN gml_138/gml_GlobalScript_s_slot_draw.gml gml/gml_GlobalScript_s_slot_dr
 +                // under the floor band, so draw them again on top (only those in this cell's pit:
 +                // x across the 77 px cell, y from the floor tile down to the cell bottom)
 +                var _fx_x0 = x - 4;
-+                var _fx_x1 = x + 81;
++                var _fx_x1 = x + image_xscale + 4;  // F87: the cell's width (77, or 45 / 150 for other pit sizes)
 +                var _fx_y0 = y - 1;
 +                var _fx_y1 = y + _c.physical.gnx_ug_depth + 4;
 +

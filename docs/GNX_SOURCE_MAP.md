@@ -9,11 +9,11 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | File | What it holds | Functions | Lines |
 |---|---|---|---|
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 73 | 2484 |
-| `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 252 | 8272 |
-| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 194 | 7642 |
+| `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 254 | 8307 |
+| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 195 | 7649 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 110 | 3195 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 42 | 1489 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 649 | 14022 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 650 | 14036 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 80 | 2134 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3700 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
@@ -263,6 +263,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cell_type_sprs_replay` | `s_gnx_content.gml` |
 | `gnx_cell_uid` | `s_gnx_nest.gml` |
 | `gnx_cell_unlocked` | `s_gnx_content.gml` |
+| `gnx_cell_wall_cat` | `s_gnx_content.gml` |
 | `gnx_cell_walls` | `s_gnx_content.gml` |
 | `gnx_celldisable_add` | `s_gnx_mods.gml` |
 | `gnx_celldisable_error` | `s_gnx_mods.gml` |
@@ -1049,6 +1050,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_cell_sprite_file` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_stray_mons` | `s_gnx_harness.gml` |
 | `gnx_scn_cell_text` | `s_gnx_harness.gml` |
+| `gnx_scn_cell_width` | `s_gnx_harness.gml` |
 | `gnx_scn_clear_notis` | `s_gnx_harness.gml` |
 | `gnx_scn_click` | `s_gnx_harness.gml` |
 | `gnx_scn_click_title` | `s_gnx_harness.gml` |
@@ -1819,7 +1821,9 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_ug_fill_defaults` | `s_gnx_cells.gml` |
 | `gnx_ug_floor_offsets` | `s_gnx_cells.gml` |
 | `gnx_ug_load_assets` | `s_gnx_cells.gml` |
+| `gnx_ug_own_art_check` | `s_gnx_cells.gml` |
 | `gnx_ug_ref_problem` | `s_gnx_cells.gml` |
+| `gnx_ug_size_parse` | `s_gnx_cells.gml` |
 | `gnx_ug_slot_at` | `s_gnx_cells.gml` |
 | `gnx_ug_strips_check` | `s_gnx_cells.gml` |
 | `gnx_ug_strips_check_file` | `s_gnx_cells.gml` |

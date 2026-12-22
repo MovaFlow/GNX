@@ -205,6 +205,7 @@ cell = obj({
     "sprite_variants": {"$ref": C + "sprite_variants"},
     "food_every": {"type": "object", "description": "Food every that many frames of game time while the cell is built, like R.SHRINE (guide 9.10).", "properties": {"frames": {"type": "integer", "minimum": 60}, "amount": {"type": "integer"}}, "required": ["frames"], "additionalProperties": False},
     "like": {"enum": ["DRINK"], "description": "The game's drink code treats the cell as DRINK (standard-size cells only; guide 9.10)."},
+    "ug_size": {"enum": ["standard", "big", "xl"], "description": "Underground cells (ug_breed): the cell size, default big; standard and XL bring their own wall, floor and tentacle (guide 24.8)."},
     "loop_base_weight": {"type": "number", "minimum": 0, "description": "How often the cell's own loop art is picked against its loop_variants; 0 = always a variant."},
     "sfx_type": d(S, "Sound type: \"bj\" (oral pools), \"none\" (no captive voice) or a sounds.json sfx_sets name (guide 18.5)."),
     "tent_spr": ART, "milk_spr": ART, "infant_spr": ART, "band_spr": ART,
