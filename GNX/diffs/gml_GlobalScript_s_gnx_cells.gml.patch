@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8444 @@
+@@ -0,0 +1,8527 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4508,7 +4508,7 @@
 +
 +    with (_sl)
 +    {
-+        if (gnx_seat_count() > 0 && _p >= 0 && _p < gnx_seat_count())
++        if (gnx_seat_count() > 0 && _p >= 0 && gnx_place_first_seat(_p) != -1)  // F63: a place some seat has
 +        {
 +            gnx_seat_init();
 +            var _pick = gnx_loop_var_pick(ds_map_find_value(global.cell_registry, slot_data.h_type));
@@ -4532,7 +4532,7 @@
 +
 +    with (arg1)
 +    {
-+        if (gnx_seat_count() > 0 && arg2 >= 0 && arg2 < gnx_seat_count())
++        if (gnx_seat_count() > 0 && arg2 >= 0 && gnx_place_first_seat(arg2) != -1)  // F63: a place some seat has
 +        {
 +            gnx_seat_init();
 +            _lv = gnx_seat_lv(gnx_place_first_seat(arg2));  // F92: place arg2's seat
@@ -4965,6 +4965,47 @@
 +}
 +
 +
++/// F63: runs in a cell with seats: the monster places of seat arg0 (her "places", else her one place)
++function gnx_seat_places(arg0)
++{
++    var _s = gnx_cell_seats(gnx_slot_h_type(id));
++    
++    // && = and: a seat of this cell with a places list
++    if (is_array(_s) && arg0 >= 0 && arg0 < array_length(_s) && variable_struct_exists(_s[arg0], "places"))
++        return _s[arg0].places;
++    
++    return [gnx_seat_place(arg0)];
++}
++
++
++/// F63: runs in a cell with seats: true when place arg1 is one of seat arg0's places
++function gnx_seat_has_place(arg0, arg1)
++{
++    return array_contains(gnx_seat_places(arg0), arg1);
++}
++
++
++/// F63: runs in a cell with seats: the place whose monster seat arg0's captive follows: the first of her places with a
++/// monster in it (so she goes on with another of her monsters when the first one left), else her first place
++function gnx_seat_lead(arg0)
++{
++    var _l = gnx_seat_places(arg0);
++    
++    // ! = not: no place states yet (the cell never had a monster)
++    if (!variable_struct_exists(slot_data, "gnx_pl") || !is_array(slot_data.gnx_pl))
++        return _l[0];
++    
++    for (var k = 0; k < array_length(_l); k++)
++    {
++        // != 0: a monster in that place
++        if (_l[k] < array_length(slot_data.gnx_pl) && slot_data.gnx_pl[_l[k]].st != 0)
++            return _l[k];
++    }
++    
++    return _l[0];
++}
++
++
 +/// F92: runs in a cell with seats: the seats of place arg0 that hold a captive, in seat order
 +function gnx_place_seats(arg0)
 +{
@@ -4972,7 +5013,7 @@
 +
 +    for (var s = 0; s < gnx_seat_count(); s++)
 +    {
-+        if (gnx_seat_place(s) == arg0 && is_struct(gnx_seat_unit(s)))
++        if (gnx_seat_has_place(s, arg0) && is_struct(gnx_seat_unit(s)))
 +            array_push(_out, s);
 +    }
 +
@@ -4985,7 +5026,7 @@
 +function gnx_place_seat(arg0)
 +{
 +    // && = and: the seat in unit_data is of this place and holds a captive
-+    if (gnx_seat_place(slot_data.gnx_seat_at) == arg0 && is_struct(unit_data))
++    if (gnx_seat_has_place(slot_data.gnx_seat_at, arg0) && is_struct(unit_data))
 +        return slot_data.gnx_seat_at;
 +
 +    var _l = gnx_place_seats(arg0);
@@ -4998,7 +5039,7 @@
 +{
 +    for (var s = 0; s < gnx_seat_count(); s++)
 +    {
-+        if (gnx_seat_place(s) == arg0)
++        if (gnx_seat_has_place(s, arg0))
 +            return s;
 +    }
 +
@@ -5400,19 +5441,27 @@
 +                var _s2 = slot_data.gnx_seat_at;
 +                var _u = unit_data;
 +                var _taken = gnx_places_taken(slot_data.max_mon_num);
-+                // F92: her place, and whether another captive shares it (its monster then stays with her)
-+                var _p2 = gnx_seat_place(_s2);
-+                var _kept = array_length(gnx_place_seats(_p2)) > 1;
++                // F92 / F63: each of her places whose monster no other captive keeps (a shared place keeps it)
++                var _pl2 = gnx_seat_places(_s2);
 +                
-+                // a monster in her place or on its way to it (< length: a place of this cell); ! = not
-+                if (!_kept && _p2 < array_length(_taken) && _taken[_p2])
++                for (var k = 0; k < array_length(_pl2); k++)
 +                {
-+                    slot_data.gnx_leave_place = _p2;
-+                    scr_unit_removal(false, false, true, false, -1);
++                    var _p2 = _pl2[k];
++                    
++                    // > 1: another captive shares that place
++                    if (array_length(gnx_place_seats(_p2)) > 1)
++                        continue;
++                    
++                    // a monster in her place or on its way to it (< length: a place of this cell)
++                    if (_p2 < array_length(_taken) && _taken[_p2])
++                    {
++                        slot_data.gnx_leave_place = _p2;
++                        scr_unit_removal(false, false, true, false, -1);
++                    }
++                    
++                    if (variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && _p2 < array_length(slot_data.gnx_pl))
++                        slot_data.gnx_pl[_p2] = gnx_places_blank();
 +                }
-+                
-+                if (!_kept && variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && _p2 < array_length(slot_data.gnx_pl))
-+                    slot_data.gnx_pl[_p2] = gnx_places_blank();
 +                
 +                unit_data = -1;
 +                slot_data.gnx_seat_v[_s2] = gnx_seat_v_blank();
@@ -5468,7 +5517,8 @@
 +    for (var p = 0; p < array_length(arg0); p++)
 +    {
 +        // || = or: taken, or (place p < number of seats) its seat is empty
-+        _out[p] = arg0[p] || (p < _n && !gnx_place_wants_mon(p));
++        // F63: every place belongs to a seat (a captive may have several), so each is free only while it wants one
++        _out[p] = arg0[p] || !gnx_place_wants_mon(p);
 +    }
 +    
 +    return _out;
@@ -5482,7 +5532,7 @@
 +    for (var s = 0; s < gnx_seat_count(); s++)
 +    {
 +        // == : her place; && = and; ! = not
-+        if (gnx_seat_place(s) == arg0 && is_struct(gnx_seat_unit(s)) && !gnx_seat_tent_block(s))
++        if (gnx_seat_has_place(s, arg0) && is_struct(gnx_seat_unit(s)) && !gnx_seat_tent_block(s))
 +            return true;
 +    }
 +    
@@ -5774,7 +5824,7 @@
 +    var _of = arg2[3];
 +    var _sqk = arg2[4];
 +    
-+    var _p = gnx_seat_place(s);  // F92: the place she shares with its monster
++    var _p = gnx_seat_lead(s);  // F92 / F63: the place of the monster she follows
 +    var _m = (_p < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[_p] : -1;
 +    // F92: the first seat of a shared place plays its slap, once for its one monster
 +    var _lead = gnx_place_seat(_p) == s;
@@ -5843,12 +5893,20 @@
 +    // the loop frame a squirt comes on: vanilla's frame 2 of 5, moved to the loop strip
 +    var _sqk = gnx_places_key(2, arg1);
 +    
++    // F92 / F63: the places in the loop that some captive follows, each once (a shared monster counts once, a second
++    // monster on one captive does not count)
++    var _seen = array_create(max(1, arg0), false);
++    
 +    for (var s = 0; s < _n; s++)
 +    {
++        var _lp = gnx_seat_lead(s);
++        
 +        // || = or: slow loop (2) or fast loop (3)
-+        // F92: counted by place, so seats that share a monster count it once (s is a place here)
-+        if (s < arg0 && s < array_length(slot_data.gnx_pl) && (slot_data.gnx_pl[s].st == 2 || slot_data.gnx_pl[s].st == 3))
++        if (is_struct(gnx_seat_unit(s)) && _lp < arg0 && _lp < array_length(slot_data.gnx_pl) && !_seen[_lp] && (slot_data.gnx_pl[_lp].st == 2 || slot_data.gnx_pl[_lp].st == 3))
++        {
++            _seen[_lp] = true;
 +            _loops++;
++        }
 +    }
 +    
 +    for (var s = 0; s < _n; s++)
@@ -5869,7 +5927,7 @@
 +        }
 +        
 +        // ? : the state of her place, 0 (nobody) when the cell has fewer places (F92: her place may be shared)
-+        var _ps = gnx_seat_place(s);
++        var _ps = gnx_seat_lead(s);  // F63: the monster she follows
 +        var _st = (_ps < arg0) ? slot_data.gnx_pl[_ps].st : 0;
 +        
 +        if (_st == 0)
@@ -6018,11 +6076,13 @@
 +/// seat whose tentacles stopped (F58: the monsters go when she rests)
 +function gnx_seat_place_out(arg0)
 +{
-+    if (gnx_seat_count() <= 0 || arg0 >= gnx_seat_count())
++    if (gnx_seat_count() <= 0)
 +        return false;
 +
 +    gnx_seat_init();
-+    return gnx_seat_tent_block(arg0);
++    // F63: the seat of place arg0 (a tentacle seat has one place of her own, but it may not be her seat number)
++    var _ts = gnx_place_first_seat(arg0);
++    return _ts != -1 && gnx_seat_tent_block(_ts);
 +}
 +
 +
@@ -6044,7 +6104,8 @@
 +    for (var s = 0; s < gnx_seat_count(); s++)
 +    {
 +        var _u = gnx_seat_unit(s);
-+        var _m = (s < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[s] : -1;
++        var _tp = gnx_seat_place(s);  // F63: her place
++        var _m = (_tp < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[_tp] : -1;
 +
 +        if (is_struct(_u) && _u.preg != -1 && gnx_seat_is_tent(s) && !(_m != -1 && gnx_is_live_inst(_m)))
 +            return s;
@@ -6078,8 +6139,9 @@
 +    _v.i = 0;
 +    // || = or: its monster is in the loop (2) or the fast loop (3)
 +    // ? : the state of her place (none while the cell idles: arg2 0)
-+    var _st = (s < arg2 && variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && s < array_length(slot_data.gnx_pl)) ? slot_data.gnx_pl[s].st : 0;
-+    var _m = (s < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[s] : -1;
++    var _tp = gnx_seat_place(s);  // F63: her place (not always her seat number)
++    var _st = (_tp < arg2 && variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && _tp < array_length(slot_data.gnx_pl)) ? slot_data.gnx_pl[_tp].st : 0;
++    var _m = (_tp < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[_tp] : -1;
 +
 +    if ((_st == 2 || _st == 3) && _m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && is_struct(_m.mon_data.spr_data))
 +    {
@@ -6247,6 +6309,10 @@
 +    var _main = (array_length(_ss) > 0) ? _ss[0] : gnx_place_first_seat(arg0);
 +    var _preg = gnx_seat_preg_pick(_ss);
 +    
++    // F63: a captive with several monsters gets pregnant only from the places in her preg_places
++    for (var k = 0; k < array_length(_ss); k++)
++        _preg[k] = _preg[k] && gnx_seat_preg_place_ok(_ss[k], arg0);
++    
 +    // F92: the others of a shared place are paid first, each with her own pregnancy roll as shared_preg allows
 +    for (var k = 1; k < array_length(_ss); k++)
 +    {
@@ -6294,6 +6360,20 @@
 +    
 +    if (is_array(_seats) && _seats[arg0].sp_x != -1)
 +        _v.sp_st = 0;
++}
++
++
++/// F63: runs in a cell with seats: true when the monster of place arg1 may make seat arg0's captive pregnant (her
++/// preg_places; without it every place of hers may)
++function gnx_seat_preg_place_ok(arg0, arg1)
++{
++    var _s = gnx_cell_seats(gnx_slot_h_type(id));
++    
++    // ! = not: no seats, or no preg_places for her (undefined)
++    if (!is_array(_s) || arg0 < 0 || arg0 >= array_length(_s) || !variable_struct_exists(_s[arg0], "preg_places") || !is_array(_s[arg0].preg_places))
++        return true;
++    
++    return array_contains(_s[arg0].preg_places, arg1);
 +}
 +
 +
@@ -6395,7 +6475,7 @@
 +        with (_sl)
 +        {
 +            // && = and: a cell with seats and a captive in that place's seat
-+            if (gnx_seat_count() > 0 && _pn >= 0 && _pn < gnx_seat_count())
++            if (gnx_seat_count() > 0 && _pn >= 0 && gnx_place_first_seat(_pn) != -1)  // F63: a place some seat has
 +            {
 +                gnx_seat_init();
 +                
@@ -6581,7 +6661,7 @@
 +    
 +    var _u = gnx_seat_unit(arg0);
 +    var _v = slot_data.gnx_seat_v[arg0];
-+    var _tp = gnx_seat_place(arg0);  // F92: her place
++    var _tp = gnx_seat_lead(arg0);  // F92 / F63: the monster she follows
 +    var _m = (is_array(slot_data.mon_placement) && _tp < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[_tp] : -1;
 +    // ? : the type of the monster in or coming to her place, else -1
 +    var _mt = (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data)) ? _m.mon_data.mon_type : -1;
@@ -7015,7 +7095,7 @@
 +        with (_sl)
 +        {
 +            // && = and: a cell with seats and a place that is a seat
-+            if (gnx_seat_count() > 0 && _pn >= 0 && _pn < gnx_seat_count())
++            if (gnx_seat_count() > 0 && _pn >= 0 && gnx_place_first_seat(_pn) != -1)  // F63: a place some seat has
 +            {
 +                gnx_seat_init();
 +                // F92: the seat of its place stands for the place (-1: none holds a captive, her own seat then)
@@ -7043,9 +7123,12 @@
 +    {
 +        // the seat's look is a struct, so this changes the one kept in slot_data; F92: every seat of its place
 +        // shows the overlays of their one monster
++        // F63: a second monster on her (not her first place) keeps no overlays: they are her first monster's
++        var _mp = arg0.mon_data.placement_num;
++        
 +        for (var s = 0; s < gnx_seat_count(); s++)
 +        {
-+            if (gnx_seat_place(s) == gnx_seat_place(arg1))
++            if (gnx_seat_place(s) == _mp)
 +                slot_data.gnx_seat_v[s].te = [slot_data.spr_touch, slot_data.spr_enter];
 +        }
 +    }
@@ -7316,7 +7399,7 @@
 +            continue;
 +        
 +        // the state of her place: 0 = no monster there
-+        var _up = gnx_seat_place(s);  // F92: her place
++        var _up = gnx_seat_lead(s);  // F92 / F63: the monster she follows (0 = none in any of her places)
 +        var _st = (variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && _up < array_length(slot_data.gnx_pl)) ? slot_data.gnx_pl[_up].st : 0;
 +        
 +        // || = or: another seat, or the one in unit_data while a scene runs

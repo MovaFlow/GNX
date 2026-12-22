@@ -59,6 +59,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 | Cell sound types: `"sfx_type": "none"` (no voice) and your own sound sets (`sfx_sets` in sounds.json) | [18.5](#185-cell-sound-types-sfx_type) |
 | Breed and birth counter on every captive (`BRED n  BIRTHS n` in her hover window) | [14.3.1](#1431-breeding-keys-always_preg-birth_class_by_father-birth_count-milk_by_father) |
 | One monster for several captives: seat key `place`, `physical.shared_preg` | [11.6.1](#1161-one-monster-for-several-captives-place) |
+| Several monsters on one captive: seat keys `places`, `preg_places` | [11.6.2](#1162-several-monsters-on-one-captive-places) |
 
 ## New stuff (GNX 1.6.1)
 
@@ -3277,7 +3278,8 @@ This example is an XL cell for two Liliths, each with her own ogre. Each seat ha
 | `sq_x`, `sq_y` | Her squirt during her loop and when her monster's ejaculation begins, as a cell's ([9.8](#98-fluid-effects-sp_spr-sq_-sp_)); `-1` = none. `sq_y` is one number or `[normal, anal]`. | number, number or list | `-1` |
 | `sp_x`, `sp_y` | Her splash after a scene that paid, and its drips; `-1` = none. Needs the cell's `physical.sp_spr`. | number, number or list | `-1` |
 | `sp_anim_x`, `sp_anim_y` | Pixels her splash moves per frame of hers. | number | `0` |
-| `place` | The monster place she plays with (next release). Seats with the same `place` share its one monster ([11.6.1](#1161-one-monster-for-several-captives-place)). | number | her own number (0, 1, 2) |
+| `place` | The monster place she plays with (next release). Seats with the same `place` share its one monster ([11.6.1](#1161-one-monster-for-several-captives-place)). | number | the next place |
+| `places`, `preg_places` | Several monster places for her alone, the first one leading, and which of them can make her pregnant (next release, [11.6.2](#1162-several-monsters-on-one-captive-places)). | list of numbers | none (one place); all of hers |
 | `tent_loop`, `tent_ej` | A **tentacle seat**: her own tentacles, drawn over her loop and ejaculation art while they play (below). `frames.loop` frames each; `tent_ej` defaults to `tent_loop`. Either seat kind (strips or `human_spr`). | sprite | none |
 
 **A seat's human_spr**
@@ -3350,7 +3352,7 @@ Each value is a `gnx:` key or a game sprite. A strip of one frame is a still ima
 
 **Limits** (as of 1.6)
 
-- **One monster for each captive, or one for several.** Each seat plays with the monster of its place and takes its phase and frame from it. By default each seat has a place of her own; with `place` several seats share one monster ([11.6.1](#1161-one-monster-for-several-captives-place)). A captive with two monsters at once (three captives with four ogres, say) cannot be made; `max_mon_num` 4 with three seats is the mod error above, and the cell is not registered.
+- **Monsters and captives.** Each seat plays with the monster of its place and takes its phase and frame from it. By default each seat has a place of her own; with `place` several seats share one monster ([11.6.1](#1161-one-monster-for-several-captives-place)), with `places` one captive has several ([11.6.2](#1162-several-monsters-on-one-captive-places)). A cell has at most 3 monster places in all (three captives with four ogres cannot be made).
 - **What does work:** different monsters per place. Each place of `mon_placements` can list several types, and each call picks one of them: `"mon_placements": [[3], [0, 1], [0, 1]]` (with `"mon_types": [0, 1, 3]`) gives the first captive an ogre and the other two a goblin or a hobgoblin. `monster_art` then needs a `placement` block for each type at each place it can come to, with the frame counts of that place's captive.
 - `check_mod.py` does not check that `max_mon_num` equals the number of places the seats use; the game does when it loads the mod (`[GNX] ERROR: Cell '<name>': physical.prisoners has 3 captives on 3 monster place(s), so max_mon_num must be 3 (one monster per place); ignored`).
 
@@ -3378,7 +3380,7 @@ New in the next release. A seat's `place` names the monster place she plays with
 }
 ```
 
-- **The places** start at 0, and each seat takes the place of the seat before her or the next one: `[0, 0]` (two captives, one monster), `[0, 0, 1]` or `[0, 1, 1]` (three captives, two monsters), `[0, 0, 0]` (three captives, one monster). Without `place` a seat takes the next place, as before.
+- **The places** start at 0, and each seat takes the place of the seat before her or the next one: `[0, 0]` (two captives, one monster), `[0, 0, 1]` or `[0, 1, 1]` (three captives, two monsters), `[0, 0, 0]` (three captives, one monster). Without `place` a seat takes the next place, as before. A place in another seat's `places` list ([11.6.2](#1162-several-monsters-on-one-captive-places)) cannot be shared.
 - **The monster** comes as soon as one captive of its place is in her seat. A captive who comes in while it plays joins its scene at once. Taken out while another captive of the place stays, she goes alone and the monster stays with the other one.
 - **When it leaves,** every captive of its place is paid (each one's gold and mood, as a pair of its own). `physical.shared_preg` decides who may get pregnant: `"each"` (the default: every one of them rolls, as with a monster of her own), `"one"` (one of them, picked at random, rolls) or `"none"` (nobody). It only matters for a place with two or more captives in it; a captive alone in her place always rolls.
 - **Its art** (`monster_art`, its overlays, its loop variant pick) is set once, with the first captive of its place; every captive of the place shows its touch and enter overlays and plays the same loop variant. `loop_solo` plays while it is the only monster in its loop, however many captives it has. The slap sound plays once per frame for the place.
@@ -3386,6 +3388,32 @@ New in the next release. A seat's `place` names the monster place she plays with
 - `remove_spent` checks only the first captive of the place when its monster leaves.
 
 > **When** a `place` is not a whole number, is below the place of the seat before, or skips a place, it is a mod error and the cell is not registered (`Cell '<name>': physical.prisoners[1]: place must be 0 (the place of the seat before) or 1 (it is 2); the prisoners are ignored`). So is a tentacle seat that shares its place. A `shared_preg` other than the three words is a mod error and `"each"` is used.
+
+#### 11.6.2 Several monsters on one captive (places)
+
+New in the next release. A seat's `places` lists several monster places for her alone: one monster comes to each, and all of them play with her at the same time. She follows the **first** of her places that has a monster in it: her phase and frame are that monster's, and the others play their own strips on their own clocks, drawn over her (their art is in the `placement` blocks of `monster_art`, [10.9](#109-monster_art-reference)). When her first monster leaves while another still plays, she goes on with the next one.
+
+```json
+"physical": {
+  "max_mon_num": 3,
+  "mon_placements": [[3], [0, 1], [3]],
+  "scr_h": ["scr_slot_h_gnx_places"],
+  "prisoners": [
+    { "places": [0, 1], "preg_places": [0], "idle": "gnx:a_idle", "loop": "gnx:a_loop" },
+    { "idle": "gnx:b_idle", "loop": "gnx:b_loop" }
+  ]
+}
+```
+
+Here the first captive has an ogre (place 0) and a goblin or hobgoblin (place 1); the second captive has the ogre of place 2.
+
+- **The places** of a `places` list are the next ones in order, after the places of the seats before her: `[0, 1]` for the first seat, then the next seat takes place 2. Nobody shares them. A seat has `place` or `places`, not both. A cell has at most 3 places in all.
+- **Each monster pays** when it leaves (gold and mood, as a pair of its own). `preg_places` lists the places whose monster can make her pregnant: `[0]` only the first, `[]` none. Without it every one of her monsters can. A place in `preg_places` that is not one of hers is a mod error and left out.
+- **Her art** (`human_spr`, `by_mon_type`) follows the monster she follows. Her touch and enter overlays are her first place's monster's; the others draw none on her. She plays `loop_solo` while no other captive's monster is in its loop: her own second monster does not count as another pair.
+- **Taken out** while another captive stays, she ends the scenes of all her monsters.
+- A tentacle seat (`tent_loop`) keeps one place of her own: `places` there is a mod error.
+
+> **When** `places` is not a list of the next places in order, a seat has both `place` and `places`, another seat shares a place of a `places` list, or the places go past 2, it is a mod error and the cell is not registered (`Cell '<name>': physical.prisoners[0]: places must be the next places in order, [0, 1] here (...); the prisoners are ignored`).
 
 
 ---

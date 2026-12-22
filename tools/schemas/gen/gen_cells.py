@@ -130,14 +130,16 @@ physical = obj({
     "remove_bosses": B,
     "shared_preg": {"enum": ["each", "one", "none"], "description": "In a cell whose seats share a monster place (guide 11.6.1, next release): who may get pregnant when that monster leaves: each captive of its place (default), one of them at random, or none."},
     "prisoners": {"type": "array", "minItems": 2, "maxItems": 3,
-                  "description": "Several captives in this cell (guide 11.6, new in 1.6): one object per seat; seat n plays with the monster of place n, or of its place key. Needs scr_h [\"scr_slot_h_gnx_places\"] and max_mon_num = the number of places the seats use.",
+                  "description": "Several captives in this cell (guide 11.6, new in 1.6): one object per seat; seat n plays with the monster of place n, or of its place key (or of each of its places). Needs scr_h [\"scr_slot_h_gnx_places\"] and max_mon_num = the number of places the seats use.",
                   "items": {"type": "object", "properties": dict(
                       {k: SPR for k in ("idle", "start", "loop", "loop_solo", "ej", "idle_start", "start_loop", "loop_ej", "ej_end")},
                       human_spr={"type": "object", "description": "Her own captive tables, as a cell's human_spr (fixed or class_map), plus phase_loop_solo and phase_ej_end."},
                       sq_x=N, sq_y={"type": "array", "items": N}, sp_x=N, sp_y={"type": "array", "items": N}, sp_anim_x=N, sp_anim_y=N,
                       tent_loop=dict(SPR, description="A tentacle seat (guide 11.6): her own tentacles, drawn over her loop art while they play; frames.loop frames."),
                       tent_ej=dict(SPR, description="Her tentacles' ejaculation (default tent_loop); frames.loop frames."),
-                      place={"type": "integer", "minimum": 0, "maximum": 2, "description": "The monster place she plays with (guide 11.6.1, next release); default her own number. Seats with the same place share its one monster; each seat takes the place of the seat before her or the next one."}),
+                      place={"type": "integer", "minimum": 0, "maximum": 2, "description": "The monster place she plays with (guide 11.6.1, next release); default her own number. Seats with the same place share its one monster; each seat takes the place of the seat before her or the next one."},
+                      places={"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 2}, "minItems": 1, "description": "Several monster places for her alone (guide 11.6.2, next release): the next places in order, nobody shares them; she follows the first one with a monster in it. Not with place."},
+                      preg_places={"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 2}, "description": "Which of her places' monsters can make her pregnant (guide 11.6.2, next release); default all, [] none."}),
                       "patternProperties": {"^_": {}}, "additionalProperties": False}},
 }, "How the cell behaves (guide 9).")
 
