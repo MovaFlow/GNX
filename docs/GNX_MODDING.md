@@ -6137,7 +6137,7 @@ Every key the cell writes itself stays as written.
 
 - **Floors move.** A floor with an underground cell gets a band `underground + underground_gap − 32` px deeper than vanilla (32 px is the vanilla space between the floor line and the next ceiling): 75 + 5 gives 48 px, so that floor is 188 px tall instead of 140. When such a cell is built the floors below move down, with their cells, props and monsters; when it is removed they move back up. Floors without one keep 140 px. Saves keep the layout.
 - **The band** must be as tall as the floor tile plus the extra band: 28 + 48 = 76 px. The first underground cell with `band_spr` sets it for all such floors. A shorter band leaves a gap and the log says `[GNX-UG] the floor band is <h> px tall, a floor with <n> px extra needs <m> px (band_spr or gnx_ug_band.png); the rest stays uncovered`.
-- **The canvas.** All sprites of the cell share one canvas, and `yorig` is the number of pixels above the floor line: a 161 px canvas with a 75 px pit has `yorig` 86. The GNX walls are 77 × 184 px (109 px above the floor line, up to the ceiling; `yorig` 109).
+- **The canvas.** All sprites of the cell share one canvas, and `yorig` is the number of pixels above the floor line: a 161 px canvas with a 75 px pit has `yorig` 86. The GNX walls: the first is 77 × 183 px (108 px above the floor line, up to the ceiling), the second 77 × 161 px (86 px above, a lower wall). GNX puts the bottom 75 px of each below the floor line, whatever its height; for your own wall in `sprites.wall`, give `yorig` = its height − 75 (108 for a 183 px wall).
 - **Drawing.** The cell is drawn as usual, then its part below the floor line again, over the floor band. Use `scr_draw_slot_gnx`: other draw scripts are not drawn below the floor line. A rotated layer (a hand with an angle) is not drawn below the floor line either; the log says so once per sprite.
 - Clicking and the hover highlight use the part above the floor line, as in other cells.
 - The log shows the setup: `[GNX-UG] WITCH PIT: underground=75 gap=5 -> floor band +48 px where built`, and `[GNX-UG] floor bands now: <list>` when the floors move.
@@ -6275,7 +6275,7 @@ How a milk strip plays:
     "layers": [[0, "gnx:pit_floor", false, -1], [8, -1, false, -1, false], [6, -1, false, -1, false], [10, -1, -2, -1, false, -1], [20, "gnx:pit_tent", false, -1]]
   },
   "sprites": {
-    "wall": { "strip": "strips/pit_wall.png", "frames": 1, "xorig": 0, "yorig": 109 }
+    "wall": { "strip": "strips/pit_wall.png", "frames": 1, "xorig": 0, "yorig": 108 }
   }
 }
 ```
