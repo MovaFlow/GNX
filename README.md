@@ -14,7 +14,7 @@ GNX is a mod layer patched into `data.win` that lets you add custom content via 
 
 **Cells**  - custom dungeon cells with three sprite dispatch modes (`base+class` for clothing layers, `fixed` for cell-controlled sprites, `class_map` for per-class sprite dispatch), physical properties, class restrictions, birth mappings, and build-menu integration across all 8 categories. Multi-monster cells (2+ goblins per cell with per-slot species, offsets, and sprite overrides), locked cells gated behind quest rewards, and `by_class`/`by_mon_type` sprite overrides for fixed-mode cells. Own frame counts, intermissions, second walls and own ejaculation poses (`phase_3`) per cell; underground cells. Hash-based h_type assignment, automatic unlock migration on save load.
 
-**Quests & Dialogs**  - event-driven quest chains with dialog popups, portrait sprites, 20+ condition types, side effects, dialogs with their own music, and multiple trigger hooks (post-raid, cell-built, per-frame). Full save/load persistence.
+**Quests & Dialogs**  - event-driven quest chains with dialog popups, portrait sprites, 20+ condition types, side effects, dialogs with their own music, and multiple trigger hooks (post-raid, cell-built, per-frame). Full save/load persistence. Mods can also add pages to the in-game guide, in a MODS tab (`guide.json`).
 
 **Custom Monster Types**  - mods add their own monster, such as a wolf, next to goblins, hobgoblins, tentacles and ogres (`monsters.json`): own name, raid strength, food, speed, raid skills and art, behaving like the game monster it is `like` until told otherwise. Saves keep custom types by name, and SPAWN, the raid window and the travel selector page through any number of types.
 

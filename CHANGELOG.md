@@ -6,6 +6,7 @@
 
 - GNX intro at boot: after the Bad Color Palette and editor logos, the GNX logo fades in and spins for 3 seconds, then the menu opens.
 - Mod sets per save: loading a save made with other mods than are on now (missing ones, or extra ones such as a vanilla save while mods are on) offers MATCH, which turns on exactly the mods the save was made with, turns the others off and loads it. The MODS menu has ALL ON and ALL OFF. Asked for by Zapp3d (Mayor).
+- Mod pages in the in-game guide: a mod's `guide.json` (manifest key `guide`) adds buttons to a new MODS tab of the guide; each opens its pages in the dialogue box, with a speaker and portrait. Asked for by PJ.
 - Dialogue log: settings > DEBUG > DIALOGUE lists the dialogues seen in the save (story, tutorial, bosses, mod quests), newest first, and plays one again in the dialogue box without completing or firing anything. Asked for by That_Pyra_Main.
 - Captive guide: settings > DEBUG > CAPTIVES lists the base game's classes and every mod's, each with her head, a `lore` text (new class key), the monster each type of father gives with her (`?` until it happened once) and the cells made for her. Asked for by Uzi, NoelProel, Grandmaster Of Ein and Thorgrom.
 - Cell sound types: a cell with `"sfx_type": "none"` plays no moans or orgasm clips, and `"sfx_type"` can name a sound set of your own (`sfx_sets` in sounds.json) whose `thrust`, `finish` and `slap` clips replace the moans, the orgasm clip and the slap sounds in that cell. Asked for by Pyrokine.

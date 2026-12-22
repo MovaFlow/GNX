@@ -13,19 +13,19 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 194 | 7642 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 110 | 3195 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 42 | 1489 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 647 | 14006 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 649 | 14022 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 80 | 2134 |
-| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3697 |
+| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3700 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2480 |
-| `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 94 | 2575 |
+| `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 104 | 2721 |
 | `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 69 | 2206 |
 | `s_gnx_sound.gml` | sounds.json, voices, sfx, ambience | 30 | 966 |
 | `s_gnx_tests.gml` | boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters | 67 | 2436 |
 | `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 87 | 2341 |
 | `s_gnx_travel.gml` | multi-map travel: maps, selector, carry, troops | 75 | 2681 |
 | `s_gnx_util.gml` | logging and small shared helpers | 33 | 656 |
-| `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3504 |
+| `s_initials.gml` | the game's start-up: vanilla `scr_create_initials` plus GNX's boot steps (registries, mod loading, tests) | 1 | 3505 |
 
 ## Every GNX function
 
@@ -486,6 +486,15 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_glow_wave` | `s_gnx_props.gml` |
 | `gnx_glow_where` | `s_gnx_props.gml` |
 | `gnx_gui_under_mouse` | `s_gnx_util.gml` |
+| `gnx_guide_create_page_button` | `s_gnx_quests.gml` |
+| `gnx_guide_create_tab` | `s_gnx_quests.gml` |
+| `gnx_guide_lines` | `s_gnx_quests.gml` |
+| `gnx_guide_mods_clear` | `s_gnx_quests.gml` |
+| `gnx_guide_mods_tab` | `s_gnx_quests.gml` |
+| `gnx_guide_open` | `s_gnx_quests.gml` |
+| `gnx_guide_render` | `s_gnx_quests.gml` |
+| `gnx_guide_show_mods` | `s_gnx_quests.gml` |
+| `gnx_guide_tab_gap` | `s_gnx_quests.gml` |
 | `gnx_hash_cell_id` | `s_gnx_content.gml` |
 | `gnx_hash_class_id` | `s_gnx_content.gml` |
 | `gnx_hash_prop_id` | `s_gnx_props.gml` |
@@ -1056,6 +1065,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_delete_cell` | `s_gnx_harness.gml` |
 | `gnx_scn_delete_left` | `s_gnx_harness.gml` |
 | `gnx_scn_dia_clear` | `s_gnx_harness.gml` |
+| `gnx_scn_dia_count` | `s_gnx_harness.gml` |
 | `gnx_scn_dia_log` | `s_gnx_harness.gml` |
 | `gnx_scn_dialog_portrait` | `s_gnx_harness.gml` |
 | `gnx_scn_door_window_icons` | `s_gnx_harness.gml` |
@@ -1497,6 +1507,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_troop_page` | `s_gnx_harness.gml` |
 | `gnx_scn_type_desync` | `s_gnx_harness.gml` |
 | `gnx_scn_type_ids` | `s_gnx_harness.gml` |
+| `gnx_scn_type_labels` | `s_gnx_harness.gml` |
 | `gnx_scn_type_lens` | `s_gnx_harness.gml` |
 | `gnx_scn_type_mood` | `s_gnx_harness.gml` |
 | `gnx_scn_type_num` | `s_gnx_harness.gml` |
@@ -1962,6 +1973,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `scr_gnx_load_classes` | `s_gnx_content.gml` |
 | `scr_gnx_load_confirm` | `s_gnx_mods.gml` |
 | `scr_gnx_load_deferred_map_mods` | `s_gnx_travel.gml` |
+| `scr_gnx_load_guide` | `s_gnx_quests.gml` |
 | `scr_gnx_load_items` | `s_gnx_items.gml` |
 | `scr_gnx_load_mod` | `s_gnx_mods.gml` |
 | `scr_gnx_load_mod_list` | `s_gnx_mods.gml` |

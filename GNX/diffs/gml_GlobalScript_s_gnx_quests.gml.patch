@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,2574 @@
+@@ -0,0 +1,2720 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -282,6 +282,152 @@
 +    }
 +
 +    return _trigger_count;
++}
++
++// F82: guide.json: a list of { "label", "pages": [{ "speaker", "portrait", "text" }] } shown in the guide's MODS tab.
++// A portrait is a number (a game portrait) or the name of a portrait of the mod's quests.json
++function scr_gnx_load_guide(arg0, arg1)
++{
++    var _r = gnx_read_json_report(global.gnx_mods_root + arg0 + "/" + arg1, "Mod '" + arg0 + "': guide file '" + arg1 + "' not found", "Mod '" + arg0 + "': " + arg1);
++
++    if (!_r[0])
++        exit;
++
++    if (!is_array(_r[1]))
++    {
++        gnx_report_mod_error("Mod '" + arg0 + "': " + arg1 + " must be a list of pages like [{ \"label\": \"WITCHES\", \"pages\": [{ \"speaker\": \"Morgana\", \"text\": \"...\" }] }]; left out");
++        exit;
++    }
++
++    for (var i = 0; i < array_length(_r[1]); i++)
++    {
++        var _e = _r[1][i];
++        var _lines = is_struct(_e) ? gnx_guide_lines(arg0, gnx_opt(_e, "pages", -1)) : -1;
++
++        if (!is_struct(_e) || !is_string(gnx_opt(_e, "label", -1)) || _e.label == "" || !is_array(_lines))
++        {
++            gnx_report_mod_error("Mod '" + arg0 + "': " + arg1 + " entry " + string(i + 1) + " needs a \"label\" text and \"pages\", a list of { \"speaker\", \"portrait\", \"text\" } with a text each; left out");
++            continue;
++        }
++
++        array_push(global.gnx_guide_pages, { mod_name: arg0, label: _e.label, lines: _lines });
++    }
++}
++
++// F82: the dialogue lines of guide pages arg1 of mod arg0 ({speaker, text, portrait_spr}), -1 when arg1 is no list of
++// pages with a text each
++function gnx_guide_lines(arg0, arg1)
++{
++    if (!is_array(arg1) || array_length(arg1) == 0)
++        return -1;
++
++    var _out = [];
++
++    for (var i = 0; i < array_length(arg1); i++)
++    {
++        var _p = arg1[i];
++
++        if (!is_struct(_p) || !is_string(gnx_opt(_p, "text", -1)))
++            return -1;
++
++        var _pt = gnx_opt(_p, "portrait", -1);
++        var _spr = is_string(_pt) ? ds_map_find_value(global.gnx_portraits, arg0 + "." + _pt) : _pt;
++        array_push(_out, { speaker: string(gnx_opt(_p, "speaker", "")), text: _p.text, portrait_spr: is_undefined(_spr) ? -1 : _spr });
++    }
++
++    return _out;
++}
++
++// F82: text script of a mod guide page (text_data.gnx_guide_lines), like scr_gnx_dialog_render
++function gnx_guide_render()
++{
++    var _l = text_data.gnx_guide_lines;
++
++    for (var i = 0; i < array_length(_l); i++)
++        scr_text(gnx_tr(_l[i].speaker), (_l[i].portrait_spr == -1) ? 4 : _l[i].portrait_spr, gnx_tr(_l[i].text));
++}
++
++// F82: opens mod guide page arg0 in the dialogue box (no notification, no next event)
++function gnx_guide_open(arg0)
++{
++    if (arg0 < 0 || arg0 >= array_length(global.gnx_guide_pages))
++        exit;
++
++    scr_create_textbox({ text_type: gnx_guide_render, noti_type: -1, event_after: -1, gnx_guide_lines: global.gnx_guide_pages[arg0].lines }, -1, obj_np);
++}
++
++// F82: the guide's tab spacing: 16 px with a MODS tab (four tabs above BACK), else the game's 18
++function gnx_guide_tab_gap()
++{
++    return (array_length(global.gnx_guide_pages) > 0) ? 16 : 18;
++}
++
++// F82: in the guide window (self), the MODS tab under the arg1 unlocked tabs, when a mod has guide pages
++function gnx_guide_mods_tab(arg0, arg1)
++{
++    gnx_guide_page = 0;
++
++    if (array_length(global.gnx_guide_pages) > 0)
++        scr_create_button(-98, 32 + (gnx_guide_tab_gap() * arg1), arg0 - 1, spr_button_guide, 9090, id, gnx_guide_create_tab, -1, scr_draw_guide_button, 0, 0);
++}
++
++function gnx_guide_create_tab()
++{
++    scr_create_option_button();
++    spr_sel = spr_button_guide_sel;
++    switch_type = false;
++    fail_shake = false;
++    guide_text = gnx_tr("MODS");
++}
++
++function gnx_guide_create_page_button()
++{
++    scr_create_option_button();
++    spr_sel = spr_button_guide_sel;
++    fail_shake = false;
++    guide_text = (button_num < array_length(global.gnx_guide_pages)) ? global.gnx_guide_pages[button_num].label : "";
++}
++
++// F82: removes the MODS tab's page buttons and arrows; arg0 true = its tab shows as the open one, false = not
++function gnx_guide_mods_clear(arg0)
++{
++    with (obj_button)
++    {
++        if (interact_type == 9091 || interact_type == 9092)
++            instance_destroy();
++        else if (interact_type == 9090)
++            image_index = arg0 ? 1 : 0;
++    }
++}
++
++// F82: the MODS tab open in guide window arg0 on page arg1 (wraps): up to 12 buttons, or 10 a page and the arrows
++// in the last row when there are more; the game's tabs show as not open
++function gnx_guide_show_mods(arg0, arg1)
++{
++    var _n = array_length(global.gnx_guide_pages);
++    var _per = (_n > 12) ? 10 : 12;
++    var _pages = max(1, ceil(_n / _per));
++    var _pg = ((arg1 mod _pages) + _pages) mod _pages;
++
++    with (obj_button)
++    {
++        if (interact_type == 55)
++            instance_destroy();
++        else if (interact_type == 54 && button_num != 3)
++            image_index = button_num * 2;
++    }
++
++    gnx_guide_mods_clear(true);
++
++    with (arg0)
++    {
++        gnx_guide_page = _pg;
++        var _start = _pg * _per;
++        scr_create_button_layout(-38, 12, depth - 1, min(_n - _start, _per), 2, 53, 17, _start, spr_button_guide, 9091, id, false, gnx_guide_create_page_button, -1, scr_gnx_draw_tool_button);
++
++        if (_pages > 1)
++            scr_create_button_layout(15, 12 + (17 * 5) + 2, depth - 1, 2, 2, 8, 0, 0, spr_button_arrow, 9092, id, false, scr_gnx_create_tool_page_button, -1, scr_draw_hover_button);
++    }
 +}
 +
 +// an event's dialog lines get their portrait sprite

@@ -24,7 +24,7 @@ from pathlib import Path, PurePosixPath
 SCHEMA_DIR = Path(__file__).resolve().parent / "schemas"
 
 # manifest key -> schema name
-DATA_KEYS = ["classes", "cells", "quests", "tools", "sounds", "props", "items", "raids", "monsters"]
+DATA_KEYS = ["classes", "cells", "quests", "tools", "sounds", "props", "items", "raids", "monsters", "guide"]
 
 
 def load_json(path: Path):

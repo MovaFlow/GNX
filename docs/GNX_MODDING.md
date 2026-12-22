@@ -40,6 +40,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 - [27. Raid stages (raids.json)](#27-raid-stages-raidsjson)
 - [28. Custom monster types (monsters.json)](#28-custom-monster-types-monstersjson)
 - [29. Cell triggers: reacting to events](#29-cell-triggers-reacting-to-events)
+- [30. Guide pages (guide.json)](#30-guide-pages-guidejson)
 - [Appendix A. Vanilla IDs and cell list](#appendix-a-vanilla-ids-and-cell-list)
 - [Appendix B. Troubleshooting](#appendix-b-troubleshooting)
 - [Appendix C. Old monster keys](#appendix-c-old-monster-keys)
@@ -51,6 +52,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 | Worker cells: `worker`, triggers `on_work_start`, `on_work` | [29.8](#298-worker-cells-monsters-that-work-in-a-cell) |
 | MATCH on the load page (the mods a save was made with), ALL ON / ALL OFF in the MODS menu | [4.5](#45-requires-and-the-mods-menu) |
 | Raid loot that drops again every time: `repeat`, `chance` | [25.2](#252-raid-loot) |
+| Your own pages in the in-game guide: a MODS tab (`guide.json`) | [30](#30-guide-pages-guidejson) |
 | DIALOGUE log (settings > DEBUG): every dialogue seen in the save, replayed in the dialogue box | [17.3](#173-built-in-menus-spawn-and-gnx-debug) |
 | CAPTIVES guide (settings > DEBUG): every class with her births and own cells; class key `lore` | [17.3](#173-built-in-menus-spawn-and-gnx-debug) |
 | Cell sound types: `"sfx_type": "none"` (no voice) and your own sound sets (`sfx_sets` in sounds.json) | [18.5](#185-cell-sound-types-sfx_type) |
@@ -640,7 +642,7 @@ Loading runs in **three phases**, alphabetical inside each:
 
 1. the translations in `lang/` ([4.6](#46-translations-lang)), save state from the manifest ([4.3](#43-save_state)), the atlas and the `classes` file of **every** mod;
 2. the `cells` and `items` files of every mod;
-3. the `quests`, `raids`, `tools`, `sounds` and `props` files of every mod, then the manifest's `sprite_replace` and `monster_art`.
+3. the `quests`, `raids`, `tools`, `sounds`, `guide` and `props` files of every mod, then the manifest's `sprite_replace` and `monster_art`.
 
 Mods switched off in the MODS menu, or whose `requires` are missing, are not loaded at all ([4.5](#45-requires-and-the-mods-menu)). Mods with their own map load their content only on that map ([§21](#21-multi-map-travel)).
 
@@ -753,7 +755,7 @@ What this example does:
 | `author` | Your name. The MODS menu shows `<name> by <author>` when the player points at the mod. | text | — |
 | `description` | One short line about the mod, shown under it in the MODS menu when the player points at the mod. A mod that is off or could not load shows the reason there instead. | text | — |
 | `compatible_game_versions` | Must contain `"1.38"`, `"1.39"` or `"1.40"` ([4.2](#42-the-version-check)). | list | required |
-| `classes`, `cells`, `quests`, `tools`, `sounds`, `props`, `items`, `raids` | Paths of the data files, relative to the mod folder ([4.4](#44-data-file-keys)); see [§6](#6-classes-classesjson), [§8](#8-cells-cellsjson), [QUESTS_SCHEMA.md](QUESTS_SCHEMA.md), [§17](#17-tools-toolsjson), [§18](#18-sounds-soundsjson), [§19](#19-props-propsjson), [§25](#25-items-and-raid-loot-itemsjson), [§27](#27-raid-stages-raidsjson). | text | — |
+| `classes`, `cells`, `quests`, `tools`, `sounds`, `props`, `items`, `raids`, `guide` | Paths of the data files, relative to the mod folder ([4.4](#44-data-file-keys)); see [§6](#6-classes-classesjson), [§8](#8-cells-cellsjson), [QUESTS_SCHEMA.md](QUESTS_SCHEMA.md), [§17](#17-tools-toolsjson), [§18](#18-sounds-soundsjson), [§19](#19-props-propsjson), [§25](#25-items-and-raid-loot-itemsjson), [§27](#27-raid-stages-raidsjson), [§30](#30-guide-pages-guidejson). | text | — |
 | `save_state` | Saved variables ([4.3](#43-save_state)). | object | — |
 | `mod_id` | A second name other mods can use in `requires`. Since 1.5.2 references accept it in place of the folder name. `build_mod.py` deploys to `GNX_mods/<mod_id>/`, or to the source folder's name when `mod_id` is missing. That folder name makes your class and cell IDs, so never change it once players have saves. | text | the folder name |
 | `requires` | Mods this one needs, by folder name or `mod_id` ([4.5](#45-requires-and-the-mods-menu)). | list | — |
@@ -819,7 +821,7 @@ State keys are read and written by quests (the `set_state` side effect and the `
 
 ### 4.4 Data file keys
 
-Each data file key (`classes`, `cells`, `quests`, `tools`, `sounds`, `props`, `items`, `raids`, `monsters`) holds a path relative to your mod folder. The file is loaded only when its key is present.
+Each data file key (`classes`, `cells`, `quests`, `tools`, `sounds`, `props`, `items`, `raids`, `monsters`, `guide`) holds a path relative to your mod folder. The file is loaded only when its key is present.
 
 ```json
 {
@@ -7504,3 +7506,43 @@ GNX draws vanilla monster sprites instead of yours when:
 ```
 
 Here the loop body has fill `ogre_altar_loop` and outline `ogre_altar_loop_l` for any leg pose. Without `line` the ogre stays opaque.
+
+---
+
+## 30. Guide pages (guide.json)
+
+**In short:** new in the next release. A mod can add pages to the in-game guide (options window > GUIDE). They show in a **MODS** tab under the game's NEST, RAID and CELLS tabs, which appears as soon as one loaded mod has a `guide.json`.
+
+```json
+{
+  "guide": "guide.json"
+}
+```
+
+```json
+[
+  {
+    "label": "WITCHES",
+    "pages": [
+      { "speaker": "Morgana", "portrait": "morgana", "text": "Witches come from the marsh. Keep them away from fire." },
+      { "speaker": "Morgana", "text": "Each witch you capture brings a new spell." }
+    ]
+  }
+]
+```
+
+**What this example does:** the MODS tab gets a WITCHES button. Clicking it opens the dialogue box with two pages spoken by Morgana, the first with her portrait.
+
+| Key | What it means | Type | Default |
+|---|---|---|---|
+| `label` | The button text in the MODS tab. A text too long for the button is cut and ends in `..`. | text | required |
+| `pages` | The pages, in order. | list | required |
+| `pages[].speaker` | The name above the text. | text | `""` |
+| `pages[].portrait` | A game portrait number, or the name of a portrait your `quests.json` declares ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md)). Without one, Lilith's. | text or number | Lilith |
+| `pages[].text` | The text of the page. | text | required |
+
+- The buttons are listed in mod load order, then in file order: up to 12 fit; with more, 10 show per page with arrows to turn the pages.
+- Labels, speakers and texts are translated through your `lang/` files ([4.6](#46-translations-lang)).
+- A guide page is not added to the DIALOGUE log ([17.3](#173-built-in-menus-spawn-and-gnx-debug)), like the game's own guide pages.
+
+> **When** an entry has no `label` text, no `pages` list, or a page without `text`, the mod error dialog says `Mod 'my_mod': guide.json entry 3 needs a "label" text and "pages", a list of { "speaker", "portrait", "text" } with a text each; left out`. The other entries load.
