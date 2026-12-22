@@ -51,6 +51,7 @@ Reference for writing mods for Goblin Nest with GNX (Goblin Nest Extender) 1.6.1
 | Worker cells: `worker`, triggers `on_work_start`, `on_work` | [29.8](#298-worker-cells-monsters-that-work-in-a-cell) |
 | MATCH on the load page (the mods a save was made with), ALL ON / ALL OFF in the MODS menu | [4.5](#45-requires-and-the-mods-menu) |
 | Raid loot that drops again every time: `repeat`, `chance` | [25.2](#252-raid-loot) |
+| DIALOGUE log (settings > DEBUG): every dialogue seen in the save, replayed in the dialogue box | [17.3](#173-built-in-menus-spawn-and-gnx-debug) |
 | CAPTIVES guide (settings > DEBUG): every class with her births and own cells; class key `lore` | [17.3](#173-built-in-menus-spawn-and-gnx-debug) |
 | Cell sound types: `"sfx_type": "none"` (no voice) and your own sound sets (`sfx_sets` in sounds.json) | [18.5](#185-cell-sound-types-sfx_type) |
 | Breed and birth counter on every captive (`BRED n  BIRTHS n` in her hover window) | [14.3.1](#1431-breeding-keys-always_preg-birth_class_by_father-birth_count-milk_by_father) |
@@ -4501,7 +4502,7 @@ Not in the list, on purpose: props (`spr_crate`, `spr_fence` and the like, which
 
 In the options window, click the button next to **DEBUG** to open the **TOOLS** menu. GNX always adds it, even when no mod has a `tools.json`. It lists:
 
-1. **CAPTIVES**, the captive guide GNX builds itself ([§17.3](#173-built-in-menus-spawn-and-gnx-debug));
+1. **CAPTIVES**, the captive guide, and **DIALOGUE**, the dialogue log (once a dialogue was seen), which GNX builds itself ([§17.3](#173-built-in-menus-spawn-and-gnx-debug));
 2. the top-level categories of every mod's `tools.json`, in mod load order ([§3](#3-mod-folder-and-loading));
 3. **SPAWN** and 4. **GNX DEBUG**, which GNX builds itself ([§17.3](#173-built-in-menus-spawn-and-gnx-debug)).
 
@@ -4563,6 +4564,8 @@ GNX builds both after all mods have loaded.
 - her head (a mod class's `icon`, [6](#6-classes-classesjson); none without one), her whole name when the title cuts it, and her `lore` text from `classes.json`, if she has one;
 - **BIRTHS**: one monster head per monster type, the troop type a child of her and that monster joins ([14.2](#142-birth_class-which-troop-the-child-joins)). A birth that has not happened yet in this save shows `?`, like the hover tips in the raid window; the tool action `unlock_breeds` reveals them all. The special classes (Cow, Nyx, Lilith, Cat, Morrigan, Princess) always show theirs;
 - **CELLS**: the cells made for her, that is the cells whose `required_class` names her ([9](#9-the-physical-block-how-a-cell-behaves)).
+
+**DIALOGUE** lists the dialogues seen in this save, newest first, as day and first speaker (`D12 LILITH`): the game's story, tutorial and boss scenes and the dialogs of mod events ([QUESTS_SCHEMA.md](QUESTS_SCHEMA.md)). A scene seen again moves to the top; the save keeps the last 100. Clicking one plays it again in the dialogue box, in the current language. A replay changes nothing: it removes no notification, fires no `next_event` and no side effects. A mod event whose mod is no longer installed shows `(gone)` and does not open. The guide's pages are not logged, and dialogues seen before this GNX version are not in the log.
 
 **SPAWN** has three sub-menus:
 

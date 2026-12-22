@@ -1309,7 +1309,7 @@ diff -uN gml_138/gml_GlobalScript_s_button_activate.gml gml/gml_GlobalScript_s_b
                          var _new_val = _info.num;
                          
                          if (_ar.num[_info.class] > 0)
-@@ -2481,6 +2881,315 @@
+@@ -2481,6 +2881,321 @@
                      
                      scr_reset_unit_window(-1);
                      break;
@@ -1361,6 +1361,12 @@ diff -uN gml_138/gml_GlobalScript_s_button_activate.gml gml/gml_GlobalScript_s_b
 +                    
 +                    var _node = source_id.gnx_nav_current;
 +                    var _mi2 = gnx_mod_index;
++                    
++                    if (_node != -1 && gnx_btn_index < array_length(_node.buttons) && variable_struct_exists(_node.buttons[gnx_btn_index], "gnx_dia"))
++                    {
++                        gnx_dia_replay(_node.buttons[gnx_btn_index].gnx_dia);  // F85: a DIALOGUE entry, not a tool
++                        break;
++                    }
 +                    
 +                    if (_node != -1 && gnx_btn_index < array_length(_node.buttons))
 +                    {
@@ -27066,7 +27072,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,13947 @@
+@@ -0,0 +1,14005 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -29051,6 +29057,64 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    {
 +        scr_end_textbox(id);
 +        _n++;
++    }
++
++    return _n;
++}
++
++
++// F85, for {"assert": "fn"}: the dialogue log as "key|key" (oldest first) and the number of open notifications
++function gnx_scn_dia_log()
++{
++    var _l = gnx_dia_log();
++    var _t = "";
++
++    for (var i = 0; i < array_length(_l); i++)
++        _t += ((i > 0) ? "|" : "") + _l[i].k;
++
++    return _t + " #" + string(ds_list_size(global.noti_list));
++}
++
++// F85, {"call"}: an empty dialogue log
++function gnx_scn_dia_clear()
++{
++    global.val.gnx_dia_log = [];
++}
++
++// F85, {"call"}: opens the game's dialogue scene arg0 (a script name) as the game does, with no notification
++function gnx_scn_open_dia(arg0)
++{
++    scr_create_textbox({ text_type: asset_get_index(arg0), event_after: -1, noti_type: -1 }, -1, obj_np);
++}
++
++// F85, for {"assert": "fn"}: the labels of the DEBUG menu's action buttons (9002), in button order
++function gnx_scn_tool_btn_labels()
++{
++    var _b = [];
++
++    with (obj_button)
++    {
++        if (interact_type == 9002 && variable_instance_exists(id, "guide_text"))
++            _b[button_num] = string(guide_text);
++    }
++
++    var _t = "";
++
++    for (var i = 0; i < array_length(_b); i++)
++        _t += ((i > 0) ? "|" : "") + string(_b[i]);
++
++    return _t;
++}
++
++// F85, for {"assert": "fn"}: the first speaker of the open dialogue box ("" with none)
++function gnx_scn_textbox_name()
++{
++    var _n = "";
++
++    with (obj_window)
++    {
++        if (variable_instance_exists(id, "textbox_id") && instance_exists(textbox_id))
++            _n = string(name_text);
 +    }
 +
 +    return _n;
@@ -59395,7 +59459,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tests.gml gml/gml_GlobalScript_s_gnx_tes
 diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_tools.gml
 --- gml_138/gml_GlobalScript_s_gnx_tools.gml
 +++ gml/gml_GlobalScript_s_gnx_tools.gml
-@@ -0,0 +1,2228 @@
+@@ -0,0 +1,2340 @@
 +// GNX: tools.json menus, actions, keybinds, continuous effects, GNX DEBUG
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -61100,6 +61164,115 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 +}
 +
 +
++// F85: the dialogue log in the save: [{k: scene key, n: first speaker, d: day}], newest last, at most 100.
++// Old saves have none: it starts empty
++function gnx_dia_log()
++{
++    if (!variable_struct_exists(global.val, "gnx_dia_log") || !is_array(global.val.gnx_dia_log))
++        global.val.gnx_dia_log = [];
++
++    return global.val.gnx_dia_log;
++}
++
++// F85: the log key of textbox data arg0: "gnx:<event id>" for a mod dialog, else the scene script's name; "" for
++// what is not logged (the guide's pages, a replay)
++function gnx_dia_key(arg0)
++{
++    if (!is_struct(arg0) || (variable_struct_exists(arg0, "gnx_replay") && arg0.gnx_replay))
++        return "";
++
++    if (variable_struct_exists(arg0, "gnx_event_id") && arg0.text_type == scr_gnx_dialog_render)
++        return "gnx:" + string(arg0.gnx_event_id);
++
++    var _n = script_get_name(arg0.text_type);
++    return (string_copy(_n, 1, 9) == "scr_guide") ? "" : _n;
++}
++
++// F85: textbox data arg0 opened with first speaker arg1: its entry goes to the end (once per scene)
++function gnx_dia_log_add(arg0, arg1)
++{
++    var _k = gnx_dia_key(arg0);
++
++    if (_k == "")
++        exit;
++
++    var _log = gnx_dia_log();
++
++    for (var i = array_length(_log) - 1; i >= 0; i--)
++    {
++        if (_log[i].k == _k)
++            array_delete(_log, i, 1);
++    }
++
++    array_push(_log, { k: _k, n: string(arg1), d: global.val.day });
++
++    if (array_length(_log) > 100)
++        array_delete(_log, 0, array_length(_log) - 100);
++}
++
++// F85: textbox data that replays log key arg0 with no side effects (no notification removed, no next event); -1
++// when the scene is gone (its mod not installed)
++function gnx_dia_replay_data(arg0)
++{
++    var _d = { noti_type: -1, event_after: -1, gnx_replay: true };
++
++    if (string_copy(arg0, 1, 4) == "gnx:")
++    {
++        var _id = string_delete(arg0, 1, 4);
++        var _evt = ds_map_find_value(global.gnx_quest_events, _id);
++
++        if (!is_struct(_evt) || !variable_struct_exists(_evt, "dialog"))
++            return -1;
++
++        _d.text_type = scr_gnx_dialog_render;
++        _d.gnx_event = _evt;
++        _d.gnx_event_id = _id;
++        return _d;
++    }
++
++    var _s = asset_get_index(arg0);
++
++    if (_s < 0 || !script_exists(_s))
++        return -1;
++
++    _d.text_type = _s;
++    return _d;
++}
++
++// F85: replays log key arg0 in the real dialogue box; false when the scene is gone
++function gnx_dia_replay(arg0)
++{
++    var _d = gnx_dia_replay_data(arg0);
++
++    if (!is_struct(_d))
++        return false;
++
++    scr_create_textbox(_d, -1, obj_np);
++    return true;
++}
++
++// F85: the DIALOGUE node of the DEBUG menu: one button per log entry, newest first ("D12 LILITH"); a scene whose
++// mod is gone keeps its place but shows (gone) and does not open
++function gnx_dia_root()
++{
++    var _log = gnx_dia_log();
++    var _btns = [];
++
++    for (var i = array_length(_log) - 1; i >= 0; i--)
++    {
++        var _e = _log[i];
++        var _lab = "D" + string(_e.d) + " " + string_upper(_e.n);
++
++        if (!is_struct(gnx_dia_replay_data(_e.k)))
++            _lab += " (gone)";
++
++        array_push(_btns, { label: _lab, toggle: "", actions: [], gnx_dia: _e.k });
++    }
++
++    return { label: "DIALOGUE", buttons: _btns };
++}
++
++
 +// F81: the game's breeding table, monster type 0-3 x monster class 0-3 -> the two vanilla classes (0-7) born as it
 +function gnx_br_full()
 +{
@@ -61340,6 +61513,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 +function scr_gnx_tool_top_cats()
 +{
 +    var _list = [{ node: gnx_bst_root(), mod_index: -1 }];  // F81: CAPTIVES first
++
++    if (array_length(gnx_dia_log()) > 0)
++        array_push(_list, { node: gnx_dia_root(), mod_index: -1 });  // F85: DIALOGUE, once a dialogue was seen
 +    
 +    for (var _mi = 0; _mi < array_length(global.gnx_tool_registry); _mi++)
 +    {
@@ -94187,7 +94363,15 @@ diff -uN gml_138/gml_GlobalScript_s_textbox_function.gml gml/gml_GlobalScript_s_
              page = 0;
              page_number = 0;
              draw_char = 0;
-@@ -97,43 +98,57 @@
+@@ -47,6 +48,7 @@
+         
+         name_text = _name;
+         portrait_index = _spr;
++        gnx_dia_log_add(arg0, _name);  // F85: the DIALOGUE log
+         scr_window_draw = scr_draw_window_portrait;
+         unpause = false;
+         
+@@ -97,43 +99,57 @@
          for (var i = 0; i < page_number; i++)
          {
              text_length[i] = string_length(text_ar[i]);
@@ -94256,7 +94440,7 @@ diff -uN gml_138/gml_GlobalScript_s_textbox_function.gml gml/gml_GlobalScript_s_
                          _current_text_w = string_width(_str_copy);
                          _text_line = b + 1;
                      }
-@@ -222,9 +237,16 @@
+@@ -222,9 +238,16 @@
              }
          }
          
