@@ -37,6 +37,7 @@ EXPECTED = {
     ("harness_music_drop", "sounds.json", "music.drop_vanilla[2]"),  # track 4: a mod error on purpose
     ("harness_ext_variants", "cells.json", "[0].extend"),  # extend by number with sprite_variants: a mod error on purpose
     ("harness_milker", "cells.json", "[0].triggers.every[1].frames"),  # a 30-frame timer: a mod error on purpose
+    ("harness_quest_portrait", "quests.json", "events.talk.dialog[1].portrait"),  # an undeclared key: the Lilith fallback on purpose
     ("harness_bad_spr", "cells.json", "[0].human_spr.phase_1.spr_array"),
     ("harness_type_mav", "monsters.json", "mavbad"),  # an unknown key inside a type entry is still reported
     ("harness_type_voice_bad", "sounds.json", "ambience.species"),  # ambience.species as a list: a mod error on purpose
@@ -390,10 +391,31 @@ def test_sync():
     return bad
 
 
+def test_portrait_keys(js):
+    """check_mod: a dialog line or guide page naming a portrait key that quests.json "portraits" does not declare"""
+    bad = []
+    quests = {"portraits": {"a": {"strip": "a.png"}},
+              "events": {"e": {"type": "notification", "dialog": [{"speaker": "x", "portrait": "a", "text": "ok"},
+                                                                  {"speaker": "x", "portrait": "b", "text": "missing"},
+                                                                  {"speaker": "x", "portrait": -1, "text": "vanilla"}]}}}
+    guide = [{"label": "g", "pages": [{"speaker": "x", "portrait": "c", "text": "missing"}]}]
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        (d / "manifest.json").write_text(json.dumps({"name": "t", "version": "1", "compatible_game_versions": ["1.40"], "quests": "q.json", "guide": "g.json"}), encoding="utf-8")
+        (d / "q.json").write_text(json.dumps(quests), encoding="utf-8")
+        (d / "g.json").write_text(json.dumps(guide), encoding="utf-8")
+        got = []
+        check_mod.check_mod(d, js, lambda p, where, msg, b: got.append(msg) if "portrait '" in msg else None)
+        keys = sorted(m.split("'")[1] for m in got)
+        if keys != ["b", "c"]:
+            bad.append(f"  undeclared portrait keys: want ['b', 'c'], got {keys}")
+    return bad
+
+
 def main():
     os.chdir(ROOT)
     import jsonschema
-    bad = test_corpus(jsonschema) + test_typos(jsonschema) + test_sync() + test_art_checks(jsonschema) + test_type_names(jsonschema)
+    bad = test_corpus(jsonschema) + test_typos(jsonschema) + test_sync() + test_art_checks(jsonschema) + test_portrait_keys(jsonschema) + test_type_names(jsonschema)
     for b in bad:
         print(b)
     print("test_schemas: " + ("OK" if not bad else f"{len(bad)} FAIL"))

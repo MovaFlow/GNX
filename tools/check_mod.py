@@ -18,6 +18,7 @@ Needs the jsonschema package (pip install jsonschema); without it the check is s
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path, PurePosixPath
 
@@ -94,7 +95,6 @@ def message(err) -> str:
     """jsonschema's wording, except for unknown keys: name them and the keys that exist there."""
     if err.validator != "additionalProperties" or not isinstance(err.instance, dict):
         return err.message
-    import re
     known = list(err.schema.get("properties", {}))
     patterns = list(err.schema.get("patternProperties", {}))
     unknown = [k for k in err.instance if k not in known and not any(re.search(p, k) for p in patterns)]
@@ -138,6 +138,37 @@ def world_atlas_clashes(art, mod_dir: Path):
     return out
 
 
+def portrait_uses(node, where=""):
+    """[(path, key)] for every string "portrait" in a quests.json or guide.json tree (dialog lines, guide pages)."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            path = f"{where}.{k}" if where else k
+            if k == "portrait" and isinstance(v, str):
+                yield path, v
+            elif k != "portraits":
+                yield from portrait_uses(v, path)
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            yield from portrait_uses(v, f"{where}[{i}]")
+
+
+def undeclared_portraits(m, mod_dir: Path):
+    """[(file, path, key)] for portrait keys used in quests.json / guide.json but missing from quests.json "portraits".
+    GNX shows Lilith's portrait for such a key, with no line in the log."""
+    data = {}
+    for key in ("quests", "guide"):
+        rel = m.get(key)
+        try:
+            data[key] = (mod_dir / rel, load_json(mod_dir / rel)) if isinstance(rel, str) else None
+        except (OSError, ValueError):
+            data[key] = None
+    q = data["quests"][1] if data["quests"] else None
+    declared = q.get("portraits") if isinstance(q, dict) else None
+    declared = set(declared) if isinstance(declared, dict) else set()
+    return [(p, where, k) for p, tree in filter(None, data.values()) for where, k in portrait_uses(tree)
+            if k not in declared and not re.fullmatch(r"\s*-?\d+\s*", k)]  # "-1" as a string also means a vanilla portrait
+
+
 def check_mod(mod_dir: Path, jsonschema, report):
     manifest = mod_dir / "manifest.json"
     if not manifest.exists():
@@ -173,6 +204,8 @@ def check_mod(mod_dir: Path, jsonschema, report):
             art = None
     for where, name, entry in world_atlas_clashes(art, mod_dir):
         report(art_src, where, f"'{name}' has the base name of atlas entry '{entry}': GNX takes the atlas art, and the file is only a fallback when the atlas has another frame count (rename one of them)", False)
+    for p, where, k in (undeclared_portraits(m, mod_dir) if isinstance(m, dict) else []):
+        report(p, where, f"portrait '{k}' is not declared in quests.json \"portraits\": GNX shows Lilith's portrait instead", False)
     for p in sorted((mod_dir / "lang").glob("*.json")):
         check_file(p, "lang", jsonschema, report)
 
