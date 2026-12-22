@@ -9,11 +9,11 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | File | What it holds | Functions | Lines |
 |---|---|---|---|
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 73 | 2484 |
-| `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 254 | 8307 |
-| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 195 | 7649 |
+| `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 261 | 8445 |
+| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 198 | 7730 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 110 | 3195 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 42 | 1489 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 650 | 14036 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 651 | 14062 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 80 | 2134 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3700 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
@@ -778,8 +778,12 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_patrol_types` | `s_gnx_cells.gml` |
 | `gnx_pending_count` | `s_gnx_draw.gml` |
 | `gnx_pixel_sprite` | `s_gnx_draw.gml` |
+| `gnx_place_first_seat` | `s_gnx_cells.gml` |
 | `gnx_place_index_ok` | `s_gnx_cells.gml` |
 | `gnx_place_load_out` | `s_gnx_cells.gml` |
+| `gnx_place_seat` | `s_gnx_cells.gml` |
+| `gnx_place_seats` | `s_gnx_cells.gml` |
+| `gnx_place_wants_mon` | `s_gnx_cells.gml` |
 | `gnx_places_cell_sd` | `s_gnx_cells.gml` |
 | `gnx_places_check` | `s_gnx_cells.gml` |
 | `gnx_places_cnt` | `s_gnx_cells.gml` |
@@ -1357,6 +1361,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_seats` | `s_gnx_harness.gml` |
 | `gnx_scn_seats_busy` | `s_gnx_harness.gml` |
 | `gnx_scn_seats_playing` | `s_gnx_harness.gml` |
+| `gnx_scn_seats_pregs` | `s_gnx_harness.gml` |
 | `gnx_scn_sel_has` | `s_gnx_harness.gml` |
 | `gnx_scn_selector` | `s_gnx_harness.gml` |
 | `gnx_scn_set_floor_index` | `s_gnx_harness.gml` |
@@ -1592,11 +1597,14 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_seat_occupy` | `s_gnx_cells.gml` |
 | `gnx_seat_others` | `s_gnx_cells.gml` |
 | `gnx_seat_own_layer` | `s_gnx_cells.gml` |
+| `gnx_seat_paid_look` | `s_gnx_cells.gml` |
 | `gnx_seat_phase_keys` | `s_gnx_cells.gml` |
 | `gnx_seat_phase_of` | `s_gnx_cells.gml` |
 | `gnx_seat_phase_sprites` | `s_gnx_content.gml` |
 | `gnx_seat_pick_put` | `s_gnx_cells.gml` |
+| `gnx_seat_place` | `s_gnx_cells.gml` |
 | `gnx_seat_place_out` | `s_gnx_cells.gml` |
+| `gnx_seat_preg_pick` | `s_gnx_cells.gml` |
 | `gnx_seat_return` | `s_gnx_cells.gml` |
 | `gnx_seat_save_class_fix` | `s_gnx_cells.gml` |
 | `gnx_seat_save_held` | `s_gnx_cells.gml` |
@@ -1639,8 +1647,11 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_seats_migrate_held` | `s_gnx_cells.gml` |
 | `gnx_seats_migrate_none` | `s_gnx_cells.gml` |
 | `gnx_seats_parse` | `s_gnx_content.gml` |
+| `gnx_seats_place_shared` | `s_gnx_content.gml` |
+| `gnx_seats_places_parse` | `s_gnx_content.gml` |
 | `gnx_seats_save_migrate` | `s_gnx_cells.gml` |
 | `gnx_seats_scene` | `s_gnx_cells.gml` |
+| `gnx_seats_shared_preg_parse` | `s_gnx_content.gml` |
 | `gnx_seats_unit_tick` | `s_gnx_cells.gml` |
 | `gnx_sel_button` | `s_gnx_travel.gml` |
 | `gnx_sel_section` | `s_gnx_travel.gml` |

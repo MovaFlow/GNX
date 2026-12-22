@@ -6,6 +6,7 @@
 
 - GNX intro at boot: after the Bad Color Palette and editor logos, the GNX logo fades in and spins for 3 seconds, then the menu opens.
 - Mod sets per save: loading a save made with other mods than are on now (missing ones, or extra ones such as a vanilla save while mods are on) offers MATCH, which turns on exactly the mods the save was made with, turns the others off and loads it. The MODS menu has ALL ON and ALL OFF. Asked for by Zapp3d (Mayor).
+- One monster for several captives: in a cell with `physical.prisoners`, seats with the same `place` share one monster place, so two or three captives play with a single monster at once and are each paid when it leaves. `physical.shared_preg` decides who may get pregnant then: `"each"` (default), `"one"` (one of them at random) or `"none"`.
 - Standard and XL underground pits: an underground cell (`ug_breed`) can be standard or XL size with `"ug_size"`, built on a slot of that size; it brings its own wall, floor and tentacle, since GNX's are made for big cells. Asked for by Grandmaster Of Ein.
 - Mod pages in the in-game guide: a mod's `guide.json` (manifest key `guide`) adds buttons to a new MODS tab of the guide; each opens its pages in the dialogue box, with a speaker and portrait. Asked for by PJ.
 - Dialogue log: settings > DEBUG > DIALOGUE lists the dialogues seen in the save (story, tutorial, bosses, mod quests), newest first, and plays one again in the dialogue box without completing or firing anything. Asked for by That_Pyra_Main.

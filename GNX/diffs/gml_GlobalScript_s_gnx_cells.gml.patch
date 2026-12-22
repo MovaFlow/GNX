@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8306 @@
+@@ -0,0 +1,8444 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4511,7 +4511,14 @@
 +        if (gnx_seat_count() > 0 && _p >= 0 && _p < gnx_seat_count())
 +        {
 +            gnx_seat_init();
-+            slot_data.gnx_seat_v[_p].lv = gnx_loop_var_pick(ds_map_find_value(global.cell_registry, slot_data.h_type));
++            var _pick = gnx_loop_var_pick(ds_map_find_value(global.cell_registry, slot_data.h_type));
++            
++            // F92: every seat that shares its place plays the same pick with its one monster
++            for (var s = 0; s < gnx_seat_count(); s++)
++            {
++                if (gnx_seat_place(s) == _p)
++                    slot_data.gnx_seat_v[s].lv = _pick;
++            }
 +        }
 +    }
 +}
@@ -4528,7 +4535,7 @@
 +        if (gnx_seat_count() > 0 && arg2 >= 0 && arg2 < gnx_seat_count())
 +        {
 +            gnx_seat_init();
-+            _lv = gnx_seat_lv(arg2);
++            _lv = gnx_seat_lv(gnx_place_first_seat(arg2));  // F92: place arg2's seat
 +        }
 +    }
 +
@@ -4945,6 +4952,60 @@
 +}
 +
 +
++/// F92: runs in a cell with seats: the monster place of seat arg0 (her "place"; by default her own number)
++function gnx_seat_place(arg0)
++{
++    var _s = gnx_cell_seats(gnx_slot_h_type(id));
++
++    // && = and: a seat of this cell that names its place
++    if (is_array(_s) && arg0 >= 0 && arg0 < array_length(_s) && variable_struct_exists(_s[arg0], "place"))
++        return _s[arg0].place;
++
++    return arg0;
++}
++
++
++/// F92: runs in a cell with seats: the seats of place arg0 that hold a captive, in seat order
++function gnx_place_seats(arg0)
++{
++    var _out = [];
++
++    for (var s = 0; s < gnx_seat_count(); s++)
++    {
++        if (gnx_seat_place(s) == arg0 && is_struct(gnx_seat_unit(s)))
++            array_push(_out, s);
++    }
++
++    return _out;
++}
++
++
++/// F92: runs in a cell with seats: the seat that stands for place arg0 when the game reads one captive for its
++/// monster: the seat in unit_data when she is of that place, else its first seat with a captive, else -1
++function gnx_place_seat(arg0)
++{
++    // && = and: the seat in unit_data is of this place and holds a captive
++    if (gnx_seat_place(slot_data.gnx_seat_at) == arg0 && is_struct(unit_data))
++        return slot_data.gnx_seat_at;
++
++    var _l = gnx_place_seats(arg0);
++    return (array_length(_l) > 0) ? _l[0] : -1;
++}
++
++
++/// F92: runs in a cell with seats: the first seat of place arg0, with a captive or not (-1: no seat has it)
++function gnx_place_first_seat(arg0)
++{
++    for (var s = 0; s < gnx_seat_count(); s++)
++    {
++        if (gnx_seat_place(s) == arg0)
++            return s;
++    }
++
++    return -1;
++}
++
++
 +/// GNX-SEATS: a seat's fresh look: idle, first frame; no monster overlays (te: [touch, enter]), no splash (sp_st
 +/// -1; sp_i = its frame, sp_t = its timer), the squirt ready (sq_on)
 +function gnx_seat_v_blank()
@@ -5339,16 +5400,19 @@
 +                var _s2 = slot_data.gnx_seat_at;
 +                var _u = unit_data;
 +                var _taken = gnx_places_taken(slot_data.max_mon_num);
++                // F92: her place, and whether another captive shares it (its monster then stays with her)
++                var _p2 = gnx_seat_place(_s2);
++                var _kept = array_length(gnx_place_seats(_p2)) > 1;
 +                
-+                // a monster in her place or on its way to it (< length: a place of this cell)
-+                if (_s2 < array_length(_taken) && _taken[_s2])
++                // a monster in her place or on its way to it (< length: a place of this cell); ! = not
++                if (!_kept && _p2 < array_length(_taken) && _taken[_p2])
 +                {
-+                    slot_data.gnx_leave_place = _s2;
++                    slot_data.gnx_leave_place = _p2;
 +                    scr_unit_removal(false, false, true, false, -1);
 +                }
 +                
-+                if (variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && _s2 < array_length(slot_data.gnx_pl))
-+                    slot_data.gnx_pl[_s2] = gnx_places_blank();
++                if (!_kept && variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && _p2 < array_length(slot_data.gnx_pl))
++                    slot_data.gnx_pl[_p2] = gnx_places_blank();
 +                
 +                unit_data = -1;
 +                slot_data.gnx_seat_v[_s2] = gnx_seat_v_blank();
@@ -5404,10 +5468,25 @@
 +    for (var p = 0; p < array_length(arg0); p++)
 +    {
 +        // || = or: taken, or (place p < number of seats) its seat is empty
-+        _out[p] = arg0[p] || (p < _n && (gnx_seat_unit(p) == -1 || gnx_seat_tent_block(p)));
++        _out[p] = arg0[p] || (p < _n && !gnx_place_wants_mon(p));
 +    }
 +    
 +    return _out;
++}
++
++
++/// F92: runs in a cell with seats: true when a seat of place arg0 holds a captive whose tentacles do not keep the
++/// monster out (gnx_seat_tent_block), so a monster may be called there
++function gnx_place_wants_mon(arg0)
++{
++    for (var s = 0; s < gnx_seat_count(); s++)
++    {
++        // == : her place; && = and; ! = not
++        if (gnx_seat_place(s) == arg0 && is_struct(gnx_seat_unit(s)) && !gnx_seat_tent_block(s))
++            return true;
++    }
++    
++    return false;
 +}
 +
 +
@@ -5695,7 +5774,10 @@
 +    var _of = arg2[3];
 +    var _sqk = arg2[4];
 +    
-+    var _m = (s < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[s] : -1;
++    var _p = gnx_seat_place(s);  // F92: the place she shares with its monster
++    var _m = (_p < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[_p] : -1;
++    // F92: the first seat of a shared place plays its slap, once for its one monster
++    var _lead = gnx_place_seat(_p) == s;
 +    
 +    // its monster: phase 11 (loop_solo) alone, else 2 (loop); set again only when it changes
 +    if (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data) && is_struct(_m.mon_data.spr_data))
@@ -5725,7 +5807,8 @@
 +    // starts over
 +    if (floor(_of) != floor(_v.f))
 +    {
-+        scr_play_slap_sfx(2);
++        if (_lead)
++            scr_play_slap_sfx(2);
 +        var _fr = floor(_v.f);
 +        
 +        // && = and: on the squirt frame and not squirted on it yet; ? : the fast loop (3) squirts more
@@ -5763,7 +5846,8 @@
 +    for (var s = 0; s < _n; s++)
 +    {
 +        // || = or: slow loop (2) or fast loop (3)
-+        if (s < arg0 && (slot_data.gnx_pl[s].st == 2 || slot_data.gnx_pl[s].st == 3))
++        // F92: counted by place, so seats that share a monster count it once (s is a place here)
++        if (s < arg0 && s < array_length(slot_data.gnx_pl) && (slot_data.gnx_pl[s].st == 2 || slot_data.gnx_pl[s].st == 3))
 +            _loops++;
 +    }
 +    
@@ -5784,8 +5868,9 @@
 +            continue;
 +        }
 +        
-+        // ? : the state of her place, 0 (nobody) when the cell has fewer places
-+        var _st = (s < arg0) ? slot_data.gnx_pl[s].st : 0;
++        // ? : the state of her place, 0 (nobody) when the cell has fewer places (F92: her place may be shared)
++        var _ps = gnx_seat_place(s);
++        var _st = (_ps < arg0) ? slot_data.gnx_pl[_ps].st : 0;
 +        
 +        if (_st == 0)
 +        {
@@ -5805,7 +5890,7 @@
 +        // the phase she showed until now: her squirt and splash react to a new one
 +        var _oph = _v.ph;
 +        _v.ph = (_in_loop && _solo) ? "loop_solo" : gnx_seat_phase_of(_st);
-+        _v.f = slot_data.gnx_pl[s].i;
++        _v.f = slot_data.gnx_pl[_ps].i;
 +        _v.i = 0;
 +        // || = or: either of the two loops
 +        var _was_loop = _oph == "loop" || _oph == "loop_solo";
@@ -6157,26 +6242,37 @@
 +{
 +    slot_data.gnx_pl[arg0] = gnx_places_blank();
 +    gnx_seat_init();
-+    gnx_seat_focus(arg0);
++    // F92: the captives of its place (several when seats share it); the first one leaves with the monster
++    var _ss = gnx_place_seats(arg0);
++    var _main = (array_length(_ss) > 0) ? _ss[0] : gnx_place_first_seat(arg0);
++    var _preg = gnx_seat_preg_pick(_ss);
++    
++    // F92: the others of a shared place are paid first, each with her own pregnancy roll as shared_preg allows
++    for (var k = 1; k < array_length(_ss); k++)
++    {
++        gnx_seat_focus(_ss[k]);
++        gnx_seat_paid_look(_ss[k]);
++        gnx_scene_pay(_preg[k], arg0, true);
++    }
++    
++    gnx_seat_focus(_main);
 +    slot_data.gnx_leave_place = arg0;
-+    var _v = slot_data.gnx_seat_v[arg0];
-+    var _seats = gnx_cell_seats(gnx_slot_h_type(id));
++    var _v = slot_data.gnx_seat_v[_main];
 +    // her monster's overlays go with it
 +    _v.te = [-1, -1];
 +    
 +    // ! = not: her seat emptied meanwhile; the monster only leaves (no pay, no pregnancy)
 +    if (is_struct(unit_data))
 +    {
-+        // a scene that paid leaves her splash where her seat has one (sp_x; 0 = it appears), as in a cell
-+        if (is_array(_seats) && _seats[arg0].sp_x != -1)
-+            _v.sp_st = 0;
-+        
++        gnx_seat_paid_look(_main);
++        // F92: shared_preg kept her out of the roll (read and cleared in scr_unit_removal)
++        slot_data.gnx_seat_nopreg = !_preg[0];
 +        scr_unit_removal(true, false, false, false, -1);
 +
 +        // F57 (F1 port): a remove_spent cell lets her go if she is spent, seat by seat (places cells end no scene
 +        // through scr_check_frog_unit_swap). The seat is kept: another captive may be in unit_data on the next step
 +        if (is_struct(unit_data) && gnx_cell_remove_spent())
-+            slot_data.gnx_remove_seat = arg0;
++            slot_data.gnx_remove_seat = _main;  // F92: her seat (arg0 is the place)
 +    }
 +    else
 +    {
@@ -6185,6 +6281,37 @@
 +    
 +    gnx_seat_settle();
 +    gnx_seat_keep_scene();
++}
++
++
++/// F92: runs in a cell with seats: seat arg0's look after a scene that paid: her monster's overlays go, and her
++/// splash appears where her seat has one (sp_x; 0 = it appears), as in a cell
++function gnx_seat_paid_look(arg0)
++{
++    var _seats = gnx_cell_seats(gnx_slot_h_type(id));
++    var _v = slot_data.gnx_seat_v[arg0];
++    _v.te = [-1, -1];
++    
++    if (is_array(_seats) && _seats[arg0].sp_x != -1)
++        _v.sp_st = 0;
++}
++
++
++/// F92: runs in a cell with seats: who of the captives of one place (seat list arg0) may get pregnant as its monster
++/// leaves, one true / false per entry, by the cell's shared_preg: "each" all, "one" one picked at random, "none"
++/// nobody. A place with one captive always lets her roll.
++function gnx_seat_preg_pick(arg0)
++{
++    var _n = array_length(arg0);
++    var _c = ds_map_find_value(global.cell_registry, slot_data.h_type);
++    // ? : the cell's rule, else each
++    var _rule = (_n > 1 && _c != undefined && variable_struct_exists(_c.physical, "gnx_shared_preg")) ? _c.physical.gnx_shared_preg : "each";
++    var _out = array_create(max(1, _n), _rule == "each");
++    
++    if (_rule == "one")
++        _out[irandom(_n - 1)] = true;
++    
++    return _out;
 +}
 +
 +
@@ -6272,10 +6399,13 @@
 +            {
 +                gnx_seat_init();
 +                
-+                if (_pn != slot_data.gnx_seat_at && is_struct(gnx_seat_unit(_pn)))
++                // F92: the seat of its place (a shared place: the one in unit_data, else its first captive)
++                var _ts = gnx_place_seat(_pn);
++                
++                if (_ts != -1 && _ts != slot_data.gnx_seat_at)
 +                {
 +                    _back = slot_data.gnx_seat_at;
-+                    gnx_seat_focus(_pn);
++                    gnx_seat_focus(_ts);
 +                }
 +            }
 +        }
@@ -6451,7 +6581,8 @@
 +    
 +    var _u = gnx_seat_unit(arg0);
 +    var _v = slot_data.gnx_seat_v[arg0];
-+    var _m = (is_array(slot_data.mon_placement) && arg0 < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[arg0] : -1;
++    var _tp = gnx_seat_place(arg0);  // F92: her place
++    var _m = (is_array(slot_data.mon_placement) && _tp < array_length(slot_data.mon_placement)) ? slot_data.mon_placement[_tp] : -1;
 +    // ? : the type of the monster in or coming to her place, else -1
 +    var _mt = (_m != -1 && gnx_is_live_inst(_m) && is_struct(_m.mon_data)) ? _m.mon_data.mon_type : -1;
 +    var _leg = variable_struct_exists(_u, "leg") ? _u.leg : -1;
@@ -6887,10 +7018,12 @@
 +            if (gnx_seat_count() > 0 && _pn >= 0 && _pn < gnx_seat_count())
 +            {
 +                gnx_seat_init();
-+                var _te = slot_data.gnx_seat_v[_pn].te;
++                // F92: the seat of its place stands for the place (-1: none holds a captive, her own seat then)
++                var _ts = gnx_place_seat(_pn);
++                _s = (_ts != -1) ? _ts : gnx_place_first_seat(_pn);
++                var _te = slot_data.gnx_seat_v[_s].te;
 +                slot_data.spr_touch = _te[0];
 +                slot_data.spr_enter = _te[1];
-+                _s = _pn;
 +            }
 +        }
 +    }
@@ -6908,9 +7041,13 @@
 +    
 +    with (arg0.mon_data.slot_id)
 +    {
-+        // the seat's look is a struct, so this changes the one kept in slot_data
-+        var _v = slot_data.gnx_seat_v[arg1];
-+        _v.te = [slot_data.spr_touch, slot_data.spr_enter];
++        // the seat's look is a struct, so this changes the one kept in slot_data; F92: every seat of its place
++        // shows the overlays of their one monster
++        for (var s = 0; s < gnx_seat_count(); s++)
++        {
++            if (gnx_seat_place(s) == gnx_seat_place(arg1))
++                slot_data.gnx_seat_v[s].te = [slot_data.spr_touch, slot_data.spr_enter];
++        }
 +    }
 +}
 +
@@ -7179,7 +7316,8 @@
 +            continue;
 +        
 +        // the state of her place: 0 = no monster there
-+        var _st = (variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && s < array_length(slot_data.gnx_pl)) ? slot_data.gnx_pl[s].st : 0;
++        var _up = gnx_seat_place(s);  // F92: her place
++        var _st = (variable_struct_exists(slot_data, "gnx_pl") && is_array(slot_data.gnx_pl) && _up < array_length(slot_data.gnx_pl)) ? slot_data.gnx_pl[_up].st : 0;
 +        
 +        // || = or: another seat, or the one in unit_data while a scene runs
 +        if (_st == 0 && (!_here || _scene) && variable_struct_exists(_u, "tired_c") && !gnx_seat_tent_busy(s))

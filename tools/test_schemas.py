@@ -37,7 +37,8 @@ EXPECTED = {
     ("harness_music_drop", "sounds.json", "music.drop_vanilla[2]"),  # track 4: a mod error on purpose
     ("harness_ext_variants", "cells.json", "[0].extend"),  # extend by number with sprite_variants: a mod error on purpose
     ("harness_milker", "cells.json", "[0].triggers.every[1].frames"),  # a 30-frame timer: a mod error on purpose
-    ("harness_quest_portrait", "quests.json", "events.talk.dialog[1].portrait"),  # an undeclared key: the Lilith fallback on purpose
+    ("harness_quest_portrait", "quests.json", "events.talk.dialog[1].portrait"),
+    ("harness_f92_shared", "cells.json", "[6].physical.shared_preg"),  # F92: an unknown shared_preg, a mod error on purpose  # an undeclared key: the Lilith fallback on purpose
     ("harness_bad_spr", "cells.json", "[0].human_spr.phase_1.spr_array"),
     ("harness_type_mav", "monsters.json", "mavbad"),  # an unknown key inside a type entry is still reported
     ("harness_type_voice_bad", "sounds.json", "ambience.species"),  # ambience.species as a list: a mod error on purpose

@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7648 @@
+@@ -0,0 +1,7729 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -7117,12 +7117,23 @@
 +        return false;
 +    }
 +    
-+    // != : one monster place per seat
-+    if (gnx_json_num(_phys.max_mon_num, 0) != _n)
++    // F92: the monster place of each seat ("place"; by default her own number). Several seats may share one place:
++    // its one monster plays with all of them. undefined = a mod error was reported
++    var _places = gnx_seats_places_parse(_pr, _who);
++
++    if (_places == undefined)
++        return false;
++
++    var _np = _places[_n - 1] + 1;
++
++    // != : one monster place per place the seats name
++    if (gnx_json_num(_phys.max_mon_num, 0) != _np)
 +    {
-+        gnx_report_mod_error(_who + " has " + string(_n) + " captives, so max_mon_num must be " + string(_n) + " (one monster place per captive); ignored");
++        gnx_report_mod_error(_who + " has " + string(_n) + " captives on " + string(_np) + " monster place(s), so max_mon_num must be " + string(_np) + " (one monster per place); ignored");
 +        return false;
 +    }
++
++    _cp.gnx_shared_preg = gnx_seats_shared_preg_parse(_phys, _who);
 +    
 +    // the frames the cell plays: start, idle and loop (its physical.frames, else 2, 2 and 5 as vanilla)
 +    var _pf = variable_struct_exists(_cp, "gnx_phase_frames") ? _cp.gnx_phase_frames : [-1, -1, -1];
@@ -7137,7 +7148,7 @@
 +    var _need = [_f_idle, _f_start, _f_loop, _f_loop, _f_loop, -2, -2, -2, -2];
 +    var _iblk = [-1, -1, -1, -1, -1, _inter[0], _inter[1], _inter[2], _iend];
 +    // the other keys of a seat: her own captive tables, her squirt and her splash
-+    var _more = ["human_spr", "sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y", "tent_loop", "tent_ej"];
++    var _more = ["human_spr", "sq_x", "sq_y", "sp_x", "sp_y", "sp_anim_x", "sp_anim_y", "tent_loop", "tent_ej", "place"];
 +    var _out = [];
 +    
 +    for (var s = 0; s < _n; s++)
@@ -7157,7 +7168,7 @@
 +        {
 +            // ! = not: neither a comment nor a key a seat has
 +            if (!gnx_art_is_comment(_names[k]) && !array_contains(_keys, _names[k]) && !array_contains(_more, _names[k]))
-+                gnx_report_mod_error(_ws + ": unknown key '" + _names[k] + "' (phases: idle, start, loop, loop_solo, ej, idle_start, start_loop, loop_ej, ej_end; or human_spr; and sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y, tent_loop, tent_ej); ignored");
++                gnx_report_mod_error(_ws + ": unknown key '" + _names[k] + "' (phases: idle, start, loop, loop_solo, ej, idle_start, start_loop, loop_ej, ej_end; or human_spr; and sq_x, sq_y, sp_x, sp_y, sp_anim_x, sp_anim_y, tent_loop, tent_ej, place); ignored");
 +        }
 +        
 +        var _spr = undefined;
@@ -7166,6 +7177,13 @@
 +        var _fx = gnx_seat_fx_parse(_e, _ws, _phys);
 +        // F1 port: a tentacle seat (tent_loop): her own tentacles, drawn over her loop and ej art
 +        var _tent = gnx_seat_tent_parse(_e, _ws, _f_loop, _sprites_dict, _base_dir);
++        
++        // F92: tentacles play on their own clock, so a tentacle seat keeps a place of her own
++        if (is_struct(_tent) && gnx_seats_place_shared(_places, s))
++        {
++            gnx_report_mod_error(_ws + ": a tentacle seat (tent_loop) cannot share its monster place with another seat; the prisoners are ignored");
++            return false;
++        }
 +        
 +        if (variable_struct_exists(_e, "human_spr"))
 +        {
@@ -7185,7 +7203,7 @@
 +                    gnx_report_mod_error(_ws + ": has human_spr, so '" + _keys[k] + "' is ignored (put that art into human_spr)");
 +            }
 +            
-+            array_push(_out, { spr: _spr, hs: _hs, tent: _tent, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
++            array_push(_out, { spr: _spr, hs: _hs, tent: _tent, place: _places[s], sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
 +            continue;
 +        }
 +        
@@ -7195,7 +7213,7 @@
 +        if (_spr == undefined)
 +            return false;
 +        
-+        array_push(_out, { spr: _spr, hs: _hs, tent: _tent, sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
++        array_push(_out, { spr: _spr, hs: _hs, tent: _tent, place: _places[s], sq_x: _fx.sq_x, sq_y: _fx.sq_y, sp_x: _fx.sp_x, sp_y: _fx.sp_y, sp_anim_x: _fx.sp_anim_x, sp_anim_y: _fx.sp_anim_y });
 +    }
 +    
 +    _cp.gnx_seats = _out;
@@ -7203,6 +7221,69 @@
 +    gnx_log_write(_l, "[GNX] cell '" + string(_cn) + "': " + string(_n) + " prisoners (seats)\n");
 +    gnx_log_close(_l);
 +    return true;
++}
++
++
++/// F92: the monster place of each seat of prisoners list arg0 (arg1 = where it is, for the mod errors): her "place",
++/// by default her own number. The places start at 0 and each seat takes the place of the seat before her or the
++/// next one ([0, 0], [0, 0, 1], [0, 1, 1]). Returns the list, or undefined after a mod error.
++function gnx_seats_places_parse(arg0, arg1)
++{
++    var _out = [];
++    
++    for (var s = 0; s < array_length(arg0); s++)
++    {
++        var _e = arg0[s];
++        var _last = (s > 0) ? _out[s - 1] : -1;
++        // ? : her own number when she names no place (|| = or: a seat that is not an object is reported later)
++        var _p = (is_struct(_e) && variable_struct_exists(_e, "place")) ? _e.place : ((s == 0) ? 0 : _last + 1);
++        
++        // ! = not, || = or: not a whole number, or not the place before hers or the next one
++        if (!is_numeric(_p) || _p != floor(_p) || _p < max(0, _last) || _p > _last + 1)
++        {
++            gnx_report_mod_error(arg1 + "[" + string(s) + "]: place must be " + ((s == 0) ? "0" : (string(_last) + " (the place of the seat before) or " + string(_last + 1))) + " (it is " + string(_p) + "); the prisoners are ignored");
++            return undefined;
++        }
++        
++        array_push(_out, _p);
++    }
++    
++    return _out;
++}
++
++
++/// F92: true when seat arg1 shares her place with another seat (places list arg0 from gnx_seats_places_parse)
++function gnx_seats_place_shared(arg0, arg1)
++{
++    for (var s = 0; s < array_length(arg0); s++)
++    {
++        // != : another seat; == : the same place
++        if (s != arg1 && arg0[s] == arg0[arg1])
++            return true;
++    }
++    
++    return false;
++}
++
++
++/// F92: who a monster shared by several captives can make pregnant when it leaves (physical.shared_preg of
++/// physical arg0; arg1 = where it is): "each" (the default, every captive of its place rolls), "one" (one of them,
++/// picked at random) or "none"
++function gnx_seats_shared_preg_parse(arg0, arg1)
++{
++    // ! = not: not set, the default
++    if (!variable_struct_exists(arg0, "shared_preg"))
++        return "each";
++    
++    var _v = string(arg0.shared_preg);
++    
++    if (_v != "each" && _v != "one" && _v != "none")
++    {
++        gnx_report_mod_error(arg1 + ": shared_preg must be \"each\", \"one\" or \"none\" (it is \"" + _v + "\"); \"each\" is used");
++        return "each";
++    }
++    
++    return _v;
 +}
 +
 +
