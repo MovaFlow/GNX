@@ -19,7 +19,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2480 |
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 102 | 2652 |
-| `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 69 | 2206 |
+| `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 68 | 2199 |
 | `s_gnx_sound.gml` | sounds.json, voices, sfx, ambience | 30 | 966 |
 | `s_gnx_tests.gml` | boot test suite and dispatch-routing check (gnx_debug.txt [GNX-TEST]); coverage counters | 67 | 2436 |
 | `s_gnx_tools.gml` | tools.json menus, actions, keybinds, continuous effects, GNX DEBUG | 87 | 2341 |
@@ -1922,7 +1922,6 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_vstage_moved` | `s_gnx_raid.gml` |
 | `gnx_vstage_ov` | `s_gnx_raid.gml` |
 | `gnx_warn_bad_draw` | `s_gnx_draw.gml` |
-| `gnx_was_captured` | `s_gnx_raid.gml` |
 | `gnx_worker_advance` | `s_gnx_cells.gml` |
 | `gnx_worker_call` | `s_gnx_cells.gml` |
 | `gnx_worker_contact` | `s_gnx_cells.gml` |
