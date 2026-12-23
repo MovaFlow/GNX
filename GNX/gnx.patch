@@ -4008,7 +4008,7 @@ diff -uN gml_138/gml_GlobalScript_s_general.gml gml/gml_GlobalScript_s_general.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.gml
 --- gml_138/gml_GlobalScript_s_gnx_art.gml
 +++ gml/gml_GlobalScript_s_gnx_art.gml
-@@ -0,0 +1,2483 @@
+@@ -0,0 +1,2418 @@
 +// GNX: monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper
 +// (the functions are global, callable from any script)
 +
@@ -4717,7 +4717,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 +}
 +
 +
-+// GNX-TYPES: true while a map mod waits for its map (global.gnx_map_deferred_mods): it may declare a type in the deferred load
++// GNX-TYPES: true while a mod waits for another map (global.gnx_map_deferred_mods): it may declare a type that map loads
 +function gnx_art_waits_possible()
 +{
 +    return variable_global_exists("gnx_map_deferred_mods") && array_length(global.gnx_map_deferred_mods) > 0;
@@ -4993,9 +4993,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 +
 +        var _who = arg3 + " monster_art." + _mn;
 +
-+        // GNX-TYPES: a type name no loaded mod declares yet, while a map mod waits for its map (it may declare the type in the
-+        // deferred load), waits on the cell as mon_types waits for it; gnx_art_wait_replay judges it once the type exists. A later
-+        // block for the name replaces it. With no map mod waiting, an unknown name stays the mod error below (a typo)
++        // GNX-TYPES: a type name no loaded mod declares, while a mod waits for another map (it may declare the type there),
++        // waits on the cell as mon_types waits for it. A later block for the name replaces it. On a map where no mod waits,
++        // every mod loads in this pass (types first), so an unknown name is the mod error below (a typo)
 +        if (_id < 0 && gnx_art_name_waits(_mn))
 +        {
 +            gnx_art_wait_store(arg0, arg1, arg2, arg3, arg5, _mn, _who);
@@ -5179,71 +5179,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 +    var _mod = variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "";
 +    variable_struct_set(global.gnx_art_pending, string(arg0) + ":" + string(arg1), { art: _art, spr: arg4, dir: arg5, who: arg6, h: arg0, mod_name: _mod });
 +    return true;
-+}
-+
-+
-+// GNX-TYPES: the monster_art blocks cell arg0 (h_type arg1) holds for types that were not installed (gnx_art_parse_cell), judged
-+// now for each name a mod declares (after a deferred map-mod load, gnx_recheck_cell_types), with its own mod as the loading mod
-+function gnx_art_wait_replay(arg0, arg1)
-+{
-+    if (!variable_struct_exists(arg0, "gnx_art_wait"))
-+        return;
-+
-+    var _was = variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "";
-+    var _wn = variable_struct_get_names(arg0.gnx_art_wait);
-+
-+    for (var _i = 0; _i < array_length(_wn); _i++)
-+    {
-+        if (gnx_mon_type_id(_wn[_i]) < 4)
-+            continue;
-+
-+        var _e = variable_struct_get(arg0.gnx_art_wait, _wn[_i]);
-+        variable_struct_remove(arg0.gnx_art_wait, _wn[_i]);
-+        global.gnx_current_loading_mod = _e.mod_name;
-+        gnx_art_parse_cell(_e.art, _e.spr, _e.dir, _e.who, arg1, arg0);
-+
-+        // the frame rules a mod cell's art gets at registration, as a patch of the cell gets them (s_gnx_content, gnx_cell_patch)
-+        if (arg1 >= 100)
-+            gnx_frames_check_art_patch({ monster_art: _e.art }, arg0, _e.spr);
-+    }
-+
-+    global.gnx_current_loading_mod = _was;
-+}
-+
-+
-+// GNX-TYPES: after a deferred map-mod load, the cells' monster_art blocks still waiting for a type no mod declared. arg0 = true
-+// when every deferred map mod is loaded now: none is left that could declare it, so each is the mod error a boot without map
-+// mods gives (a typo) and is dropped. Else some map mods load on other maps: one log line per block, and it keeps waiting
-+function gnx_art_wait_report(arg0)
-+{
-+    var _k = ds_map_keys_to_array(global.cell_registry);
-+
-+    for (var _i = 0; _i < array_length(_k); _i++)
-+    {
-+        var _c = ds_map_find_value(global.cell_registry, _k[_i]);
-+
-+        if (!is_struct(_c) || !variable_struct_exists(_c, "gnx_art_wait"))
-+            continue;
-+
-+        var _wn = variable_struct_get_names(_c.gnx_art_wait);
-+
-+        for (var _j = 0; _j < array_length(_wn); _j++)
-+        {
-+            var _e = variable_struct_get(_c.gnx_art_wait, _wn[_j]);
-+
-+            if (arg0)
-+            {
-+                variable_struct_remove(_c.gnx_art_wait, _wn[_j]);
-+                gnx_report_mod_error(_e.who + " monster_art: unknown monster '" + _wn[_j] + "'");
-+            }
-+            else
-+            {
-+                var _l = gnx_log_open();
-+                gnx_log_write(_l, "[GNX-WARN] " + _e.who + " monster_art." + _wn[_j] + ": monster type '" + _wn[_j] + "' is still not installed; it may come from a map mod of another map\n");
-+                gnx_log_close(_l);
-+            }
-+        }
-+    }
 +}
 +
 +
@@ -15026,7 +14961,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7905 @@
+@@ -0,0 +1,7870 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -16530,7 +16465,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +// GNX-TYPES: one [GNX-WARN] per class (registry entry arg0, id arg1) for the type names in its birth_class and
 +// birth_spr.birth_1 / birth_2 that no installed mod declares (yet): they are kept by name and work once a mod adds
 +// the type (a map mod loaded later on travel can).
-+// Run when the class names are resolved (boot, and again after a map mod's deferred load).
++// Run when the class names are resolved (each loader pass).
 +function gnx_birth_names_warn(arg0, arg1)
 +{
 +    var _wk = string(arg1) + "|birth";
@@ -17664,7 +17599,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    // GNX-FIX: monster species and places checked once (audit P5)
 +    gnx_cell_mon_check(_cell, _cn, arg1);
 +
-+    // GNX-TYPES: a pending name's own sets are resolved by gnx_recheck_cell_types once its type exists
++    // GNX-TYPES: a pending name's own sets are kept (gnx_cell_type_sprs_later) for a patch that resolves it
 +    if (_cell.gnx_mon_types_pending)
 +        gnx_cell_type_sprs_later(_cell, arg0, _sprites_dict, _base_dir, true);
 +
@@ -18526,8 +18461,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +        gnx_cell_mon_check(_cell, "h_type " + string(arg0), arg2);
 +    }
 +
-+    // GNX-TYPES: a patch that resolved a pending cell (a map mod's patch in the deferred load) gives it the sets its
-+    // earlier JSON holds for the types known now, as gnx_recheck_cell_types would; then the patch's own, which win
++    // GNX-TYPES: a patch that resolved a pending cell gives it the sets its earlier JSON holds for the types known now;
++    // then the patch's own, which win
 +    if (_was_pending && !_cell.gnx_mon_types_pending)
 +        gnx_cell_type_sprs_replay(_cell);
 +
@@ -21120,7 +21055,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +    var _mt = undefined;
 +    
 +    // GNX-TYPES: the JSON lists are kept, and a name no installed mod declares yet marks the cell pending: a map mod's
-+    // types are appended in the deferred load, after this cell was registered (gnx_recheck_cell_types)
++    // types a mod of another map declares are not in the table on this map
 +    arg0.gnx_mon_types_pending = false;
 +
 +    if (variable_struct_exists(arg0, "mon_types"))
@@ -21268,7 +21203,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +
 +
 +// GNX-TYPES: a pending cell (arg0) keeps its JSON (arg1, a registration or a patch, in load order) with what
-+// gnx_cell_type_sprs needs, so gnx_recheck_cell_types can give it the sets of the types appended later
++// gnx_cell_type_sprs needs, so a later patch that resolves it can give it the sets of those types (gnx_cell_type_sprs_replay)
 +function gnx_cell_type_sprs_later(arg0, arg1, arg2, arg3, arg4)
 +{
 +    if (!variable_struct_exists(arg0, "gnx_mon_spr_src"))
@@ -21276,41 +21211,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +
 +    var _mod = variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "";
 +    array_push(arg0.gnx_mon_spr_src, { json: arg1, spr: arg2, dir: arg3, places: arg4, from: gnx_mon_type_count(), mod_name: _mod });
-+}
-+
-+
-+// GNX-TYPES: after a deferred map-mod load appended types, the cells that named one of them (pending) take their
-+// source lists through gnx_cell_mon_check again, and their JSON's own sets of the new types (mon_spr_<name>), as
-+// registration and patches give them for types known then. A cell whose names all resolve now is no longer pending.
-+// Then its monster_art blocks that wait for one of the new types (gnx_art_wait_replay), judged against the lists just
-+// rebuilt.
-+function gnx_recheck_cell_types()
-+{
-+    var _k = ds_map_keys_to_array(global.cell_registry);
-+
-+    for (var _i = 0; _i < array_length(_k); _i++)
-+    {
-+        var _c = ds_map_find_value(global.cell_registry, _k[_i]);
-+
-+        if (!is_struct(_c))
-+            continue;
-+
-+        if (variable_struct_exists(_c, "gnx_mon_types_pending") && _c.gnx_mon_types_pending)
-+        {
-+            if (variable_struct_exists(_c, "gnx_mon_types_src"))
-+                _c.mon_types = gnx_array_copy(_c.gnx_mon_types_src);
-+
-+            if (variable_struct_exists(_c, "gnx_mon_place_src") && is_struct(_c.physical))
-+                _c.physical.mon_placements = gnx_array_copy(_c.gnx_mon_place_src);
-+
-+            var _name = variable_struct_exists(_c, "name") ? string(_c.name) : ("h_type " + string(_k[_i]));
-+            gnx_cell_mon_check(_c, _name, variable_struct_exists(_c, "mod_name") ? string(_c.mod_name) : "");
-+
-+            gnx_cell_type_sprs_replay(_c);
-+        }
-+
-+        gnx_art_wait_replay(_c, _k[_i]);
-+    }
 +}
 +
 +
@@ -26133,7 +26033,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_events.gml
 --- gml_138/gml_GlobalScript_s_gnx_events.gml
 +++ gml/gml_GlobalScript_s_gnx_events.gml
-@@ -0,0 +1,1488 @@
+@@ -0,0 +1,1340 @@
 +// GNX: event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify
 +// Emit an event with gnx_emit(name, source, payload)
 +// Listeners subscribed to that name run in order (priority, then subscription order).
@@ -26239,30 +26139,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 +    // scr_slot_state only works out cell state changes (scene / phase) while this is set
 +    if (gnx_events_is_state_event(arg0))
 +        global.gnx_state_listeners = true;
-+}
-+
-+
-+// Unsubscribe from all
-+function gnx_event_unsubscribe_owner(arg0)
-+{
-+    var _ids = variable_struct_get_names(global.gnx_event_listeners);
-+
-+    for (var _i = 0; _i < array_length(_ids); _i++)
-+    {
-+        var _old = variable_struct_get(global.gnx_event_listeners, _ids[_i]);
-+        var _new = [];
-+
-+        for (var _j = 0; _j < array_length(_old); _j++)
-+        {
-+            if (_old[_j].owner != arg0)
-+                array_push(_new, _old[_j]);
-+        }
-+
-+        if (array_length(_new) == 0)
-+            variable_struct_remove(global.gnx_event_listeners, _ids[_i]);
-+        else if (array_length(_new) != array_length(_old))
-+            variable_struct_set(global.gnx_event_listeners, _ids[_i], _new);
-+    }
 +}
 +
 +
@@ -26788,36 +26664,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 +}
 +
 +
-+// Names in cell trigger conditions and side effects again
-+// once a map mod's cells exist (gnx_reresolve_quest_refs)
-+function gnx_cell_triggers_reresolve()
-+{
-+    if (!variable_global_exists("gnx_cell_triggers") || !is_array(global.gnx_cell_triggers))
-+        exit;
-+
-+    for (var _i = 0; _i < array_length(global.gnx_cell_triggers); _i++)
-+    {
-+        var _t = global.gnx_cell_triggers[_i];
-+
-+        if (!_t.ready)
-+            continue;
-+
-+        for (var _c = 0; _c < array_length(_t.conditions); _c++)
-+        {
-+            if (is_struct(_t.conditions[_c]))
-+                scr_gnx_resolve_condition_refs(_t.conditions[_c], _t.mod_name);
-+        }
-+
-+        // side effects name cells too (h_type); one_of options are resolved inside, as at load
-+        for (var _s = 0; _s < array_length(_t.side_effects); _s++)
-+        {
-+            if (is_struct(_t.side_effects[_s]))
-+                scr_gnx_resolve_side_effect_refs(_t.side_effects[_s], _t.mod_name);
-+        }
-+    }
-+}
-+
-+
 +// Cell triggers whose hook is an event id run when it is emitted
 +function gnx_events_cell_trigger_listener(arg0)
 +{
@@ -26965,12 +26811,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 +// This would only really be useful if you're using ej instead of exit.
 +function gnx_events_mon_anchor(arg0)
 +{
-+    // Commented out until I wanna give it another shot
-+    // var _box = gnx_events_mon_box(arg0);
-+
-+    // if (is_array(_box))
-+    //  return [(_box[0] + _box[2]) * 0.5, _box[1]];
-+
 +    var _d = arg0.mon_data;
 +    var _sx = variable_struct_exists(_d, "mood_slot_shift_x") ? _d.mood_slot_shift_x : 0;
 +    var _sy = variable_struct_exists(_d, "mood_slot_shift_y") ? _d.mood_slot_shift_y : 0;
@@ -26979,93 +26819,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 +    var _in = variable_struct_exists(_d, "mon_state") && _d.mon_state == 1;
 +
 +    return [_in ? (arg0.x + _sx) : (arg0.x + (_mx * arg0.image_xscale)), arg0.y + _my + _sy];
-+}
-+
-+
-+// derive position?
-+function gnx_events_mon_box(arg0)
-+{
-+    var _d = arg0.mon_data;
-+
-+    if (!variable_struct_exists(_d, "mon_state") || _d.mon_state != 1 || !variable_instance_exists(arg0, "mon_spr") || !is_struct(arg0.mon_spr))
-+        return undefined;
-+
-+    var _sd = variable_struct_exists(_d, "spr_data") ? _d.spr_data : -1;
-+
-+    if (!is_struct(_sd) || !variable_struct_exists(_sd, "h_type") || !variable_struct_exists(_sd, "slot_width") || !variable_struct_exists(_sd, "base_frame_c"))
-+        return undefined;
-+
-+    // scr_draw_mon_slot row
-+    var _row = 0;
-+
-+    if (_sd.h_type == 18 || _sd.h_type == 19 || _sd.h_type == 38)
-+        _row = _d.placement_num;
-+    else if (_sd.h_type >= 100 && ds_map_exists(global.cell_registry, _sd.h_type) && variable_struct_exists(ds_map_find_value(global.cell_registry, _sd.h_type), "gnx_mon_positions"))
-+        _row = _d.placement_num;
-+    else if (variable_struct_exists(_sd, "spr_row_pos"))
-+        _row = _sd.h_type - _sd.spr_row_pos - 1;
-+
-+    var _idx = ((_row * _sd.base_frame_c) + _d.index) - (variable_struct_exists(_sd, "start_frame") ? _sd.start_frame : 0);
-+    var _xs = arg0.image_xscale;
-+    var _dx0 = arg0.x + abs(sign(_xs - 1) * _sd.slot_width);
-+    var _layers = [];
-+
-+    if (variable_struct_exists(arg0.mon_spr, "body_b"))
-+        array_push(_layers, arg0.mon_spr.body_b);
-+
-+    if (variable_struct_exists(arg0.mon_spr, "head_b"))
-+        array_push(_layers, arg0.mon_spr.head_b);
-+
-+    var _l = undefined;
-+    var _t = 0;
-+    var _r = 0;
-+    var _b = 0;
-+
-+    for (var _i = 0; _i < array_length(_layers); _i++)
-+    {
-+        var _s = _layers[_i];
-+
-+        // an atlas sprite
-+        if (!is_sprref(_s) || _s.kind != "atlas" || !variable_struct_exists(_s, "frames") || array_length(_s.frames) == 0)
-+            continue;
-+
-+        var _n = array_length(_s.frames);
-+        var _fi = floor(_idx) % _n;
-+
-+        if (_fi < 0)
-+            _fi += _n;
-+
-+        var _f = _s.frames[_fi];
-+
-+        if (_f.w <= 0 || _f.h <= 0)
-+            continue;
-+
-+        // as gnx_draw_sprite_ext places it
-+        var _fx0 = _dx0 - ((_s.xo - _f.ox) * _xs);
-+        var _fx1 = _fx0 + (_f.w * _xs);
-+        var _fy0 = arg0.y - (_s.yo - _f.oy);
-+        var _fy1 = _fy0 + _f.h;
-+
-+        if (_l == undefined)
-+        {
-+            _l = min(_fx0, _fx1);
-+            _r = max(_fx0, _fx1);
-+            _t = _fy0;
-+            _b = _fy1;
-+        }
-+        else
-+        {
-+            _l = min(_l, _fx0, _fx1);
-+            _r = max(_r, _fx0, _fx1);
-+            _t = min(_t, _fy0);
-+            _b = max(_b, _fy1);
-+        }
-+    }
-+
-+    if (_l == undefined)
-+        return undefined;
-+
-+    return [_l, _t, _r, _b];
 +}
 +
 +
@@ -27373,8 +27126,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 +function gnx_events_resolve_side_effect(arg0, arg1)
 +{
 +    // Early exit if lacking type (or a type that is not text)
-+    // results go in gnx_* fields, the mod's keys stay untouched: this runs again for every
-+    // side effect when a map mod loads late (gnx_reresolve_quest_refs), resolved or not
++    // results go in gnx_* fields, the mod's keys stay untouched
 +    if (!variable_struct_exists(arg0, "type") || !is_string(arg0.type))
 +        exit;
 +
@@ -48990,7 +48742,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_nest.gml gml/gml_GlobalScript_s_gnx_nest
 +// GNX-TYPES (P2): raid and birth tables
 +
 +// rows 4 and up of global.mon_range / global.mon_skill: the type's own, else a copy of its like's row.
-+// Runs after every loader pass (scr_create_initials, the deferred map-mod load); 4 rows when no custom type.
++// Runs after every loader pass (scr_create_initials); 4 rows when no custom type.
 +function gnx_types_tables_fix()
 +{
 +    array_resize(global.mon_range, 4);
@@ -52004,7 +51756,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_quests.gml
 --- gml_138/gml_GlobalScript_s_gnx_quests.gml
 +++ gml/gml_GlobalScript_s_gnx_quests.gml
-@@ -0,0 +1,2720 @@
+@@ -0,0 +1,2651 @@
 +// GNX: quests, triggers, dialogs, popups, rewards
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -52072,67 +51824,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +    }
 +}
 +
-+
-+// GNX-FIX: a map mod loaded late (scr_gnx_load_deferred_map_mods: a save loaded from the menu, RELOAD MODS) brings
-+// cells that other mods' quests may name; those names were read before the cells existed and stayed text, so they
-+// never matched, even on that map. Every trigger condition, quest completion and side effect is read again
-+// (numbers are skipped, so it is safe to call more than once).
-+function gnx_reresolve_quest_refs()
-+{
-+    for (var _i = 0; _i < array_length(global.gnx_quest_triggers); _i++)
-+    {
-+        var _t = global.gnx_quest_triggers[_i];
-+        
-+        // && = and: a trigger with a list of conditions
-+        if (is_struct(_t) && variable_struct_exists(_t, "conditions") && is_array(_t.conditions))
-+        {
-+            // is_struct: a condition that is no object was reported when the quests loaded
-+            for (var _c = 0; _c < array_length(_t.conditions); _c++)
-+            {
-+                if (is_struct(_t.conditions[_c]))
-+                    scr_gnx_resolve_condition_refs(_t.conditions[_c], _t.mod_name);
-+            }
-+        }
-+    }
-+    
-+    var _k = ds_map_find_first(global.gnx_quest_events);
-+    
-+    // != = not equal: until the map has no more keys
-+    while (_k != undefined)
-+    {
-+        var _e = ds_map_find_value(global.gnx_quest_events, _k);
-+        
-+        if (is_struct(_e) && variable_struct_exists(_e, "mod_name"))
-+        {
-+            if (variable_struct_exists(_e, "completion") && is_struct(_e.completion))
-+                scr_gnx_resolve_condition_refs(_e.completion, _e.mod_name);
-+            
-+            // GNX-MULTI: each objective of a list (is_struct: an entry that is no object was reported at loading)
-+            if (variable_struct_exists(_e, "completion") && is_array(_e.completion))
-+            {
-+                for (var _o = 0; _o < array_length(_e.completion); _o++)
-+                {
-+                    if (is_struct(_e.completion[_o]))
-+                        scr_gnx_resolve_condition_refs(_e.completion[_o], _e.mod_name);
-+                }
-+            }
-+            
-+            if (variable_struct_exists(_e, "side_effects") && is_array(_e.side_effects))
-+            {
-+                for (var _s = 0; _s < array_length(_e.side_effects); _s++)
-+                {
-+                    if (is_struct(_e.side_effects[_s]))
-+                        scr_gnx_resolve_side_effect_refs(_e.side_effects[_s], _e.mod_name);
-+                }
-+            }
-+        }
-+        
-+        _k = ds_map_find_next(global.gnx_quest_events, _k);
-+    }
-+
-+    // GNX-EVENT: cell trigger conditions may name the late map mod's cells too, so we need to resolve them again.
-+    gnx_cell_triggers_reresolve();
-+}
 +
 +function scr_gnx_load_quests(arg0, arg1)
 +{
@@ -54173,14 +53864,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_quests.gml gml/gml_GlobalScript_s_gnx_qu
 +        global.val.gnx_build_count = {};
 +    
 +    return global.val.gnx_build_count;
-+}
-+
-+
-+/// GNX-BUILD: the key a build_count condition arg0 counts under: its h_type as text, or "all" without one
-+function gnx_build_key(arg0)
-+{
-+    // ? : the h_type as text when the condition has one, else every cell type
-+    return variable_struct_exists(arg0, "h_type") ? string(arg0.h_type) : "all";
 +}
 +
 +
@@ -60616,7 +60299,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 +    };
 +    var _sp_at = -1;
 +    
-+    // called again after a map mod's deferred load: replace the entry, keep its place in the list
++    // an entry already there is replaced, keeping its place in the list
 +    for (var _ri = 0; _ri < array_length(global.gnx_tool_registry); _ri++)
 +    {
 +        if (global.gnx_tool_registry[_ri].mod_name == "_spawn")
@@ -62689,7 +62372,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_tools.gml gml/gml_GlobalScript_s_gnx_too
 diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_travel.gml
 --- gml_138/gml_GlobalScript_s_gnx_travel.gml
 +++ gml/gml_GlobalScript_s_gnx_travel.gml
-@@ -0,0 +1,2680 @@
+@@ -0,0 +1,2586 @@
 +// GNX: multi-map travel: maps, selector, carry, troops
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -64932,100 +64615,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 +    var _d = source_id.dest[button_num];
 +    scr_gnx_close_travel_menu();
 +    scr_gnx_create_travel_selector(_d);
-+}
-+
-+
-+function scr_gnx_load_deferred_map_mods()
-+{
-+    if (!global.gnx_multimap_enabled)
-+        exit;
-+    
-+    if (global.gnx_active_map == "vanilla")
-+        exit;
-+    
-+    if (array_length(global.gnx_map_deferred_mods) == 0)
-+        exit;
-+    
-+    var _log = gnx_log_open();
-+    gnx_log_write(_log, "[GNX-MAP] deferred load: active_map='" + global.gnx_active_map + "', " + string(array_length(global.gnx_map_deferred_mods)) + " deferred mod(s)\n");
-+    gnx_log_close(_log);
-+    // Mav (1.4.7.5): the name maps from boot stay: create them only if missing
-+    if (!variable_global_exists("gnx_class_name_to_id") || !ds_exists(global.gnx_class_name_to_id, ds_type_map))
-+    global.gnx_class_name_to_id = ds_map_create();
-+    if (!variable_global_exists("gnx_cell_name_to_id") || !ds_exists(global.gnx_cell_name_to_id, ds_type_map))
-+    global.gnx_cell_name_to_id = ds_map_create();
-+    var _loaded = 0;
-+    var _gnx_dlist = [];
-+    
-+    for (var _i = 0; _i < array_length(global.gnx_map_deferred_mods); _i++)
-+    {
-+        var _mod_name = global.gnx_map_deferred_mods[_i];
-+        var _mod_map = variable_struct_get(global.gnx_mod_map_decl, _mod_name);
-+        
-+        if (gnx_map_decl_has(_mod_map, global.gnx_active_map))
-+        {
-+            array_push(_gnx_dlist, _mod_name);
-+            _loaded++;
-+        }
-+    }
-+    
-+    // GNX-FIX: while these mods load, and other mods' names are read again below, a missing cell is reported only
-+    // for them (the mods loaded at boot were reported then)
-+    global.gnx_ref_report_only = _gnx_dlist;
-+    // Mav (1.4.7.5): these mods load in phases too (classes -> cells -> the rest)
-+    scr_gnx_load_mod_list(_gnx_dlist);
-+    _log = gnx_log_open();
-+    gnx_log_write(_log, "[GNX-MAP] deferred load: " + string(_loaded) + " mod(s) loaded\n");
-+    gnx_log_close(_log);
-+    
-+    if (_loaded > 0)
-+    {
-+        scr_gnx_resolve_birth_classes();
-+        gnx_types_tables_fix();  // GNX-TYPES (P2): a map mod may have added types
-+        scr_gnx_build_spawn_tools();  // GNX-TYPES (P3): the tools MONSTERS menu follows the type table
-+        gnx_recheck_cell_types();  // GNX-TYPES (P3): cells of boot mods that name a type of these map mods
-+        gnx_art_wait_report(_loaded == array_length(global.gnx_map_deferred_mods));  // GNX-TYPES (P4): art still waiting
-+        scr_gnx_deferred_resolve_class_map();
-+        gnx_cell_bonus_resolve();  // F50: the map mods' classes and cells
-+        gnx_cell_sfx_check();  // F84: the map mods' cells and sfx_sets
-+        scr_gnx_apply_unlocks();
-+        scr_gnx_apply_prop_unlocks();
-+        scr_gnx_register_goblin_sprites();
-+        gnx_loot_resolve();  // the map mods' raid loot (items.json, raids.json) is resolved like the boot mods'
-+        gnx_itemcost_resolve();  // GNX-ITEMCOST: the map mods' cells and items
-+        gnx_celldisable_resolve();  // GNX-CELLDISABLE: the map mods' disabled_cells, and cells they add
-+        gnx_stage_events_check();  // GNX-FIX (Outlands review G5): on_discover names an event
-+        gnx_reresolve_quest_refs();  // GNX-FIX: other mods' quests may name these mods' cells, which exist only now
-+    }
-+    
-+    global.gnx_ref_report_only = -1;
-+    
-+    // Mav (1.4.7.5): the name maps stay for later trips
-+    var _rx = 200;
-+    var _ry = 80;
-+    var _rl = "Return";
-+    
-+    for (var _ti = 0; _ti < array_length(global.gnx_travel_locations); _ti++)
-+    {
-+        if (global.gnx_travel_locations[_ti].target == global.gnx_active_map)
-+        {
-+            _rx = global.gnx_travel_locations[_ti].return_x;
-+            _ry = global.gnx_travel_locations[_ti].return_y;
-+            _rl = global.gnx_travel_locations[_ti].return_label;
-+            global.gnx_map_sprite = global.gnx_travel_locations[_ti].map_sprite;
-+            break;
-+        }
-+    }
-+    
-+    var _ret = {};
-+    _ret.target = "vanilla";
-+    _ret.show_on = global.gnx_active_map;
-+    _ret.label = _rl;
-+    _ret.x = _rx;
-+    _ret.y = _ry;
-+    _ret.mod_name = "_gnx";
-+    _ret.map_sprite = -1;
-+    array_push(global.gnx_travel_locations, _ret);
 +}
 +
 +
@@ -79453,7 +79042,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
  }
  
  function scr_save_lang()
-@@ -246,44 +348,192 @@
+@@ -246,44 +348,188 @@
  
  function scr_load_slot()
  {
@@ -79633,8 +79222,8 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +
 +            // GNX-FIX: the mods were loaded for another map (the menu loads them for the village): load them again for
 +            // the save's map, as a travel does, so its stages, map art, shop and trader and its mods' content are there
-+            // (Discord: a save on a mod map came back with the village's map art and no raids). Else only the mods
-+            // deferred to this map are missing, if any
++            // (Discord: a save on a mod map came back with the village's map art and no raids). Else they were loaded for
++            // this map already
 +            if (global.gnx_multimap_enabled && global.gnx_active_map != global.gnx_loader_map)
 +            {
 +                var _gnx_rl = gnx_log_open();
@@ -79648,10 +79237,6 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                global.gnx_in_travel = false;
 +                global.gnx_loaded_mod_record = _gnx_rec;
 +                global.load_file = _gnx_lf;
-+            }
-+            else
-+            {
-+                scr_gnx_load_deferred_map_mods();
 +            }
 +
 +            // GNX-ITEM (Mav 1.5.4.5): the loaded map's mod item numbers against the names it was saved with (after the
@@ -79672,7 +79257,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          var _slot_list = _load_data.slot_list;
          var _start_x = -1;
          
-@@ -302,9 +552,12 @@
+@@ -302,9 +548,12 @@
              
              with (_slot_id)
              {
@@ -79685,7 +79270,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                      
                      if (_data.unit_data != -1)
                      {
-@@ -365,6 +618,29 @@
+@@ -365,6 +614,29 @@
                      spr_base = _spr;
                  }
                  
@@ -79715,7 +79300,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                  if (_data.slot_data.slot_type == UnknownEnum.Value_2 && _data.slot_data.base_type == UnknownEnum.Value_5)
                      spr_base = spr_tent_back_full;
                  
-@@ -408,30 +684,154 @@
+@@ -408,30 +680,154 @@
                      global.slot_x[slot_data.slot_floor] += _diff;
                  }
                  
@@ -79784,11 +79369,11 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                        gnx_log_close(_gnx_pl);
 +                        continue;
 +                    }
++                    
++                    array_push(_gnx_kept, _pd);
                      
 -                    var _prop = scr_create_prop(id, _data.slot_data.prop[ii].prop_type, _infant, _data.slot_data.prop[ii].prop_step);
 -                    _prop.prop_data = _data.slot_data.prop[ii];
-+                    array_push(_gnx_kept, _pd);
-+                    
 +                    if (variable_struct_exists(_pd, "prop_pos"))
 +                        array_push(_gnx_rows, _pd.prop_pos);
 +                    
@@ -79881,7 +79466,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
              }
          }
          
-@@ -467,37 +867,63 @@
+@@ -467,37 +863,63 @@
                  var _old_slot_id = mon_data.slot_id;
                  mon_data = _data.mon_data;
                  mon_data.slot_id = _old_slot_id;
@@ -79958,7 +79543,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                              break;
                          
                          case UnknownEnum.Value_8:
-@@ -554,20 +980,94 @@
+@@ -554,20 +976,94 @@
                      case UnknownEnum.Value_10:
                          sprite_index = spr_patrol;
                          spr_unit = scr_set_patrol_spr_data(_old_slot_id.unit_data);
@@ -80054,7 +79639,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.unit_list);
          _num = array_length(_global.unit_list);
          
-@@ -585,7 +1085,22 @@
+@@ -585,7 +1081,22 @@
          
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row, _global.back_row[i]);
@@ -80078,7 +79663,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.new_button_list);
          _num = array_length(_global.new_button_list);
          
-@@ -606,11 +1121,21 @@
+@@ -606,11 +1117,21 @@
          
          ds_list_clear(global.quest_list);
          _num = array_length(_global.quest_list);
@@ -80101,7 +79686,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          }
          
          for (var i = 0; i < ds_list_size(global.quest_list); i++)
-@@ -634,7 +1159,12 @@
+@@ -634,7 +1155,12 @@
          _num = array_length(_global.noti_list);
          
          for (var i = 0; i < _num; i++)
@@ -80114,7 +79699,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1184,485 @@
+@@ -654,8 +1180,485 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -80600,7 +80185,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      }
      
      return _load;
-@@ -663,6 +1670,7 @@
+@@ -663,6 +1666,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -80608,7 +80193,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1690,25 @@
+@@ -682,33 +1686,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -80653,7 +80238,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
  }
  
  enum UnknownEnum
-@@ -733,3 +1733,120 @@
+@@ -733,3 +1729,120 @@
      Value_40 = 40,
      Value_52 = 52
  }

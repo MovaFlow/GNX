@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_events.gml
 +++ gml/gml_GlobalScript_s_gnx_events.gml
-@@ -0,0 +1,1488 @@
+@@ -0,0 +1,1340 @@
 +// GNX: event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify
 +// Emit an event with gnx_emit(name, source, payload)
 +// Listeners subscribed to that name run in order (priority, then subscription order).
@@ -106,30 +106,6 @@
 +    // scr_slot_state only works out cell state changes (scene / phase) while this is set
 +    if (gnx_events_is_state_event(arg0))
 +        global.gnx_state_listeners = true;
-+}
-+
-+
-+// Unsubscribe from all
-+function gnx_event_unsubscribe_owner(arg0)
-+{
-+    var _ids = variable_struct_get_names(global.gnx_event_listeners);
-+
-+    for (var _i = 0; _i < array_length(_ids); _i++)
-+    {
-+        var _old = variable_struct_get(global.gnx_event_listeners, _ids[_i]);
-+        var _new = [];
-+
-+        for (var _j = 0; _j < array_length(_old); _j++)
-+        {
-+            if (_old[_j].owner != arg0)
-+                array_push(_new, _old[_j]);
-+        }
-+
-+        if (array_length(_new) == 0)
-+            variable_struct_remove(global.gnx_event_listeners, _ids[_i]);
-+        else if (array_length(_new) != array_length(_old))
-+            variable_struct_set(global.gnx_event_listeners, _ids[_i], _new);
-+    }
 +}
 +
 +
@@ -655,36 +631,6 @@
 +}
 +
 +
-+// Names in cell trigger conditions and side effects again
-+// once a map mod's cells exist (gnx_reresolve_quest_refs)
-+function gnx_cell_triggers_reresolve()
-+{
-+    if (!variable_global_exists("gnx_cell_triggers") || !is_array(global.gnx_cell_triggers))
-+        exit;
-+
-+    for (var _i = 0; _i < array_length(global.gnx_cell_triggers); _i++)
-+    {
-+        var _t = global.gnx_cell_triggers[_i];
-+
-+        if (!_t.ready)
-+            continue;
-+
-+        for (var _c = 0; _c < array_length(_t.conditions); _c++)
-+        {
-+            if (is_struct(_t.conditions[_c]))
-+                scr_gnx_resolve_condition_refs(_t.conditions[_c], _t.mod_name);
-+        }
-+
-+        // side effects name cells too (h_type); one_of options are resolved inside, as at load
-+        for (var _s = 0; _s < array_length(_t.side_effects); _s++)
-+        {
-+            if (is_struct(_t.side_effects[_s]))
-+                scr_gnx_resolve_side_effect_refs(_t.side_effects[_s], _t.mod_name);
-+        }
-+    }
-+}
-+
-+
 +// Cell triggers whose hook is an event id run when it is emitted
 +function gnx_events_cell_trigger_listener(arg0)
 +{
@@ -832,12 +778,6 @@
 +// This would only really be useful if you're using ej instead of exit.
 +function gnx_events_mon_anchor(arg0)
 +{
-+    // Commented out until I wanna give it another shot
-+    // var _box = gnx_events_mon_box(arg0);
-+
-+    // if (is_array(_box))
-+    //  return [(_box[0] + _box[2]) * 0.5, _box[1]];
-+
 +    var _d = arg0.mon_data;
 +    var _sx = variable_struct_exists(_d, "mood_slot_shift_x") ? _d.mood_slot_shift_x : 0;
 +    var _sy = variable_struct_exists(_d, "mood_slot_shift_y") ? _d.mood_slot_shift_y : 0;
@@ -846,93 +786,6 @@
 +    var _in = variable_struct_exists(_d, "mon_state") && _d.mon_state == 1;
 +
 +    return [_in ? (arg0.x + _sx) : (arg0.x + (_mx * arg0.image_xscale)), arg0.y + _my + _sy];
-+}
-+
-+
-+// derive position?
-+function gnx_events_mon_box(arg0)
-+{
-+    var _d = arg0.mon_data;
-+
-+    if (!variable_struct_exists(_d, "mon_state") || _d.mon_state != 1 || !variable_instance_exists(arg0, "mon_spr") || !is_struct(arg0.mon_spr))
-+        return undefined;
-+
-+    var _sd = variable_struct_exists(_d, "spr_data") ? _d.spr_data : -1;
-+
-+    if (!is_struct(_sd) || !variable_struct_exists(_sd, "h_type") || !variable_struct_exists(_sd, "slot_width") || !variable_struct_exists(_sd, "base_frame_c"))
-+        return undefined;
-+
-+    // scr_draw_mon_slot row
-+    var _row = 0;
-+
-+    if (_sd.h_type == 18 || _sd.h_type == 19 || _sd.h_type == 38)
-+        _row = _d.placement_num;
-+    else if (_sd.h_type >= 100 && ds_map_exists(global.cell_registry, _sd.h_type) && variable_struct_exists(ds_map_find_value(global.cell_registry, _sd.h_type), "gnx_mon_positions"))
-+        _row = _d.placement_num;
-+    else if (variable_struct_exists(_sd, "spr_row_pos"))
-+        _row = _sd.h_type - _sd.spr_row_pos - 1;
-+
-+    var _idx = ((_row * _sd.base_frame_c) + _d.index) - (variable_struct_exists(_sd, "start_frame") ? _sd.start_frame : 0);
-+    var _xs = arg0.image_xscale;
-+    var _dx0 = arg0.x + abs(sign(_xs - 1) * _sd.slot_width);
-+    var _layers = [];
-+
-+    if (variable_struct_exists(arg0.mon_spr, "body_b"))
-+        array_push(_layers, arg0.mon_spr.body_b);
-+
-+    if (variable_struct_exists(arg0.mon_spr, "head_b"))
-+        array_push(_layers, arg0.mon_spr.head_b);
-+
-+    var _l = undefined;
-+    var _t = 0;
-+    var _r = 0;
-+    var _b = 0;
-+
-+    for (var _i = 0; _i < array_length(_layers); _i++)
-+    {
-+        var _s = _layers[_i];
-+
-+        // an atlas sprite
-+        if (!is_sprref(_s) || _s.kind != "atlas" || !variable_struct_exists(_s, "frames") || array_length(_s.frames) == 0)
-+            continue;
-+
-+        var _n = array_length(_s.frames);
-+        var _fi = floor(_idx) % _n;
-+
-+        if (_fi < 0)
-+            _fi += _n;
-+
-+        var _f = _s.frames[_fi];
-+
-+        if (_f.w <= 0 || _f.h <= 0)
-+            continue;
-+
-+        // as gnx_draw_sprite_ext places it
-+        var _fx0 = _dx0 - ((_s.xo - _f.ox) * _xs);
-+        var _fx1 = _fx0 + (_f.w * _xs);
-+        var _fy0 = arg0.y - (_s.yo - _f.oy);
-+        var _fy1 = _fy0 + _f.h;
-+
-+        if (_l == undefined)
-+        {
-+            _l = min(_fx0, _fx1);
-+            _r = max(_fx0, _fx1);
-+            _t = _fy0;
-+            _b = _fy1;
-+        }
-+        else
-+        {
-+            _l = min(_l, _fx0, _fx1);
-+            _r = max(_r, _fx0, _fx1);
-+            _t = min(_t, _fy0);
-+            _b = max(_b, _fy1);
-+        }
-+    }
-+
-+    if (_l == undefined)
-+        return undefined;
-+
-+    return [_l, _t, _r, _b];
 +}
 +
 +
@@ -1240,8 +1093,7 @@
 +function gnx_events_resolve_side_effect(arg0, arg1)
 +{
 +    // Early exit if lacking type (or a type that is not text)
-+    // results go in gnx_* fields, the mod's keys stay untouched: this runs again for every
-+    // side effect when a map mod loads late (gnx_reresolve_quest_refs), resolved or not
++    // results go in gnx_* fields, the mod's keys stay untouched
 +    if (!variable_struct_exists(arg0, "type") || !is_string(arg0.type))
 +        exit;
 +

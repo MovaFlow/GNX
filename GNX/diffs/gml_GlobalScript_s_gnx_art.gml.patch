@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_art.gml
 +++ gml/gml_GlobalScript_s_gnx_art.gml
-@@ -0,0 +1,2483 @@
+@@ -0,0 +1,2418 @@
 +// GNX: monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper
 +// (the functions are global, callable from any script)
 +
@@ -709,7 +709,7 @@
 +}
 +
 +
-+// GNX-TYPES: true while a map mod waits for its map (global.gnx_map_deferred_mods): it may declare a type in the deferred load
++// GNX-TYPES: true while a mod waits for another map (global.gnx_map_deferred_mods): it may declare a type that map loads
 +function gnx_art_waits_possible()
 +{
 +    return variable_global_exists("gnx_map_deferred_mods") && array_length(global.gnx_map_deferred_mods) > 0;
@@ -985,9 +985,9 @@
 +
 +        var _who = arg3 + " monster_art." + _mn;
 +
-+        // GNX-TYPES: a type name no loaded mod declares yet, while a map mod waits for its map (it may declare the type in the
-+        // deferred load), waits on the cell as mon_types waits for it; gnx_art_wait_replay judges it once the type exists. A later
-+        // block for the name replaces it. With no map mod waiting, an unknown name stays the mod error below (a typo)
++        // GNX-TYPES: a type name no loaded mod declares, while a mod waits for another map (it may declare the type there),
++        // waits on the cell as mon_types waits for it. A later block for the name replaces it. On a map where no mod waits,
++        // every mod loads in this pass (types first), so an unknown name is the mod error below (a typo)
 +        if (_id < 0 && gnx_art_name_waits(_mn))
 +        {
 +            gnx_art_wait_store(arg0, arg1, arg2, arg3, arg5, _mn, _who);
@@ -1171,71 +1171,6 @@
 +    var _mod = variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "";
 +    variable_struct_set(global.gnx_art_pending, string(arg0) + ":" + string(arg1), { art: _art, spr: arg4, dir: arg5, who: arg6, h: arg0, mod_name: _mod });
 +    return true;
-+}
-+
-+
-+// GNX-TYPES: the monster_art blocks cell arg0 (h_type arg1) holds for types that were not installed (gnx_art_parse_cell), judged
-+// now for each name a mod declares (after a deferred map-mod load, gnx_recheck_cell_types), with its own mod as the loading mod
-+function gnx_art_wait_replay(arg0, arg1)
-+{
-+    if (!variable_struct_exists(arg0, "gnx_art_wait"))
-+        return;
-+
-+    var _was = variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "";
-+    var _wn = variable_struct_get_names(arg0.gnx_art_wait);
-+
-+    for (var _i = 0; _i < array_length(_wn); _i++)
-+    {
-+        if (gnx_mon_type_id(_wn[_i]) < 4)
-+            continue;
-+
-+        var _e = variable_struct_get(arg0.gnx_art_wait, _wn[_i]);
-+        variable_struct_remove(arg0.gnx_art_wait, _wn[_i]);
-+        global.gnx_current_loading_mod = _e.mod_name;
-+        gnx_art_parse_cell(_e.art, _e.spr, _e.dir, _e.who, arg1, arg0);
-+
-+        // the frame rules a mod cell's art gets at registration, as a patch of the cell gets them (s_gnx_content, gnx_cell_patch)
-+        if (arg1 >= 100)
-+            gnx_frames_check_art_patch({ monster_art: _e.art }, arg0, _e.spr);
-+    }
-+
-+    global.gnx_current_loading_mod = _was;
-+}
-+
-+
-+// GNX-TYPES: after a deferred map-mod load, the cells' monster_art blocks still waiting for a type no mod declared. arg0 = true
-+// when every deferred map mod is loaded now: none is left that could declare it, so each is the mod error a boot without map
-+// mods gives (a typo) and is dropped. Else some map mods load on other maps: one log line per block, and it keeps waiting
-+function gnx_art_wait_report(arg0)
-+{
-+    var _k = ds_map_keys_to_array(global.cell_registry);
-+
-+    for (var _i = 0; _i < array_length(_k); _i++)
-+    {
-+        var _c = ds_map_find_value(global.cell_registry, _k[_i]);
-+
-+        if (!is_struct(_c) || !variable_struct_exists(_c, "gnx_art_wait"))
-+            continue;
-+
-+        var _wn = variable_struct_get_names(_c.gnx_art_wait);
-+
-+        for (var _j = 0; _j < array_length(_wn); _j++)
-+        {
-+            var _e = variable_struct_get(_c.gnx_art_wait, _wn[_j]);
-+
-+            if (arg0)
-+            {
-+                variable_struct_remove(_c.gnx_art_wait, _wn[_j]);
-+                gnx_report_mod_error(_e.who + " monster_art: unknown monster '" + _wn[_j] + "'");
-+            }
-+            else
-+            {
-+                var _l = gnx_log_open();
-+                gnx_log_write(_l, "[GNX-WARN] " + _e.who + " monster_art." + _wn[_j] + ": monster type '" + _wn[_j] + "' is still not installed; it may come from a map mod of another map\n");
-+                gnx_log_close(_l);
-+            }
-+        }
-+    }
 +}
 +
 +

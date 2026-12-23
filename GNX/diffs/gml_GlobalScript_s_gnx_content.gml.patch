@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7905 @@
+@@ -0,0 +1,7870 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -1504,7 +1504,7 @@
 +// GNX-TYPES: one [GNX-WARN] per class (registry entry arg0, id arg1) for the type names in its birth_class and
 +// birth_spr.birth_1 / birth_2 that no installed mod declares (yet): they are kept by name and work once a mod adds
 +// the type (a map mod loaded later on travel can).
-+// Run when the class names are resolved (boot, and again after a map mod's deferred load).
++// Run when the class names are resolved (each loader pass).
 +function gnx_birth_names_warn(arg0, arg1)
 +{
 +    var _wk = string(arg1) + "|birth";
@@ -2638,7 +2638,7 @@
 +    // GNX-FIX: monster species and places checked once (audit P5)
 +    gnx_cell_mon_check(_cell, _cn, arg1);
 +
-+    // GNX-TYPES: a pending name's own sets are resolved by gnx_recheck_cell_types once its type exists
++    // GNX-TYPES: a pending name's own sets are kept (gnx_cell_type_sprs_later) for a patch that resolves it
 +    if (_cell.gnx_mon_types_pending)
 +        gnx_cell_type_sprs_later(_cell, arg0, _sprites_dict, _base_dir, true);
 +
@@ -3500,8 +3500,8 @@
 +        gnx_cell_mon_check(_cell, "h_type " + string(arg0), arg2);
 +    }
 +
-+    // GNX-TYPES: a patch that resolved a pending cell (a map mod's patch in the deferred load) gives it the sets its
-+    // earlier JSON holds for the types known now, as gnx_recheck_cell_types would; then the patch's own, which win
++    // GNX-TYPES: a patch that resolved a pending cell gives it the sets its earlier JSON holds for the types known now;
++    // then the patch's own, which win
 +    if (_was_pending && !_cell.gnx_mon_types_pending)
 +        gnx_cell_type_sprs_replay(_cell);
 +
@@ -6094,7 +6094,7 @@
 +    var _mt = undefined;
 +    
 +    // GNX-TYPES: the JSON lists are kept, and a name no installed mod declares yet marks the cell pending: a map mod's
-+    // types are appended in the deferred load, after this cell was registered (gnx_recheck_cell_types)
++    // types a mod of another map declares are not in the table on this map
 +    arg0.gnx_mon_types_pending = false;
 +
 +    if (variable_struct_exists(arg0, "mon_types"))
@@ -6242,7 +6242,7 @@
 +
 +
 +// GNX-TYPES: a pending cell (arg0) keeps its JSON (arg1, a registration or a patch, in load order) with what
-+// gnx_cell_type_sprs needs, so gnx_recheck_cell_types can give it the sets of the types appended later
++// gnx_cell_type_sprs needs, so a later patch that resolves it can give it the sets of those types (gnx_cell_type_sprs_replay)
 +function gnx_cell_type_sprs_later(arg0, arg1, arg2, arg3, arg4)
 +{
 +    if (!variable_struct_exists(arg0, "gnx_mon_spr_src"))
@@ -6250,41 +6250,6 @@
 +
 +    var _mod = variable_global_exists("gnx_current_loading_mod") ? global.gnx_current_loading_mod : "";
 +    array_push(arg0.gnx_mon_spr_src, { json: arg1, spr: arg2, dir: arg3, places: arg4, from: gnx_mon_type_count(), mod_name: _mod });
-+}
-+
-+
-+// GNX-TYPES: after a deferred map-mod load appended types, the cells that named one of them (pending) take their
-+// source lists through gnx_cell_mon_check again, and their JSON's own sets of the new types (mon_spr_<name>), as
-+// registration and patches give them for types known then. A cell whose names all resolve now is no longer pending.
-+// Then its monster_art blocks that wait for one of the new types (gnx_art_wait_replay), judged against the lists just
-+// rebuilt.
-+function gnx_recheck_cell_types()
-+{
-+    var _k = ds_map_keys_to_array(global.cell_registry);
-+
-+    for (var _i = 0; _i < array_length(_k); _i++)
-+    {
-+        var _c = ds_map_find_value(global.cell_registry, _k[_i]);
-+
-+        if (!is_struct(_c))
-+            continue;
-+
-+        if (variable_struct_exists(_c, "gnx_mon_types_pending") && _c.gnx_mon_types_pending)
-+        {
-+            if (variable_struct_exists(_c, "gnx_mon_types_src"))
-+                _c.mon_types = gnx_array_copy(_c.gnx_mon_types_src);
-+
-+            if (variable_struct_exists(_c, "gnx_mon_place_src") && is_struct(_c.physical))
-+                _c.physical.mon_placements = gnx_array_copy(_c.gnx_mon_place_src);
-+
-+            var _name = variable_struct_exists(_c, "name") ? string(_c.name) : ("h_type " + string(_k[_i]));
-+            gnx_cell_mon_check(_c, _name, variable_struct_exists(_c, "mod_name") ? string(_c.mod_name) : "");
-+
-+            gnx_cell_type_sprs_replay(_c);
-+        }
-+
-+        gnx_art_wait_replay(_c, _k[_i]);
-+    }
 +}
 +
 +
