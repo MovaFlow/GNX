@@ -22,6 +22,13 @@ Every run after that:
     python tools/gnx_test.py --all -x         # stop starting new runs after the first failure
 Runs that failed last time are started first, so a broken change shows up in the first seconds.
 
+Block coverage of GNX's own GML (tools/gml_cov.py puts a probe in every block of the s_gnx_* files):
+    py tools/gnx_test.py --all --quick --coverage   # instrumented data.cov.win on workers_cov/, own patch cache
+    py tools/crap.py GNX/gml --lcov harness_game/coverage/lcov.info
+Each game writes its hit counts to gnx_cov.txt when it ends itself (a killed game adds nothing); the run merges
+them into harness_game/coverage/lcov.info (one run's scenarios only: rerun the whole set). Instrumented games run about
+1.7x slower, so timeouts are doubled; coverage runs record no timings, failures or green mark.
+
 Load guard: the harness never takes the machine over 80 % CPU or RAM (--load-limit N to change it). A busy machine gets fewer workers;
 one already at 80 % is given 30 s, then the run stops with exit code 5 ("too busy to run"). Each new game
 waits for room under the limit.
@@ -52,6 +59,9 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gml_cov  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
 GNX_SRC = REPO / "GNX"
@@ -241,16 +251,16 @@ class Box:
         self.scn_progress = save_dir / "gnx_scn_progress.txt"  # "step/total", written by scr_gnx_scn_step
 
 
-def make_workers(game_dir, n):
+def make_workers(game_dir, n, data_name="data.win", workers="workers"):
     """Worker game copies in <game_dir>/workers/wNN, each with data.win renamed to gnx_hrn_wNN (same length
     as goblin_nest, patched in place) so it saves to %LOCALAPPDATA%/gnx_hrn_wNN. Refreshed when data.win changes."""
-    src = game_dir / "data.win"
+    src = game_dir / data_name
     sig = f"{src.stat().st_size}:{src.stat().st_mtime_ns}"
     data = None
     boxes = []
     for i in range(1, n + 1):
         name = f"gnx_hrn_w{i:02d}"
-        wd = game_dir / "workers" / f"w{i:02d}"
+        wd = game_dir / workers / f"w{i:02d}"
         wd.mkdir(parents=True, exist_ok=True)
         for f in (EXE, "options.ini"):
             if (game_dir / f).is_file() and not (wd / f).is_file():
@@ -594,17 +604,17 @@ def suite_hash(game_dir):
     return h.hexdigest()
 
 
-def patch(game_dir, utmt):
+def patch(game_dir, utmt, gml=GNX_SRC / "gml", out_name="data.win", stamp=STAMP):
     """Same recipe as gnx-installer/build_installer.py:patch_with_utmt, but errors
     are raised (never falls through to copying an unpatched data.win)."""
-    out = game_dir / "data.win"
-    (game_dir / STAMP).unlink(missing_ok=True)
+    out = game_dir / out_name
+    (game_dir / stamp).unlink(missing_ok=True)
     out.unlink(missing_ok=True)  # a failed patch must leave no launchable data.win
     with tempfile.TemporaryDirectory(prefix="gnx_harness_") as tmp:
         tmp = Path(tmp)
         work = tmp / "data.win"
         shutil.copy2(game_dir / VANILLA, work)
-        shutil.copytree(GNX_SRC / "gml", tmp / "gml")
+        shutil.copytree(gml, tmp / "gml")
         if (GNX_SRC / "GNX_assets").is_dir():
             shutil.copytree(GNX_SRC / "GNX_assets", tmp / "GNX_assets")
         csx = (GNX_SRC / "install_foundation.csx").read_text(encoding="utf-8-sig")
@@ -631,6 +641,39 @@ def patch(game_dir, utmt):
                                "\n  ".join(dict.fromkeys(errs) or res.stderr.splitlines()[:10] or tail))
         shutil.copy2(work, out)
     print(f"patched in {time.time() - t0:.1f}s", file=sys.stderr)
+
+
+def setup_coverage(game_dir, a):
+    """instrumented build in data.cov.win (own stamp, never the normal data.win); returns the run's coverage state"""
+    out = game_dir / "coverage"
+    out.mkdir(exist_ok=True)
+    map_file = out / gml_cov.MAP_FILE
+    h = hashlib.sha256((source_hash(game_dir) + (REPO / "tools" / "gml_cov.py").read_text(encoding="utf-8")).encode()).hexdigest()
+    stamp = game_dir / ".harness_stamp_cov"
+    if a.force_patch or not stamp.is_file() or stamp.read_text() != h or not map_file.is_file() \
+            or not (game_dir / "data.cov.win").is_file():
+        if not a.utmt.is_file():
+            raise HarnessError(EXIT_PREFLIGHT, f"UTMT CLI not found: {a.utmt}")
+        with tempfile.TemporaryDirectory(prefix="gnx_cov_") as tmp:
+            probes, skipped = gml_cov.instrument(GNX_SRC / "gml", Path(tmp) / "gml")
+            print(f"coverage: {len(probes)} probes, {skipped} braceless bodies left unwrapped", file=sys.stderr)
+            patch(game_dir, a.utmt, Path(tmp) / "gml", "data.cov.win", ".harness_stamp_cov")
+        map_file.write_text(json.dumps(probes), encoding="utf-8")
+        stamp.write_text(h)
+    else:
+        print("coverage: sources unchanged, skipping patch", file=sys.stderr)
+    return {"probes": json.loads(map_file.read_text(encoding="utf-8")), "hits": {}, "runs": 0, "missing": []}
+
+
+def write_coverage(game_dir, cov):
+    lcov = game_dir / "coverage" / "lcov.info"
+    gml_cov.to_lcov(cov["probes"], cov["hits"], GNX_SRC / "gml", lcov)
+    hit = sum(1 for n in range(len(cov["probes"])) if cov["hits"].get(n))
+    print(f"coverage: {hit}/{len(cov['probes'])} probes hit ({100 * hit / max(1, len(cov['probes'])):.1f} %) "
+          f"from {cov['runs']} run(s) -> {lcov}", file=sys.stderr)
+    if cov["missing"]:
+        print(f"coverage: no gnx_cov.txt from {len(cov['missing'])} run(s): {', '.join(cov['missing'][:10])}",
+              file=sys.stderr)
 
 
 def deploy_mods(game_dir, mods, accepted, allow_incompatible=False):
@@ -1109,6 +1152,9 @@ def main(argv=None):
     ap.add_argument("--capture-fixture", nargs=2, metavar=("SLOT", "NAME"),
                     help="copy save slot (a/1/2/3) or a save-folder file name to "
                          "harness_game/fixtures/NAME.json, then exit")
+    ap.add_argument("--coverage", action="store_true",
+                    help="run an instrumented build (data.cov.win, workers_cov) and write coverage/lcov.info "
+                         "(tools/gml_cov.py); timings, failures and the green mark are not recorded")
     ap.add_argument("--strip-mods", action="store_true",
                     help="with --capture-fixture: remove GNX/mod state from the copy")
     a = ap.parse_args(argv)
@@ -1135,7 +1181,12 @@ def main(argv=None):
                             window=not a.json and not a.no_progress and not a.no_window)
         lock = take_lock(game_dir)
         PROGRESS.note("checking / patching data.win")
-        if not a.no_patch:
+        if a.keep_open and a.coverage:
+            raise HarnessError(EXIT_PREFLIGHT, "--coverage runs on the workers only (no --keep-open)")
+        cov = setup_coverage(game_dir, a) if a.coverage else None
+        if cov:
+            pass
+        elif not a.no_patch:
             if not a.utmt.is_file():
                 raise HarnessError(EXIT_PREFLIGHT, f"UTMT CLI not found: {a.utmt}")
             h = source_hash(game_dir)
@@ -1167,7 +1218,8 @@ def main(argv=None):
             runs = [None] + auto
             green = known.get("_green", {})
             suite = suite_hash(game_dir) if not a.mods else None
-            if suite and green.get("hash") == suite and (a.quick or not green.get("quick")) and not a.force_run:
+            if suite and green.get("hash") == suite and (a.quick or not green.get("quick")) and not a.force_run \
+                    and not cov:
                 print(f"--all: already green for these sources ({green.get('when')}); --force-run to run it again",
                       file=sys.stderr)
                 return EXIT_PASS
@@ -1212,7 +1264,8 @@ def main(argv=None):
             # never over LOAD_LIMIT % CPU or RAM: fewer workers when the machine is busy, or stop (EXIT_BUSY)
             ests = sorted(ram_est(n) for n in runs)
             boxes = make_workers(game_dir, LOAD.preflight(max(1, min(a.jobs, len(jobs))),
-                                                          ests[len(ests) // 2], ests[0]))  # median sizes the pool
+                                                          ests[len(ests) // 2], ests[0]),  # median sizes the pool
+                                 *(("data.cov.win", "workers_cov") if cov else ()))
         if scns:
             for b in boxes:
                 dest = b.run_dir / "GNX_scenarios"
@@ -1251,12 +1304,21 @@ def main(argv=None):
                 dst = box.run_dir / "GNX_mods" / f["to"]
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(REPO / f["from"], dst)
+            cov_file = box.save_dir / "gnx_cov.txt"
+            cov_file.unlink(missing_ok=True)
             box.load_ticket = LOAD.gate(ram_est(name))  # room under the CPU / RAM limit (EXIT_BUSY if it never comes)
             try:
-                r = boot(box, sc.get("timeout", a.timeout), a.keep_open and (not name or bool(sc.get("stay_open"))), name, sc.get("expect_dialog"), sc.get("today"), sc.get("launch"))
+                r = boot(box, sc.get("timeout", a.timeout) * (2 if cov else 1), a.keep_open and (not name or bool(sc.get("stay_open"))), name, sc.get("expect_dialog"), sc.get("today"), sc.get("launch"))
             finally:
                 LOAD.done(box.load_ticket)
                 box.load_ticket = None
+                if cov is not None:
+                    with out_lock:
+                        if cov_file.is_file():
+                            gml_cov.read_hits(cov_file, cov["hits"])
+                            cov["runs"] += 1
+                        else:
+                            cov["missing"].append(name or "boot")  # killed (timeout / crash): no coverage
             if sc.get("expect_dialog") and not r["dismissed_dialogs"] and r.get("scn"):
                 # the scenario relies on that popup appearing: missing it is a failure
                 r["scn"]["fails"].append("FAIL  expected dialog containing '" + sc["expect_dialog"] + "' never appeared")
@@ -1360,9 +1422,12 @@ def main(argv=None):
             try:
                 if LOAD.measured:
                     known["_game_ram"] = LOAD.measured  # bytes: the largest game of this run sizes the next one
-                durations_file.write_text(json.dumps(known, indent=0, sort_keys=True), encoding="utf-8")
+                if not cov:  # instrumented games are slower: their timings and verdicts would mislead the next run
+                    durations_file.write_text(json.dumps(known, indent=0, sort_keys=True), encoding="utf-8")
             except OSError:
                 pass
+            if cov:
+                write_coverage(game_dir, cov)
         if LOAD.peak_ram and not a.json:
             print(f"load: RAM peaked at {LOAD.peak_ram:.0f}% (limit {LOAD.limit:.0f}%), largest game "
                   f"{LOAD.measured >> 20} MB", file=sys.stderr)
