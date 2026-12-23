@@ -13,7 +13,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 207 | 7871 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 110 | 3195 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 39 | 1341 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 659 | 14190 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 668 | 14338 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 80 | 2134 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3700 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
@@ -997,6 +997,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_birth_early_sample` | `s_gnx_harness.gml` |
 | `gnx_scn_birth_spr` | `s_gnx_harness.gml` |
 | `gnx_scn_blueprint_spr` | `s_gnx_harness.gml` |
+| `gnx_scn_boss_caught` | `s_gnx_harness.gml` |
 | `gnx_scn_boss_unlock` | `s_gnx_harness.gml` |
 | `gnx_scn_box_same` | `s_gnx_harness.gml` |
 | `gnx_scn_br_all_mod_listed` | `s_gnx_harness.gml` |
@@ -1007,11 +1008,13 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_build_after_occupied` | `s_gnx_harness.gml` |
 | `gnx_scn_build_left` | `s_gnx_harness.gml` |
 | `gnx_scn_build_on_last` | `s_gnx_harness.gml` |
+| `gnx_scn_bulk_sell` | `s_gnx_harness.gml` |
 | `gnx_scn_button_count` | `s_gnx_harness.gml` |
 | `gnx_scn_button_num` | `s_gnx_harness.gml` |
 | `gnx_scn_button_num_nth` | `s_gnx_harness.gml` |
 | `gnx_scn_button_picture` | `s_gnx_harness.gml` |
 | `gnx_scn_button_texts` | `s_gnx_harness.gml` |
+| `gnx_scn_cage_set` | `s_gnx_harness.gml` |
 | `gnx_scn_cage_slots` | `s_gnx_harness.gml` |
 | `gnx_scn_cage_to_cell` | `s_gnx_harness.gml` |
 | `gnx_scn_camera_on_occupied` | `s_gnx_harness.gml` |
@@ -1212,12 +1215,14 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_mso_frames` | `s_gnx_harness.gml` |
 | `gnx_scn_nest_out` | `s_gnx_harness.gml` |
 | `gnx_scn_new_dots` | `s_gnx_harness.gml` |
+| `gnx_scn_new_unit` | `s_gnx_harness.gml` |
 | `gnx_scn_nth_cell` | `s_gnx_harness.gml` |
 | `gnx_scn_num_delta` | `s_gnx_harness.gml` |
 | `gnx_scn_num_id` | `s_gnx_harness.gml` |
 | `gnx_scn_num_mark` | `s_gnx_harness.gml` |
 | `gnx_scn_num_pad` | `s_gnx_harness.gml` |
 | `gnx_scn_nyx_picks` | `s_gnx_harness.gml` |
+| `gnx_scn_nyx_with` | `s_gnx_harness.gml` |
 | `gnx_scn_occ_birth_places` | `s_gnx_harness.gml` |
 | `gnx_scn_occ_born` | `s_gnx_harness.gml` |
 | `gnx_scn_occ_both` | `s_gnx_harness.gml` |
@@ -1275,6 +1280,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_popup_count` | `s_gnx_harness.gml` |
 | `gnx_scn_popup_versions` | `s_gnx_harness.gml` |
 | `gnx_scn_portrait` | `s_gnx_harness.gml` |
+| `gnx_scn_post_raid_escape` | `s_gnx_harness.gml` |
 | `gnx_scn_preg_at_occupied` | `s_gnx_harness.gml` |
 | `gnx_scn_preg_custom` | `s_gnx_harness.gml` |
 | `gnx_scn_preg_for` | `s_gnx_harness.gml` |
@@ -1294,6 +1300,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_prison_mark` | `s_gnx_harness.gml` |
 | `gnx_scn_prison_monotone` | `s_gnx_harness.gml` |
 | `gnx_scn_prison_new` | `s_gnx_harness.gml` |
+| `gnx_scn_prison_set` | `s_gnx_harness.gml` |
 | `gnx_scn_prison_vary` | `s_gnx_harness.gml` |
 | `gnx_scn_progress` | `s_gnx_harness.gml` |
 | `gnx_scn_prop_counter` | `s_gnx_harness.gml` |
@@ -1525,6 +1532,8 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_unit_count_progress` | `s_gnx_harness.gml` |
 | `gnx_scn_unit_field` | `s_gnx_harness.gml` |
 | `gnx_scn_unit_field_set` | `s_gnx_harness.gml` |
+| `gnx_scn_unit_has` | `s_gnx_harness.gml` |
+| `gnx_scn_units_desc` | `s_gnx_harness.gml` |
 | `gnx_scn_vanilla_noti` | `s_gnx_harness.gml` |
 | `gnx_scn_vanilla_nums` | `s_gnx_harness.gml` |
 | `gnx_scn_variant_forget` | `s_gnx_harness.gml` |

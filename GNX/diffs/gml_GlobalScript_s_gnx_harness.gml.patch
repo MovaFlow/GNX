@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14189 @@
+@@ -0,0 +1,14337 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -4602,6 +4602,154 @@
 +        if (ds_list_find_value(global.unit_list, i) == -1)
 +            ds_list_set(global.unit_list, i, scr_create_unit_base(0, 1));
 +    }
++}
++
++
++// GNX-RAID: a new captive of class arg0 (a class id or "folder.NAME") at level arg1, also kept in global.gnx_scn_units
++// (gnx_scn_unit_has reads it back)
++function gnx_scn_new_unit(arg0, arg1)
++{
++    var _cls = is_numeric(arg0) ? arg0 : gnx_tool_resolve_class(arg0, "");
++    var _u = scr_create_unit_base(_cls, arg1);
++
++    if (!variable_global_exists("gnx_scn_units"))
++        global.gnx_scn_units = [];
++
++    array_push(global.gnx_scn_units, _u);
++    return _u;
++}
++
++
++// GNX-RAID: {"call": "gnx_scn_prison_set", "args": [[[class, lvl, preg_c], ...]]} empties the prison, then puts those
++// captives in its first places
++function gnx_scn_prison_set(arg0)
++{
++    for (var i = 0; i < ds_list_size(global.unit_list); i++)
++        ds_list_set(global.unit_list, i, -1);
++
++    for (var i = 0; i < array_length(arg0); i++)
++    {
++        var _u = gnx_scn_new_unit(arg0[i][0], arg0[i][1]);
++        _u.preg_c = (array_length(arg0[i]) > 2) ? arg0[i][2] : 0;
++        ds_list_set(global.unit_list, i, _u);
++    }
++}
++
++
++// GNX-RAID: {"call": "gnx_scn_cage_set", "args": [[[class, lvl, boss], ...]]} empties the cages, then puts those captives
++// in the first ones (cages are added when there are fewer); a boss key other than "" marks her as that mod stage boss,
++// captured in this raid (gnx_mark_boss_captured)
++function gnx_scn_cage_set(arg0)
++{
++    for (var i = 0; i < array_length(global.val.cage); i++)
++        global.val.cage[i] = -1;
++
++    while (array_length(global.val.cage) < array_length(arg0))
++        array_push(global.val.cage, -1);
++
++    for (var i = 0; i < array_length(arg0); i++)
++    {
++        var _u = gnx_scn_new_unit(arg0[i][0], arg0[i][1]);
++
++        if (array_length(arg0[i]) > 2 && arg0[i][2] != "")
++        {
++            _u.gnx_boss = arg0[i][2];
++            gnx_mark_boss_captured(_u);
++        }
++
++        global.val.cage[i] = _u;
++    }
++}
++
++
++// GNX-RAID, for {"assert": "fn"}: the captives of the prison (arg0 "prison") or the cages ("cage"), in place order, as
++// "CLASS NAME:lvl,..." ("" for none)
++function gnx_scn_units_desc(arg0)
++{
++    var _s = "";
++    var _n = (arg0 == "prison") ? ds_list_size(global.unit_list) : array_length(global.val.cage);
++
++    for (var i = 0; i < _n; i++)
++    {
++        var _u = (arg0 == "prison") ? ds_list_find_value(global.unit_list, i) : global.val.cage[i];
++
++        if (is_struct(_u))
++            _s += ((_s == "") ? "" : ",") + string(_u.class_name) + ":" + string(_u.lvl);
++    }
++
++    return _s;
++}
++
++
++// GNX-RAID, for {"assert": "fn"}: the gold the trader's sell-all confirm (scr_window_sell_unit_enter, its real handler)
++// pays for list arg0: 0 prison captives not pregnant, 1 pregnant ones, 2 the cages
++function gnx_scn_bulk_sell(arg0)
++{
++    var _m0 = global.val.money;
++
++    with (instance_create_depth(0, 0, 0, obj_empty))
++    {
++        enter = true;
++        source_id = { button_num: arg0 };
++        scr_window_sell_unit_enter();
++    }
++
++    return global.val.money - _m0;
++}
++
++
++// GNX-RAID: {"call": "gnx_scn_post_raid_escape", "args": [stage]} runs the cage escape of a raid coming home from vanilla
++// stage arg0 (scr_gnx_check_post_raid_escape, in the raid window as scr_raid_state_return calls it); the raid window's
++// raid_data is put back after
++function gnx_scn_post_raid_escape(arg0)
++{
++    with (obj_np.obj_raid)
++    {
++        var _keep = raid_data;
++        raid_data = { stage: arg0, ap: [1, 1] };
++        scr_gnx_check_post_raid_escape();
++        raid_data = _keep;
++    }
++}
++
++
++// GNX-RAID, for {"assert": "fn"}: 1 when the mod stage boss key arg0 is in global.unlock.gnx_boss_caught
++function gnx_scn_boss_caught(arg0)
++{
++    return (variable_struct_exists(global.unlock, "gnx_boss_caught") && array_contains(global.unlock.gnx_boss_caught, arg0)) ? 1 : 0;
++}
++
++
++// GNX-RAID, for {"assert": "fn"}: 1 when captive arg0 made by gnx_scn_new_unit (in order, from 0) has field arg1
++function gnx_scn_unit_has(arg0, arg1)
++{
++    return variable_struct_exists(global.gnx_scn_units[arg0], arg1) ? 1 : 0;
++}
++
++
++// GNX-RAID, for {"assert": "fn"}: gnx_nyx_has_target as 1 / 0 when only the vanilla stages in list arg0 are discovered
++// (each is discovered for good if it was not; the others are hidden from it for the call)
++function gnx_scn_nyx_with(arg0)
++{
++    var _keep = [];
++
++    for (var i = 0; i < min(5, array_length(global.val.stage_info)); i++)
++    {
++        if (array_contains(arg0, i) && global.val.stage_info[i] == -1)
++            scr_set_stage_data(i, 0, false);
++
++        array_push(_keep, global.val.stage_info[i]);
++
++        if (!array_contains(arg0, i))
++            global.val.stage_info[i] = -1;
++    }
++
++    var _r = gnx_nyx_has_target() ? 1 : 0;
++
++    for (var i = 0; i < array_length(_keep); i++)
++        global.val.stage_info[i] = _keep[i];
++
++    return _r;
 +}
 +
 +
