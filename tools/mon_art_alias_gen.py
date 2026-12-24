@@ -63,16 +63,23 @@ def gml_function(aliases, old_keys=None, non_monster=()):
         lines.append(f'    variable_struct_set(_t, "{addr}", [{names}]);')
     lines += ["    return _t;", "}"]
     if old_keys:  # sprite name -> the old mon_spr_overrides key, from OLD_KEYS above
+        # data, not a switch: one struct built once (global.gnx_art_old_keys / gnx_art_old_known), read by a lookup
         src = "// GENERATED from OLD_KEYS in tools/mon_art_alias_gen.py: edit it there"
-        lines += ["", "", src, '// the old mon_spr_overrides key that replaces vanilla sprite arg0, or ""', "function gnx_art_old_key(arg0)", "{", "    switch (arg0)", "    {"]
-        lines += [f'        case "{n}": return "{old_keys[n]}";' for n in sorted(old_keys)]
-        lines += ["    }", "", '    return "";', "}"]
+        lines += ["", "", src, "// vanilla sprite name -> the old mon_spr_overrides key that replaces it", "function gnx_art_old_keys_build()", "{", "    var _t = {};"]
+        lines += [f'    variable_struct_set(_t, "{n}", "{old_keys[n]}");' for n in sorted(old_keys)]
+        lines += ["    return _t;", "}"]
+        lines += ["", "", '// the old mon_spr_overrides key that replaces vanilla sprite arg0, or ""', "function gnx_art_old_key(arg0)", "{",
+                  '    if (!variable_global_exists("gnx_art_old_keys"))', "        global.gnx_art_old_keys = gnx_art_old_keys_build();", "",
+                  "    var _v = variable_struct_get(global.gnx_art_old_keys, arg0);", '    return is_undefined(_v) ? "" : _v;', "}"]
         known = sorted(set(old_keys.values()) | set(non_monster))
         lines += ["", "", "// GENERATED from OLD_KEYS and NON_MONSTER_KEYS in tools/mon_art_alias_gen.py: edit them there",
-                  "// true for a mon_spr_overrides key that is in the table above, or that replaces no monster sprite; any other key gets the general log line",
-                  "function gnx_art_old_key_known(arg0)", "{", "    switch (arg0)", "    {"]
-        lines += [f'        case "{n}": return true;' for n in known]
-        lines += ["    }", "", "    return false;", "}"]
+                  "// the mon_spr_overrides keys that are in the table above, or that replace no monster sprite", "function gnx_art_old_known_build()", "{", "    var _t = {};"]
+        lines += [f'    variable_struct_set(_t, "{n}", true);' for n in known]
+        lines += ["    return _t;", "}"]
+        lines += ["", "", "// true for a mon_spr_overrides key of gnx_art_old_known_build; any other key gets the general log line",
+                  "function gnx_art_old_key_known(arg0)", "{",
+                  '    if (!variable_global_exists("gnx_art_old_known"))', "        global.gnx_art_old_known = gnx_art_old_known_build();", "",
+                  "    return variable_struct_exists(global.gnx_art_old_known, arg0);", "}"]
     return "\n".join(lines)
 
 

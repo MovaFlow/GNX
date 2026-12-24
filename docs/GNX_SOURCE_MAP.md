@@ -8,7 +8,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 
 | File | What it holds | Functions | Lines |
 |---|---|---|---|
-| `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 71 | 2419 |
+| `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 73 | 2434 |
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 265 | 8528 |
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 207 | 7871 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 110 | 3195 |
@@ -84,6 +84,8 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_art_old_key` | `s_gnx_art.gml` |
 | `gnx_art_old_key_known` | `s_gnx_art.gml` |
 | `gnx_art_old_key_log` | `s_gnx_art.gml` |
+| `gnx_art_old_keys_build` | `s_gnx_art.gml` |
+| `gnx_art_old_known_build` | `s_gnx_art.gml` |
 | `gnx_art_overlap_count` | `s_gnx_harness.gml` |
 | `gnx_art_parse_cell` | `s_gnx_art.gml` |
 | `gnx_art_part` | `s_gnx_art.gml` |

@@ -17,10 +17,10 @@ assert out["ogre.carry.walk"] == ["spr_ogre_walk_carry"], out
 g = gml_function({"a.b": ["spr_x", "spr_y"]})
 assert 'variable_struct_set(_t, "a.b", ["spr_x", "spr_y"]);' in g and g.startswith("// GENERATED") and "function gnx_art_aliases_build()" in g, g
 g = gml_function({"a.b": ["spr_x"]}, {"spr_x": "x_key"})
-assert 'case "spr_x": return "x_key";' in g and "function gnx_art_old_key(arg0)" in g, g
+assert 'variable_struct_set(_t, "spr_x", "x_key");' in g and "function gnx_art_old_key(arg0)" in g and "switch" not in g, g
 g = gml_function({"a.b": ["spr_x"]}, {"spr_x": "x_key"}, ("y_bg",))
-assert "function gnx_art_old_key_known(arg0)" in g and 'case "x_key":' in g and 'case "y_bg":' in g, g
-assert "tools/mon_art_alias_gen.py" in g.split("function gnx_art_old_key(arg0)")[0].splitlines()[-2], g
+assert "function gnx_art_old_key_known(arg0)" in g and 'variable_struct_set(_t, "x_key", true);' in g and 'variable_struct_set(_t, "y_bg", true);' in g, g
+assert "tools/mon_art_alias_gen.py" in g.split("function gnx_art_old_keys_build()")[0].splitlines()[-2], g
 # every old key's sprite has an address (an old key with no address could never be logged)
 table = json.loads(ALIASES.read_text(encoding="utf-8"))
 named = {n for names in table.values() for n in names}
