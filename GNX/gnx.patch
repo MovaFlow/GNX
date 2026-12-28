@@ -6445,7 +6445,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8527 @@
+@@ -0,0 +1,8559 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -9677,26 +9677,14 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +/// the reference can load, else the problem as text. Read from the JSON before the mod loads.
 +function gnx_ug_ref_problem(arg0, arg1, arg2, arg3)
 +{
-+    // is_real: a sprite written as a number, as gnx_resolve_layer_sprite takes it; -1 = none on purpose
-+    if (is_real(arg0))
-+        return (arg0 == -1 || sprite_exists(arg0)) ? "" : ("is " + string(arg0) + ", no sprite of the game");
-+    
-+    // ! = not: anything else must be text, "gnx:<key>" for the cell's own sprite or a game sprite's name
-+    if (!is_string(arg0))
-+        return "is " + string(arg0) + ", not a sprite name";
-+    
-+    // string_copy(text, 1, 4): its first 4 characters
-+    if (string_copy(arg0, 1, 4) != "gnx:")
-+    {
-+        // asset_get_index: the game's own sprite of that name (-1 = none)
-+        var _a = asset_get_index(arg0);
-+        return (_a >= 0 && sprite_exists(_a)) ? "" : ("'" + arg0 + "' is no game sprite");
-+    }
++    // ! = not, || = or: a number or a game sprite's name, anything but "gnx:<key>" (the cell's own sprite)
++    if (!is_string(arg0) || string_copy(arg0, 1, 4) != "gnx:")
++        return gnx_ug_ref_plain(arg0);
 +    
 +    // string_delete(text, 1, 4): the text without "gnx:"
 +    var _k = string_delete(arg0, 1, 4);
 +    
-+    // || = or: no sprites block, or no such entry in it
++    // no sprites block, or no such entry in it
 +    if (!is_struct(arg1) || !variable_struct_exists(arg1, _k))
 +        return "'" + arg0 + "' is not in the cell's sprites block";
 +    
@@ -9705,76 +9693,111 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    // the atlas first, by the file name without extension, as gnx_atlas_resolve_ref finds it
 +    if (arg3 != undefined)
 +    {
-+        var _stem = "";
++        var _stem = gnx_ug_ref_stem(_d);
 +        
-+        if (!is_struct(_d))
-+            _stem = string(_d);
-+        else if (variable_struct_exists(_d, "strip"))
-+            _stem = string(_d.strip);
-+        else if (variable_struct_exists(_d, "path"))
-+            _stem = string(_d.path);
-+        else if (variable_struct_exists(_d, "frames") && is_array(_d.frames) && array_length(_d.frames) > 0)
-+            _stem = string(_d.frames[0]);
-+        else if (variable_struct_exists(_d, "folder"))
-+            _stem = string(_d.folder);
-+        
-+        if (_stem != "")
-+        {
-+            // filename_name: the name without folders; filename_change_ext(.., ""): without ".png"
-+            _stem = filename_change_ext(filename_name(_stem), "");
-+            
-+            if (variable_struct_exists(arg3, _stem) || variable_struct_exists(arg3, string_lower(_stem)))
-+                return "";
-+        }
++        if (_stem != "" && (variable_struct_exists(arg3, _stem) || variable_struct_exists(arg3, string_lower(_stem))))
++            return "";
 +    }
 +    
 +    // not in the atlas: the file on disk, in the loader's order
-+    if (!is_struct(_d))
-+        return file_exists(arg2 + string(_d)) ? "" : ("sprites." + _k + ": file '" + string(_d) + "' not found");
++    return gnx_ug_ref_file_problem(_d, _k, arg2);
++}
++
++// gnx_ug_ref_problem for a reference arg0 that is not "gnx:<key>": a sprite number (-1 = none on purpose, as
++// gnx_resolve_layer_sprite takes it) or a game sprite's name
++function gnx_ug_ref_plain(arg0)
++{
++    if (is_real(arg0))
++        return (arg0 == -1 || sprite_exists(arg0)) ? "" : ("is " + string(arg0) + ", no sprite of the game");
 +    
-+    if (variable_struct_exists(_d, "strip"))
-+        return file_exists(arg2 + string(_d.strip)) ? "" : ("sprites." + _k + ": strip '" + string(_d.strip) + "' not found");
++    if (!is_string(arg0))
++        return "is " + string(arg0) + ", not a sprite name";
++    
++    // asset_get_index: the game's own sprite of that name (-1 = none)
++    var _a = asset_get_index(arg0);
++    return (_a >= 0 && sprite_exists(_a)) ? "" : ("'" + arg0 + "' is no game sprite");
++}
++
++// the atlas name of sprites entry arg0: the file name without folders and extension of its plain file, strip,
++// path, first frame or folder, in that order; "" when it has none
++function gnx_ug_ref_stem(arg0)
++{
++    var _stem = "";
++    
++    if (!is_struct(arg0))
++        _stem = string(arg0);
++    else if (variable_struct_exists(arg0, "strip"))
++        _stem = string(arg0.strip);
++    else if (variable_struct_exists(arg0, "path"))
++        _stem = string(arg0.path);
++    else if (variable_struct_exists(arg0, "frames") && is_array(arg0.frames) && array_length(arg0.frames) > 0)
++        _stem = string(arg0.frames[0]);
++    else if (variable_struct_exists(arg0, "folder"))
++        _stem = string(arg0.folder);
++    
++    // filename_name: the name without folders; filename_change_ext(.., ""): without ".png"
++    return (_stem == "") ? "" : filename_change_ext(filename_name(_stem), "");
++}
++
++// gnx_ug_ref_problem on disk: sprites entry arg0 (key arg1) in mod folder arg2, in the loader's order
++function gnx_ug_ref_file_problem(arg0, arg1, arg2)
++{
++    var _pre = "sprites." + arg1;
++    
++    if (!is_struct(arg0))
++        return file_exists(arg2 + string(arg0)) ? "" : (_pre + ": file '" + string(arg0) + "' not found");
++    
++    if (variable_struct_exists(arg0, "strip"))
++        return file_exists(arg2 + string(arg0.strip)) ? "" : (_pre + ": strip '" + string(arg0.strip) + "' not found");
 +    
 +    // "frames": [files] = one PNG per frame
-+    if (variable_struct_exists(_d, "frames") && is_array(_d.frames))
-+    {
-+        if (array_length(_d.frames) == 0)
-+            return "sprites." + _k + ": the frames list is empty";
-+        
-+        for (var i = 0; i < array_length(_d.frames); i++)
-+        {
-+            if (!file_exists(arg2 + string(_d.frames[i])))
-+                return "sprites." + _k + ": frame file '" + string(_d.frames[i]) + "' not found";
-+        }
-+        
-+        return "";
-+    }
++    if (variable_struct_exists(arg0, "frames") && is_array(arg0.frames))
++        return gnx_ug_frames_problem(arg0.frames, _pre, arg2);
 +    
-+    if (variable_struct_exists(_d, "path"))
-+        return file_exists(arg2 + string(_d.path)) ? "" : ("sprites." + _k + ": path '" + string(_d.path) + "' not found");
++    if (variable_struct_exists(arg0, "path"))
++        return file_exists(arg2 + string(arg0.path)) ? "" : (_pre + ": path '" + string(arg0.path) + "' not found");
 +    
-+    // "folder": numbered PNGs in that folder of the mod, else in strips/<folder>, as the loader looks
-+    if (variable_struct_exists(_d, "folder"))
-+    {
-+        var _fdir = arg2 + string(_d.folder) + "/";
-+        
-+        if (!directory_exists(_fdir) && directory_exists(arg2 + "strips/" + string(_d.folder)))
-+            _fdir = arg2 + "strips/" + string(_d.folder) + "/";
-+        
-+        // file_find_first gives the first .png there, "" = none
-+        var _png = file_find_first(_fdir + "*.png", 0);
-+        file_find_close();
-+        return (_png != "") ? "" : ("sprites." + _k + ": folder '" + string(_d.folder) + "' has no .png frames");
-+    }
++    if (variable_struct_exists(arg0, "folder"))
++        return gnx_ug_folder_problem(string(arg0.folder), _pre, arg2);
 +    
 +    // "from_game" (+ "index"): a frame of a game sprite
-+    if (variable_struct_exists(_d, "from_game"))
++    if (variable_struct_exists(arg0, "from_game"))
 +    {
-+        var _g = asset_get_index(string(_d.from_game));
-+        return (_g >= 0 && sprite_exists(_g)) ? "" : ("sprites." + _k + ": from_game '" + string(_d.from_game) + "' is no game sprite");
++        var _g = asset_get_index(string(arg0.from_game));
++        return (_g >= 0 && sprite_exists(_g)) ? "" : (_pre + ": from_game '" + string(arg0.from_game) + "' is no game sprite");
 +    }
 +    
-+    return "sprites." + _k + " has no strip, frames, path, folder or from_game";
++    return _pre + " has no strip, frames, path, folder or from_game";
++}
++
++// a "frames" list arg0 of one PNG per frame in mod folder arg2; arg1 = "sprites.<key>" for the message
++function gnx_ug_frames_problem(arg0, arg1, arg2)
++{
++    if (array_length(arg0) == 0)
++        return arg1 + ": the frames list is empty";
++    
++    for (var i = 0; i < array_length(arg0); i++)
++    {
++        if (!file_exists(arg2 + string(arg0[i])))
++            return arg1 + ": frame file '" + string(arg0[i]) + "' not found";
++    }
++    
++    return "";
++}
++
++// a "folder" arg0 of numbered PNGs in mod folder arg2, else in strips/<folder>, as the loader looks;
++// arg1 = "sprites.<key>" for the message
++function gnx_ug_folder_problem(arg0, arg1, arg2)
++{
++    var _fdir = arg2 + arg0 + "/";
++    
++    if (!directory_exists(_fdir) && directory_exists(arg2 + "strips/" + arg0))
++        _fdir = arg2 + "strips/" + arg0 + "/";
++    
++    // file_find_first gives the first .png there, "" = none
++    var _png = file_find_first(_fdir + "*.png", 0);
++    file_find_close();
++    return (_png != "") ? "" : (arg1 + ": folder '" + arg0 + "' has no .png frames");
 +}
 +
 +
@@ -9787,13 +9810,41 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +/// undefined = no usable atlas (no uv.json, not JSON, or without atlas_files / entries).
 +function gnx_ug_atlas_names(arg0)
 +{
-+    var _p = arg0 + "atlas/uv.json";
++    var _uv = gnx_ug_uv_read(arg0 + "atlas/uv.json");
 +    
-+    if (!file_exists(_p))
++    if (_uv == undefined)
++        return undefined;
++    
++    // size of each page, [w, h], or undefined when its file is missing or no PNG (the loader cannot load it)
++    var _pages = [];
++    
++    for (var i = 0; i < array_length(_uv.atlas_files); i++)
++        array_push(_pages, gnx_png_size(arg0 + "atlas/" + string(_uv.atlas_files[i])));
++    
++    var _out = {};
++    var _keys = variable_struct_get_names(_uv.entries);
++    
++    for (var i = 0; i < array_length(_keys); i++)
++    {
++        if (gnx_ug_atlas_entry_ok(variable_struct_get(_uv.entries, _keys[i]), _pages))
++        {
++            variable_struct_set(_out, _keys[i], true);
++            variable_struct_set(_out, string_lower(_keys[i]), true);
++        }
++    }
++    
++    return _out;
++}
++
++// the parsed uv.json at path arg0, or undefined when it is missing, not JSON, or the loader would skip it
++// (no non-empty atlas_files list or no entries object)
++function gnx_ug_uv_read(arg0)
++{
++    if (!file_exists(arg0))
 +        return undefined;
 +    
 +    // buffer_load + buffer_read: the whole file as text, as the atlas loader reads it
-+    var _b = buffer_load(_p);
++    var _b = buffer_load(arg0);
 +    
 +    if (_b == -1)
 +        return undefined;
@@ -9811,76 +9862,57 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        return undefined;
 +    }
 +    
-+    // the loader skips an atlas without a non-empty atlas_files list or an entries object
 +    if (!is_struct(_uv) || !variable_struct_exists(_uv, "atlas_files") || !is_array(_uv.atlas_files) || array_length(_uv.atlas_files) == 0 || !variable_struct_exists(_uv, "entries") || !is_struct(_uv.entries))
 +        return undefined;
 +    
-+    // size of each page, [w, h], or undefined when its file is missing or no PNG (the loader cannot load it)
-+    var _pages = [];
++    return _uv;
++}
++
++// true when the atlas loader would register uv.json entry arg0 on pages arg1 ([w, h] or undefined each): a
++// non-empty frames list and every frame passes gnx_ug_atlas_frame_ok
++function gnx_ug_atlas_entry_ok(arg0, arg1)
++{
++    var _fr = (is_struct(arg0) && variable_struct_exists(arg0, "frames") && is_array(arg0.frames)) ? arg0.frames : [];
 +    
-+    for (var i = 0; i < array_length(_uv.atlas_files); i++)
-+        array_push(_pages, gnx_png_size(arg0 + "atlas/" + string(_uv.atlas_files[i])));
++    // == 0: no frames, the loader does not register it
++    if (array_length(_fr) == 0)
++        return false;
 +    
-+    var _out = {};
-+    var _keys = variable_struct_get_names(_uv.entries);
-+    
-+    for (var i = 0; i < array_length(_keys); i++)
++    for (var f = 0; f < array_length(_fr); f++)
 +    {
-+        var _en = variable_struct_get(_uv.entries, _keys[i]);
-+        var _fr = (is_struct(_en) && variable_struct_exists(_en, "frames") && is_array(_en.frames)) ? _en.frames : [];
-+        // == 0: no frames, the loader does not register it
-+        var _ok = array_length(_fr) > 0;
-+        
-+        for (var f = 0; f < array_length(_fr) && _ok; f++)
-+        {
-+            var _f = _fr[f];
-+            
-+            if (!is_struct(_f))
-+            {
-+                _ok = false;
-+                break;
-+            }
-+            
-+            // ? : the value, else the loader's default
-+            var _pg = gnx_opt(_f, "atlas", -1);
-+            var _x = gnx_opt(_f, "x", -1);
-+            var _y = gnx_opt(_f, "y", -1);
-+            var _w = gnx_opt(_f, "w", 0);
-+            var _h = gnx_opt(_f, "h", 0);
-+            
-+            if (!is_real(_pg) || !is_real(_x) || !is_real(_y) || !is_real(_w) || !is_real(_h))
-+            {
-+                _ok = false;
-+                break;
-+            }
-+            
-+            // || = or: an empty frame draws nothing and needs no page, as in the loader
-+            if (_w <= 0 || _h <= 0)
-+                continue;
-+            
-+            // a whole page number of a page that loads
-+            if (_pg != floor(_pg) || _pg < 0 || _pg >= array_length(_pages) || _pages[_pg] == undefined)
-+            {
-+                _ok = false;
-+                break;
-+            }
-+            
-+            // the rectangle inside the page
-+            if (_x < 0 || _y < 0 || (_x + _w) > _pages[_pg][0] || (_y + _h) > _pages[_pg][1])
-+            {
-+                _ok = false;
-+                break;
-+            }
-+        }
-+        
-+        if (_ok)
-+        {
-+            variable_struct_set(_out, _keys[i], true);
-+            variable_struct_set(_out, string_lower(_keys[i]), true);
-+        }
++        if (!gnx_ug_atlas_frame_ok(_fr[f], arg1))
++            return false;
 +    }
 +    
-+    return _out;
++    return true;
++}
++
++// one frame arg0 of a uv.json entry on pages arg1: an object with numbers atlas, x, y, w, h (missing ones are the
++// loader's defaults); a frame that is not empty also needs a whole page number of a page that loads and its
++// rectangle inside that page
++function gnx_ug_atlas_frame_ok(arg0, arg1)
++{
++    if (!is_struct(arg0))
++        return false;
++    
++    // the value, else the loader's default
++    var _pg = gnx_opt(arg0, "atlas", -1);
++    var _x = gnx_opt(arg0, "x", -1);
++    var _y = gnx_opt(arg0, "y", -1);
++    var _w = gnx_opt(arg0, "w", 0);
++    var _h = gnx_opt(arg0, "h", 0);
++    
++    if (!is_real(_pg) || !is_real(_x) || !is_real(_y) || !is_real(_w) || !is_real(_h))
++        return false;
++    
++    // an empty frame draws nothing and needs no page, as in the loader
++    if (_w <= 0 || _h <= 0)
++        return true;
++    
++    if (_pg != floor(_pg) || _pg < 0 || _pg >= array_length(arg1) || arg1[_pg] == undefined)
++        return false;
++    
++    return _x >= 0 && _y >= 0 && (_x + _w) <= arg1[_pg][0] && (_y + _h) <= arg1[_pg][1];
 +}
 +
 +
@@ -27392,7 +27424,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14337 @@
+@@ -0,0 +1,14364 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -32142,6 +32174,33 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +        global.val.stage_info[i] = _keep[i];
 +
 +    return _r;
++}
++
++// scenario ug_ref_problem: gnx_ug_ref_problem(arg1, arg2, mod folder harness_ug_ref/<arg0>/, its atlas names
++// when arg3 is 1, else undefined)
++function gnx_scn_ug_ref(arg0, arg1, arg2, arg3)
++{
++    var _dir = global.gnx_mods_root + "harness_ug_ref/" + arg0 + "/";
++    return gnx_ug_ref_problem(arg1, arg2, _dir, (arg3 == 1) ? gnx_ug_atlas_names(_dir) : undefined);
++}
++
++// scenario ug_ref_problem: the names gnx_ug_atlas_names finds in harness_ug_ref/<arg0>/, sorted and joined
++// with ",", or "undefined"
++function gnx_scn_ug_atlas(arg0)
++{
++    var _n = gnx_ug_atlas_names(global.gnx_mods_root + "harness_ug_ref/" + arg0 + "/");
++
++    if (_n == undefined)
++        return "undefined";
++
++    var _k = variable_struct_get_names(_n);
++    array_sort(_k, true);
++    var _out = "";
++
++    for (var i = 0; i < array_length(_k); i++)
++        _out += ((i > 0) ? "," : "") + _k[i];
++
++    return _out;
 +}
 +
 +
