@@ -6445,7 +6445,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8633 @@
+@@ -0,0 +1,8652 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -10016,30 +10016,9 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +function gnx_ug_strips_check_file(arg0, arg1)
 +{
 +    var _dir = global.gnx_mods_root + arg0 + "/";
-+    var _path = _dir + arg1;
++    var _cells = gnx_ug_read_json_list(_dir + arg1);
 +
-+    if (!file_exists(_path))
-+        return 0;
-+    
-+    var _f = file_text_open_read(_path);
-+    var _raw = "";
-+    
-+    while (!file_text_eof(_f))
-+        _raw += file_text_readln(_f);
-+    
-+    file_text_close(_f);
-+    var _cells = undefined;
-+    
-+    try
-+    {
-+        _cells = json_parse(_raw);
-+    }
-+    catch (_e)
-+    {
-+        return 0;
-+    }
-+    
-+    if (!is_array(_cells))
++    if (_cells == undefined)
 +        return 0;
 +    
 +    // the names in the mod's atlas (undefined = none): a strip found there needs no PNG of its own. Read
@@ -10047,8 +10026,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    var _atlas = undefined;
 +    var _atlas_read = false;
 +    var _bad = 0;
-+    // milk phase keys, as gnx_milk_tables reads them
-+    var _mk = ["start", "idle", "loop", "ej", "birth", "idle_start", "start_loop", "loop_ej", "ej_birth"];
 +    
 +    for (var c = 0; c < array_length(_cells); c++)
 +    {
@@ -10071,98 +10048,140 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        // ? : the cell's name; GNX-EXT: for an "extend" entry the cell it extends
 +        var _cn = _ext ? ("extend " + string(_cell.extend)) : (variable_struct_exists(_cell, "name") ? string(_cell.name) : ("#" + string(c)));
 +        var _spr = gnx_opt(_cell, "sprites", undefined);
-+        
-+        // the places that may declare milk_spr / infant_spr: [label, object]; the cell itself always
-+        var _sets = [["cell", _cell]];
-+        var _hs = gnx_opt(_cell, "human_spr", undefined);
-+        
-+        // GNX-EXT: an "extend" entry's human_spr has only classes (no mode); || = or
-+        if (is_struct(_hs) && ((variable_struct_exists(_hs, "mode") && _hs.mode == "class_map") || _ext))
-+        {
-+            if (variable_struct_exists(_hs, "classes") && is_struct(_hs.classes))
-+            {
-+                var _ck = variable_struct_get_names(_hs.classes);
-+                
-+                for (var k = 0; k < array_length(_ck); k++)
-+                {
-+                    var _ce = variable_struct_get(_hs.classes, _ck[k]);
-+                    
-+                    // objects only ("_comment" notes etc. are skipped)
-+                    if (is_struct(_ce))
-+                        array_push(_sets, ["class '" + _ck[k] + "'", _ce]);
-+                }
-+            }
-+            
-+            // variable_struct_get(.., "default"): default is a GML keyword, so it cannot be written as .default
-+            if (variable_struct_exists(_hs, "default") && is_struct(variable_struct_get(_hs, "default")))
-+                array_push(_sets, ["default", variable_struct_get(_hs, "default")]);
-+            
-+            // GNX-LEG: the leg entries of each entry (leg_1, leg_2, leg_0, leg_any) may declare their own; the
-+            // cell itself (_sets[0]) has none
-+            var _sn = array_length(_sets);
-+            
-+            for (var s = 1; s < _sn; s++)
-+            {
-+                var _lg = gnx_cmap_legs(_sets[s][1]);
-+                
-+                for (var g = 0; g < array_length(_lg); g++)
-+                    array_push(_sets, [_sets[s][0] + " " + _lg[g][0], _lg[g][1]]);
-+            }
-+        }
++        var _sets = gnx_ug_ref_sets(_cell, _ext);
 +        
 +        for (var s = 0; s < array_length(_sets); s++)
++            _bad += gnx_ug_set_problems("Mod '" + arg0 + "': underground cell '" + _cn + "', " + _sets[s][0] + ": ", _sets[s][1], _spr, _dir, _atlas);
++    }
++    
++    return _bad;
++}
++
++// the JSON list in file arg0; undefined when the file is missing, not JSON or no list (left to the cells loader)
++function gnx_ug_read_json_list(arg0)
++{
++    if (!file_exists(arg0))
++        return undefined;
++    
++    var _f = file_text_open_read(arg0);
++    var _raw = "";
++    
++    while (!file_text_eof(_f))
++        _raw += file_text_readln(_f);
++    
++    file_text_close(_f);
++    var _v = undefined;
++    
++    try
++    {
++        _v = json_parse(_raw);
++    }
++    catch (_e)
++    {
++        return undefined;
++    }
++    
++    return is_array(_v) ? _v : undefined;
++}
++
++// the places of underground cell JSON arg0 that may declare milk_spr / infant_spr, as [label, object]: the cell
++// itself always; in a class_map cell (GNX-EXT: in any "extend" entry, arg1 = true, whose human_spr has only
++// classes) also every classes object, the default entry and their leg entries (GNX-LEG)
++function gnx_ug_ref_sets(arg0, arg1)
++{
++    var _sets = [["cell", arg0]];
++    var _hs = gnx_opt(arg0, "human_spr", undefined);
++    
++    // || = or
++    if (!is_struct(_hs) || !((variable_struct_exists(_hs, "mode") && _hs.mode == "class_map") || arg1))
++        return _sets;
++    
++    if (variable_struct_exists(_hs, "classes") && is_struct(_hs.classes))
++    {
++        var _ck = variable_struct_get_names(_hs.classes);
++        
++        for (var k = 0; k < array_length(_ck); k++)
 +        {
-+            var _who = "Mod '" + arg0 + "': underground cell '" + _cn + "', " + _sets[s][0] + ": ";
-+            var _o = _sets[s][1];
++            var _ce = variable_struct_get(_hs.classes, _ck[k]);
 +            
-+            // optional: only a declared milk_spr is checked
-+            if (variable_struct_exists(_o, "milk_spr"))
-+            {
-+                // ! = not: it must be an object of phase keys
-+                if (!is_struct(_o.milk_spr))
-+                {
-+                    gnx_report_mod_error(_who + "milk_spr must be an object of phase keys (start, idle, loop, ej, birth or an intermission), not " + string(_o.milk_spr));
-+                    _bad++;
-+                }
-+                else
-+                {
-+                    var _any = false;
-+                    
-+                    for (var m = 0; m < array_length(_mk); m++)
-+                    {
-+                        if (!variable_struct_exists(_o.milk_spr, _mk[m]))
-+                            continue;
-+                        
-+                        _any = true;
-+                        var _mp = gnx_ug_ref_problem(variable_struct_get(_o.milk_spr, _mk[m]), _spr, _dir, _atlas);
-+                        
-+                        // != "": there is a problem
-+                        if (_mp != "")
-+                        {
-+                            gnx_report_mod_error(_who + "milk_spr." + _mk[m] + " " + _mp);
-+                            _bad++;
-+                        }
-+                    }
-+                    
-+                    if (!_any)
-+                    {
-+                        gnx_report_mod_error(_who + "milk_spr is declared but has no phase key (start, idle, loop, ej, birth or an intermission); leave it out for no milk");
-+                        _bad++;
-+                    }
-+                }
-+            }
++            // objects only ("_comment" notes etc. are skipped)
++            if (is_struct(_ce))
++                array_push(_sets, ["class '" + _ck[k] + "'", _ce]);
++        }
++    }
++    
++    // variable_struct_get(.., "default"): default is a GML keyword, so it cannot be written as .default
++    if (variable_struct_exists(_hs, "default") && is_struct(variable_struct_get(_hs, "default")))
++        array_push(_sets, ["default", variable_struct_get(_hs, "default")]);
++    
++    // GNX-LEG: the leg entries of each entry (leg_1, leg_2, leg_0, leg_any) may declare their own; the
++    // cell itself (_sets[0]) has none
++    var _sn = array_length(_sets);
++    
++    for (var s = 1; s < _sn; s++)
++    {
++        var _lg = gnx_cmap_legs(_sets[s][1]);
++        
++        for (var g = 0; g < array_length(_lg); g++)
++            array_push(_sets, [_sets[s][0] + " " + _lg[g][0], _lg[g][1]]);
++    }
++    
++    return _sets;
++}
++
++// the mod errors for the milk_spr and infant_spr of one place arg1 of an underground cell (both optional: only
++// what is declared is checked), each starting with arg0; arg2 = the cell's sprites block, arg3 = mod folder,
++// arg4 = atlas names (gnx_ug_ref_problem). Returns how many
++function gnx_ug_set_problems(arg0, arg1, arg2, arg3, arg4)
++{
++    var _bad = 0;
++    
++    if (variable_struct_exists(arg1, "milk_spr"))
++    {
++        // ! = not: it must be an object of phase keys
++        if (!is_struct(arg1.milk_spr))
++        {
++            gnx_report_mod_error(arg0 + "milk_spr must be an object of phase keys (start, idle, loop, ej, birth or an intermission), not " + string(arg1.milk_spr));
++            _bad++;
++        }
++        else
++        {
++            // milk phase keys, as gnx_milk_tables reads them
++            var _mk = ["start", "idle", "loop", "ej", "birth", "idle_start", "start_loop", "loop_ej", "ej_birth"];
++            var _any = false;
 +            
-+            // optional: only a declared infant_spr is checked
-+            if (variable_struct_exists(_o, "infant_spr"))
++            for (var m = 0; m < array_length(_mk); m++)
 +            {
-+                var _ip = gnx_ug_ref_problem(_o.infant_spr, _spr, _dir, _atlas);
++                if (!variable_struct_exists(arg1.milk_spr, _mk[m]))
++                    continue;
 +                
-+                if (_ip != "")
++                _any = true;
++                var _mp = gnx_ug_ref_problem(variable_struct_get(arg1.milk_spr, _mk[m]), arg2, arg3, arg4);
++                
++                // != "": there is a problem
++                if (_mp != "")
 +                {
-+                    gnx_report_mod_error(_who + "infant_spr " + _ip);
++                    gnx_report_mod_error(arg0 + "milk_spr." + _mk[m] + " " + _mp);
 +                    _bad++;
 +                }
 +            }
++            
++            if (!_any)
++            {
++                gnx_report_mod_error(arg0 + "milk_spr is declared but has no phase key (start, idle, loop, ej, birth or an intermission); leave it out for no milk");
++                _bad++;
++            }
++        }
++    }
++    
++    if (variable_struct_exists(arg1, "infant_spr"))
++    {
++        var _ip = gnx_ug_ref_problem(arg1.infant_spr, arg2, arg3, arg4);
++        
++        if (_ip != "")
++        {
++            gnx_report_mod_error(arg0 + "infant_spr " + _ip);
++            _bad++;
 +        }
 +    }
 +    
@@ -27498,7 +27517,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14428 @@
+@@ -0,0 +1,14445 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -32334,6 +32353,23 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +        _out += string(k) + ":" + ((_t.spr[k] == -1) ? "-" : string(gnx_sprite_get_number(_t.spr[k]))) + "/" + (_t.clock[k] ? "c" : "s") + string(_t.n[k]) + " ";
 +
 +    _out += "any=" + (_t.any ? "1" : "0");
++
++    for (var i = _n0; i < array_length(global.gnx_mod_errors); i++)
++        _out += " | " + global.gnx_mod_errors[i];
++
++    array_resize(global.gnx_mod_errors, _n0);
++    return _out;
++}
++
++// scenario ug_strips_check: "<count>" then each mod error gnx_ug_strips_check_file(arg0, arg1) reported, joined with
++// " | " (taken off global.gnx_mod_errors again)
++function gnx_scn_ug_check(arg0, arg1)
++{
++    if (!variable_global_exists("gnx_mod_errors") || !is_array(global.gnx_mod_errors))
++        global.gnx_mod_errors = [];
++
++    var _n0 = array_length(global.gnx_mod_errors);
++    var _out = string(gnx_ug_strips_check_file(arg0, arg1));
 +
 +    for (var i = _n0; i < array_length(global.gnx_mod_errors); i++)
 +        _out += " | " + global.gnx_mod_errors[i];
