@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8614 @@
+@@ -0,0 +1,8633 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -2816,132 +2816,29 @@
 +    // frames, so a 5-frame milk strip also runs whole in a 2-frame phase.
 +    var _clock = array_create(10, false);
 +    var _cnt = array_create(10, 1);
++    var _msrc = gnx_milk_first(_spr, _mph_l);
 +
 +    // == undefined: not an underground scene, only the strips count
 +    if (arg3 == undefined)
-+    {
-+        var _any = false;
-+
-+        for (var _mi = 0; _mi < _mph_n; _mi++)
-+        {
-+            if (_spr[_mph_l[_mi]] != -1)
-+                _any = true;
-+        }
-+
-+        return { spr: _spr, clock: _clock, n: _cnt, any: _any };
-+    }
-+
-+    var _mfr = arg3;
++        return { spr: _spr, clock: _clock, n: _cnt, any: _msrc != -1 };
 +
 +    // own strips: in step when the strip has the phase's frame count (or whole rows of it, one per
 +    // skin); its own clock when it is marked "loop" or its count does not fit the phase (5 in 2)
 +    for (var _mi = 0; _mi < _mph_n; _mi++)
 +    {
 +        var _mq = _mph_l[_mi];
-+        var _ms = _spr[_mq];
 +
-+        if (_ms == -1)
++        if (_spr[_mq] == -1)
 +            continue;
 +
-+        var _mlf = gnx_loop_frames(_ms);
-+        var _mnum = gnx_sprite_get_number(_ms);
-+        // GNX-SKIN: a strip marked "skins": 3 holds 3 blocks of the same length, one per skin tone, and only one
-+        // of them plays, so its own clock loops the frames of one block (div = whole-number division: 15 in 3 = 5).
-+        // _mone = the frames of one tone in all the strip's rows together
-+        var _mbn = gnx_skin_blocks(_ms);
-+        var _mone = (_mbn == 3) ? (_mnum div 3) : _mnum;
-+        // GNX-FIX: rows the strip has at least: this cell draws row arg5, so rows 0 to arg5 (max = the larger)
-+        var _mrows = max(1, floor(gnx_json_num(arg5, 0)) + 1);
-+
-+        // >= 1 = marked loop: that many frames per row
-+        if (_mlf >= 1)
-+        {
-+            _clock[_mq] = true;
-+            _cnt[_mq] = _mlf;
-+        }
-+        // % = remainder: 5 % 2 = 1, so 5 frames are no whole rows of a 2-frame phase
-+        else if (_mone > 1 && (_mone % _mfr[_mq]) != 0)
-+        {
-+            _clock[_mq] = true;
-+            // GNX-FIX: its own clock loops the frames of one row. The length gives the frames of all rows
-+            // together, not how many rows there are, so without a numeric "loop" the strip is read as the rows
-+            // this cell needs: one row for a cell on row 0, as before; 2 rows for row 1 (before, the whole strip
-+            // was one cycle there and the frames ran past the strip's end)
-+            _cnt[_mq] = max(1, _mone div _mrows);
-+
-+            // > 1: a cell on a later row, so the strip has several rows and only "loop" can say how long one is
-+            if (_mrows > 1)
-+            {
-+                var _mrm = "milk strip '" + string(variable_struct_get(arg0, _mph_k[_mi])) + "' (milk_spr." + _mph_k[_mi] + ") plays on its own clock (its " + string(_mone) + " frames" + ((_mbn == 3) ? " per skin tone" : "") + " are no whole rows of the phase's " + string(_mfr[_mq]) + ") and this cell draws its row " + string(_mrows - 1) + ", so it has several rows; give \"loop\": <the frames of one row" + ((_mbn == 3) ? " of one tone" : "") + ">. It is read as " + string(_mrows) + " rows of " + string(_cnt[_mq]) + " frames";
-+
-+                // GNX-SKIN: == 3: a strip of 1.5.1.5 ("skins": 3), a mod error; an older strip: a log line, as it
-+                // played wrongly before as well
-+                if (_mbn == 3)
-+                    gnx_report_mod_error_once("milk-rows|" + gnx_err_mod_prefix() + _mrm, gnx_err_mod_prefix() + _mrm);
-+                else
-+                    gnx_log_once("milk-rows|" + gnx_err_mod_prefix() + _mrm, "[GNX-UG] " + gnx_err_mod_prefix() + _mrm);
-+            }
-+        }
-+
-+        // GNX-FIX: every use of a strip without a "loop" notes its row and whether this cell runs it on its own
-+        // clock (gnx_milk_rows_seen), also when the cell plays it in step with the phase. A cell on row 0 cannot
-+        // tell one row of 10 frames from two of 5; the same strip drawn on a later row as well (on its own clock
-+        // or in step) shows it has several rows: reported once. Only a report: the cycle stays as worked out above
-+        // < 1 = no "loop"
-+        if (_mlf < 1)
-+            gnx_milk_rows_seen(_ms, _mrows - 1, _clock[_mq], variable_struct_get(arg0, _mph_k[_mi]), _mph_k[_mi], _mbn, _mone);
-+
-+        // GNX-SKIN: 3 blocks need 3 times the frames one block plays (? : its own loop, else the phase's frames),
-+        // in each row up to the cell's. Checked here, when the cell is registered, not while drawing; with fewer
-+        // frames the drawing falls back to the first block
-+        var _mneed = _clock[_mq] ? _cnt[_mq] : _mfr[_mq];
-+
-+        // && = and, < = fewer
-+        if (_mbn == 3 && _mnum < (_mrows * 3 * _mneed))
-+        {
-+            var _mfm = "milk strip '" + string(variable_struct_get(arg0, _mph_k[_mi])) + "' (milk_spr." + _mph_k[_mi] + ") is marked \"skins\": 3 but has " + string(_mnum) + " frames, fewer than " + ((_mrows > 1) ? (string(_mrows) + " rows of ") : "") + "3 blocks of " + string(_mneed) + ". Captives with a skin tone get the first block. With \"loop\", give the frames of one block (\"loop\": 5), not true";
-+            // once per strip and phase key of this mod (the same strip in several class entries is one mistake)
-+            gnx_report_mod_error_once("milk-few|" + gnx_err_mod_prefix() + _mfm, gnx_err_mod_prefix() + _mfm);
-+        }
++        var _cl = gnx_milk_strip_clock(_spr[_mq], arg3[_mq], variable_struct_get(arg0, _mph_k[_mi]), _mph_k[_mi], arg5);
++        _clock[_mq] = _cl[0];
++        _cnt[_mq] = _cl[1];
 +    }
 +
-+    // a phase without its own milk strip borrows one, so the milk shows while it comes in:
-+    // a phase drawn with another phase's captive art (ej with the loop art without phase_3, start
-+    // with the idle art without phase_0, an intermission without phase_<name> with the art of the
-+    // phase it leads into) takes that phase's strip exactly as it plays there; any other phase takes
-+    // the loop milk (else the first milk strip there is) on the milk's own clock.
-+    // "spr_empty" in milk_spr hides the milk in a phase. (Main phases first, so an intermission
-+    // finds what its next phase borrowed.)
-+    var _has_hs = arg4 != undefined;
-+    var _art = [[3, 2, "phase_3"], [0, 1, "phase_0"], [6, 0, "phase_idle_start"], [7, 2, "phase_start_loop"], [8, 3, "phase_loop_ej"], [9, 4, "phase_ej_birth"]];
-+
-+    for (var _ma = 0; _ma < 6; _ma++)
-+    {
-+        var _to = _art[_ma][0];
-+        var _from = _art[_ma][1];
-+
-+        if (_spr[_to] == -1 && _has_hs && !gnx_json_has_key(arg4, _art[_ma][2]))
-+        {
-+            _spr[_to] = _spr[_from];
-+            _clock[_to] = _clock[_from];
-+            _cnt[_to] = _cnt[_from];
-+
-+            // a strip in step with a phase of another length would run past its row: own clock instead
-+            if (_spr[_to] != -1 && !_clock[_to] && _mfr[_to] != _mfr[_from])
-+            {
-+                _clock[_to] = true;
-+                _cnt[_to] = _mfr[_from];
-+            }
-+        }
-+    }
-+
-+    var _msrc = (_spr[2] != -1) ? 2 : -1;
-+
-+    for (var _mi = 0; _mi < _mph_n && _msrc == -1; _mi++)
-+    {
-+        if (_spr[_mph_l[_mi]] != -1)
-+            _msrc = _mph_l[_mi];
-+    }
++    gnx_milk_borrow(_spr, _clock, _cnt, arg3, arg4);
++    // the borrowing only copies strips, so the first strip is still the same one
++    _msrc = gnx_milk_first(_spr, _mph_l);
 +
 +    // != -1: the block has at least one milk strip to lend
 +    if (_msrc != -1)
@@ -2956,11 +2853,133 @@
 +            _spr[_mq] = _spr[_msrc];
 +            _clock[_mq] = true;
 +            // a strip played in step has the source phase's frame count per row
-+            _cnt[_mq] = _clock[_msrc] ? _cnt[_msrc] : _mfr[_msrc];
++            _cnt[_mq] = _clock[_msrc] ? _cnt[_msrc] : arg3[_msrc];
 +        }
 +    }
 +
 +    return { spr: _spr, clock: _clock, n: _cnt, any: _msrc != -1 };
++}
++
++// the phase whose milk strip gnx_milk_tables lends to phases without one: the loop's, else the first strip of
++// phases arg1 in order; -1 = no strip in arg0
++function gnx_milk_first(arg0, arg1)
++{
++    if (arg0[2] != -1)
++        return 2;
++
++    for (var _mi = 0; _mi < array_length(arg1); _mi++)
++    {
++        if (arg0[arg1[_mi]] != -1)
++            return arg1[_mi];
++    }
++
++    return -1;
++}
++
++// how milk strip arg0 (written arg2 in milk_spr.arg3) plays in a phase of arg1 frames in a cell drawing row arg4:
++// [true = on its own clock / false = in step, frames it loops]. Reports the strips whose rows or skin blocks
++// cannot be right (gnx_milk_rows_seen, mod errors once per strip and key)
++function gnx_milk_strip_clock(arg0, arg1, arg2, arg3, arg4)
++{
++    var _clock = false;
++    var _n = 1;
++    var _mlf = gnx_loop_frames(arg0);
++    var _mnum = gnx_sprite_get_number(arg0);
++    // GNX-SKIN: a strip marked "skins": 3 holds 3 blocks of the same length, one per skin tone, and only one
++    // of them plays, so its own clock loops the frames of one block (div = whole-number division: 15 in 3 = 5).
++    // _mone = the frames of one tone in all the strip's rows together
++    var _mbn = gnx_skin_blocks(arg0);
++    var _mone = (_mbn == 3) ? (_mnum div 3) : _mnum;
++    // GNX-FIX: rows the strip has at least: this cell draws row arg4, so rows 0 to arg4 (max = the larger)
++    var _mrows = max(1, floor(gnx_json_num(arg4, 0)) + 1);
++
++    // >= 1 = marked loop: that many frames per row
++    if (_mlf >= 1)
++    {
++        _clock = true;
++        _n = _mlf;
++    }
++    // % = remainder: 5 % 2 = 1, so 5 frames are no whole rows of a 2-frame phase
++    else if (_mone > 1 && (_mone % arg1) != 0)
++    {
++        _clock = true;
++        // GNX-FIX: its own clock loops the frames of one row. The length gives the frames of all rows
++        // together, not how many rows there are, so without a numeric "loop" the strip is read as the rows
++        // this cell needs: one row for a cell on row 0, as before; 2 rows for row 1 (before, the whole strip
++        // was one cycle there and the frames ran past the strip's end)
++        _n = max(1, _mone div _mrows);
++
++        // > 1: a cell on a later row, so the strip has several rows and only "loop" can say how long one is
++        if (_mrows > 1)
++        {
++            var _mrm = "milk strip '" + string(arg2) + "' (milk_spr." + arg3 + ") plays on its own clock (its " + string(_mone) + " frames" + ((_mbn == 3) ? " per skin tone" : "") + " are no whole rows of the phase's " + string(arg1) + ") and this cell draws its row " + string(_mrows - 1) + ", so it has several rows; give \"loop\": <the frames of one row" + ((_mbn == 3) ? " of one tone" : "") + ">. It is read as " + string(_mrows) + " rows of " + string(_n) + " frames";
++
++            // GNX-SKIN: == 3: a strip of 1.5.1.5 ("skins": 3), a mod error; an older strip: a log line, as it
++            // played wrongly before as well
++            if (_mbn == 3)
++                gnx_report_mod_error_once("milk-rows|" + gnx_err_mod_prefix() + _mrm, gnx_err_mod_prefix() + _mrm);
++            else
++                gnx_log_once("milk-rows|" + gnx_err_mod_prefix() + _mrm, "[GNX-UG] " + gnx_err_mod_prefix() + _mrm);
++        }
++    }
++
++    // GNX-FIX: every use of a strip without a "loop" notes its row and whether this cell runs it on its own
++    // clock (gnx_milk_rows_seen), also when the cell plays it in step with the phase. A cell on row 0 cannot
++    // tell one row of 10 frames from two of 5; the same strip drawn on a later row as well (on its own clock
++    // or in step) shows it has several rows: reported once. Only a report: the cycle stays as worked out above
++    // < 1 = no "loop"
++    if (_mlf < 1)
++        gnx_milk_rows_seen(arg0, _mrows - 1, _clock, arg2, arg3, _mbn, _mone);
++
++    // GNX-SKIN: 3 blocks need 3 times the frames one block plays (? : its own loop, else the phase's frames),
++    // in each row up to the cell's. Checked here, when the cell is registered, not while drawing; with fewer
++    // frames the drawing falls back to the first block
++    var _mneed = _clock ? _n : arg1;
++
++    // && = and, < = fewer
++    if (_mbn == 3 && _mnum < (_mrows * 3 * _mneed))
++    {
++        var _mfm = "milk strip '" + string(arg2) + "' (milk_spr." + arg3 + ") is marked \"skins\": 3 but has " + string(_mnum) + " frames, fewer than " + ((_mrows > 1) ? (string(_mrows) + " rows of ") : "") + "3 blocks of " + string(_mneed) + ". Captives with a skin tone get the first block. With \"loop\", give the frames of one block (\"loop\": 5), not true";
++        // once per strip and phase key of this mod (the same strip in several class entries is one mistake)
++        gnx_report_mod_error_once("milk-few|" + gnx_err_mod_prefix() + _mfm, gnx_err_mod_prefix() + _mfm);
++    }
++
++    return [_clock, _n];
++}
++
++// gnx_milk_tables: a phase without its own milk strip (strips arg0, clocks arg1, loop lengths arg2, phase frames
++// arg3) drawn with another phase's captive art borrows that phase's strip exactly as it plays there: the ej with
++// the loop art without phase_3, the start with the idle art without phase_0, an intermission without
++// phase_<name> with the art of the phase it leads into (human_spr arg4; undefined = no borrowing). Main phases
++// first, so an intermission finds what its next phase borrowed. Any other phase later takes the loop milk (else
++// the first milk strip there is) on the milk's own clock; "spr_empty" in milk_spr hides the milk in a phase.
++// Changes the arrays in place ([@ ])
++function gnx_milk_borrow(arg0, arg1, arg2, arg3, arg4)
++{
++    if (arg4 == undefined)
++        exit;
++
++    var _art = [[3, 2, "phase_3"], [0, 1, "phase_0"], [6, 0, "phase_idle_start"], [7, 2, "phase_start_loop"], [8, 3, "phase_loop_ej"], [9, 4, "phase_ej_birth"]];
++
++    for (var _ma = 0; _ma < 6; _ma++)
++    {
++        var _to = _art[_ma][0];
++        var _from = _art[_ma][1];
++
++        if (arg0[_to] != -1 || gnx_json_has_key(arg4, _art[_ma][2]))
++            continue;
++
++        arg0[@ _to] = arg0[_from];
++        arg1[@ _to] = arg1[_from];
++        arg2[@ _to] = arg2[_from];
++
++        // a strip in step with a phase of another length would run past its row: own clock instead
++        if (arg0[_to] != -1 && !arg1[_to] && arg3[_to] != arg3[_from])
++        {
++            arg1[@ _to] = true;
++            arg2[@ _to] = arg3[_from];
++        }
++    }
 +}
 +
 +
