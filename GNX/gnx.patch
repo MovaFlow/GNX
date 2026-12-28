@@ -6445,7 +6445,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8591 @@
+@@ -0,0 +1,8614 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -8366,10 +8366,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    // loop, ej (phase_3 only in underground scenes, else the loop art), birth; arg7 = next phase of each
 +    var _big = arg5 || arg6 == "big";
 +    var _pt = [(_big && _hs != undefined && gnx_json_has_key(_hs, "phase_0")) ? "phase_0" : "phase_1", "phase_1", "phase_2", (arg5 && _hs != undefined && gnx_json_has_key(_hs, "phase_3")) ? "phase_3" : "phase_2", "phase_4"];
-+    var _nt = [_pt[arg7[0]], _pt[arg7[1]], _pt[arg7[2]], _pt[arg7[3]]];
 +    // the monster strips used without mon_spr.<name>: start, loop, ej (birth: the ej ones)
 +    var _mkp = ["start", "idle", "loop", "ej", "ej"];
-+    var _mk = [_mkp[arg7[0]], _mkp[arg7[1]], _mkp[arg7[2]], _mkp[arg7[3]]];
++    // monsters: underground scenes have none
++    var _max_mon = variable_struct_exists(arg0, "physical") && variable_struct_exists(arg0.physical, "max_mon_num") ? gnx_json_num(arg0.physical.max_mon_num, 0) : 0;
 +    
 +    for (var k = 0; k < 4; k++)
 +    {
@@ -8377,82 +8377,105 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +            continue;
 +        
 +        var _f = arg3[k].frames;
-+        var _tn = "phase_" + _names[k];
 +        
 +        // (&& = and) places: no captive check for loop_ej (k 2)
-+        var _cap = !(arg8 && k == 2);
++        if (_hs != undefined && !(arg8 && k == 2))
++            _bad += gnx_frames_inter_captive(_hs, arg1, arg2, _names[k], _f, _pt[arg7[k]], arg4[k]);
 +        
-+        if (_cap && _hs != undefined && gnx_json_has_key(_hs, _tn))
-+        {
-+            _bad += gnx_frames_check_named_tables(_hs, _tn, _f, arg1, arg2);
-+        }
-+        else if (_cap && _hs != undefined && _f != arg4[k] && !gnx_frames_tables_loop(_hs, _nt[k], arg2))
-+        {
-+            gnx_report_mod_error("Cell '" + string(arg1) + "': intermission " + _names[k] + " has " + string(_f) + " frames but no " + _tn + " table, so the captive is drawn with the " + _nt[k] + " art (" + string(arg4[k]) + " frames); add " + _tn + ", give both the same count, or mark those strips \"loop\": true");
-+            _bad++;
-+        }
-+        
-+        // GNX-BYCLASS: the cell's tent_spr and every class_map entry's (gnx_tent_sources)
 +        if (arg5)
++            _bad += gnx_frames_inter_tent(arg0, arg1, arg2, _names[k], _f);
++        else if (_max_mon > 0)
 +        {
-+            var _tsl = gnx_tent_sources(arg0);
-+            
-+            for (var _tsi = 0; _tsi < array_length(_tsl); _tsi++)
-+            {
-+                if (variable_struct_exists(_tsl[_tsi][1], _names[k]))
-+                    _bad += gnx_frames_check_refs(variable_struct_get(_tsl[_tsi][1], _names[k]), _f, arg1, _tsl[_tsi][0] + "." + _names[k], arg2, false);
-+            }
-+        }
-+        
-+        // monsters: underground scenes have none
-+        var _max_mon = variable_struct_exists(arg0, "physical") && variable_struct_exists(arg0.physical, "max_mon_num") ? gnx_json_num(arg0.physical.max_mon_num, 0) : 0;
-+        
-+        if (arg5 || _max_mon <= 0)
-+            continue;
-+        
-+        var _sets = ["mon_spr", "mon_spr_hob", "mon_spr_ogr"];
-+        var _any = false;
-+        // frames of the monster strips used instead: the start ones, else loop / ej (both loop frames)
-+        var _mf = (arg7[k] == 0) ? arg4[k] : arg4[1];
-+        
-+        for (var s = 0; s < 3; s++)
-+        {
-+            for (var p = -1; p < 3; p++)
-+            {
-+                var _sk = (p == -1) ? _sets[s] : (_sets[s] + "_p" + string(p));
-+                
-+                if (!variable_struct_exists(arg0, _sk) || !is_struct(variable_struct_get(arg0, _sk)))
-+                    continue;
-+                
-+                _any = true;
-+                var _set = variable_struct_get(arg0, _sk);
-+                
-+                if (variable_struct_exists(_set, _names[k]))
-+                    _bad += gnx_frames_check_refs(variable_struct_get(_set, _names[k]), _f, arg1, _sk + "." + _names[k], arg2, false);
-+                else if (_f != _mf)
-+                {
-+                    gnx_report_mod_error("Cell '" + string(arg1) + "': intermission " + _names[k] + " has " + string(_f) + " frames but " + _sk + " has no " + _names[k] + " strips, so its monsters use their " + _mk[k] + " strips (" + string(_mf) + " frames); add " + _sk + "." + _names[k] + " or give both the same count");
-+                    _bad++;
-+                }
-+            }
-+        }
-+        
-+        // GNX-ART: monster_art counts as monster strips
-+        if (gnx_art_json_has_any(arg0))
-+        {
-+            _any = true;
-+            _bad += gnx_frames_check_inter_art(arg0, arg1, arg2, _names[k], _f, _mf, _mk[k], _max_mon);
-+        }
-+        
-+        // no monster strips at all: monsters come from the vanilla sheets of the next phase
-+        if (!_any && _f != ((arg7[k] == 0) ? 2 : 5))
-+        {
-+            gnx_report_mod_error("Cell '" + string(arg1) + "': intermission " + _names[k] + " has " + string(_f) + " frames but the cell has no mon_spr, so its monsters use the vanilla " + _mk[k] + " sheets (" + string((arg7[k] == 0) ? 2 : 5) + " frames)");
-+            _bad++;
++            // frames of the monster strips used instead: the start ones, else loop / ej (both loop frames)
++            var _mf = (arg7[k] == 0) ? arg4[k] : arg4[1];
++            _bad += gnx_frames_inter_mon(arg0, arg1, arg2, _names[k], _f, _mf, _mkp[arg7[k]], _max_mon, arg7[k] == 0);
 +        }
 +    }
 +
 +    gnx_frames_report_bad(arg1, _bad);
++}
++
++// gnx_frames_check_inter, captive of human_spr arg0: intermission arg3 (arg4 frames) plays her phase_<arg3>
++// tables; without one she is drawn with table arg5 of the phase it leads into (arg6 frames), so the counts must
++// match unless every strip of that table loops. arg1 = cell name, arg2 = "sprites" block. Returns the problems
++function gnx_frames_inter_captive(arg0, arg1, arg2, arg3, arg4, arg5, arg6)
++{
++    var _tn = "phase_" + arg3;
++    
++    if (gnx_json_has_key(arg0, _tn))
++        return gnx_frames_check_named_tables(arg0, _tn, arg4, arg1, arg2);
++    
++    if (arg4 == arg6 || gnx_frames_tables_loop(arg0, arg5, arg2))
++        return 0;
++    
++    gnx_report_mod_error("Cell '" + string(arg1) + "': intermission " + arg3 + " has " + string(arg4) + " frames but no " + _tn + " table, so the captive is drawn with the " + arg5 + " art (" + string(arg6) + " frames); add " + _tn + ", give both the same count, or mark those strips \"loop\": true");
++    return 1;
++}
++
++// gnx_frames_check_inter, underground: the strips of intermission arg3 (arg4 frames) in the cell's tent_spr and
++// every class_map entry's (GNX-BYCLASS, gnx_tent_sources). Returns the problems
++function gnx_frames_inter_tent(arg0, arg1, arg2, arg3, arg4)
++{
++    var _bad = 0;
++    var _tsl = gnx_tent_sources(arg0);
++    
++    for (var _tsi = 0; _tsi < array_length(_tsl); _tsi++)
++    {
++        if (variable_struct_exists(_tsl[_tsi][1], arg3))
++            _bad += gnx_frames_check_refs(variable_struct_get(_tsl[_tsi][1], arg3), arg4, arg1, _tsl[_tsi][0] + "." + arg3, arg2, false);
++    }
++    
++    return _bad;
++}
++
++// gnx_frames_check_inter, monsters: intermission arg3 (arg4 frames) in every monster set and placement; a set
++// without its own arg3 strips plays its arg6 strips (arg5 frames), so the counts must match. monster_art counts as
++// monster strips (gnx_frames_check_inter_art, arg7 = the cell's places); with no monster strips at all the
++// monsters use the vanilla sheets (2 frames when arg8 = it leads into the start, else 5). Returns the problems
++function gnx_frames_inter_mon(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8)
++{
++    var _bad = 0;
++    var _sets = ["mon_spr", "mon_spr_hob", "mon_spr_ogr"];
++    var _any = false;
++    
++    for (var s = 0; s < 3; s++)
++    {
++        for (var p = -1; p < 3; p++)
++        {
++            var _sk = (p == -1) ? _sets[s] : (_sets[s] + "_p" + string(p));
++            
++            if (!variable_struct_exists(arg0, _sk) || !is_struct(variable_struct_get(arg0, _sk)))
++                continue;
++            
++            _any = true;
++            var _set = variable_struct_get(arg0, _sk);
++            
++            if (variable_struct_exists(_set, arg3))
++                _bad += gnx_frames_check_refs(variable_struct_get(_set, arg3), arg4, arg1, _sk + "." + arg3, arg2, false);
++            else if (arg4 != arg5)
++            {
++                gnx_report_mod_error("Cell '" + string(arg1) + "': intermission " + arg3 + " has " + string(arg4) + " frames but " + _sk + " has no " + arg3 + " strips, so its monsters use their " + arg6 + " strips (" + string(arg5) + " frames); add " + _sk + "." + arg3 + " or give both the same count");
++                _bad++;
++            }
++        }
++    }
++    
++    // GNX-ART: monster_art counts as monster strips
++    if (gnx_art_json_has_any(arg0))
++    {
++        _any = true;
++        _bad += gnx_frames_check_inter_art(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7);
++    }
++    
++    var _van = arg8 ? 2 : 5;
++    
++    if (!_any && arg4 != _van)
++    {
++        gnx_report_mod_error("Cell '" + string(arg1) + "': intermission " + arg3 + " has " + string(arg4) + " frames but the cell has no mon_spr, so its monsters use the vanilla " + arg6 + " sheets (" + string(_van) + " frames)");
++        _bad++;
++    }
++    
++    return _bad;
 +}
 +
 +
@@ -27456,7 +27479,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14383 @@
+@@ -0,0 +1,14403 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -32246,6 +32269,26 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +
 +    var _n0 = array_length(global.gnx_mod_errors);
 +    gnx_frames_check_strips(arg0, arg1, arg2, arg3, arg4 == 1, arg5);
++    var _out = "";
++
++    for (var i = _n0; i < array_length(global.gnx_mod_errors); i++)
++        _out += ((i > _n0) ? " | " : "") + global.gnx_mod_errors[i];
++
++    array_resize(global.gnx_mod_errors, _n0);
++    return _out;
++}
++
++// scenario frames_check_inter: the mod errors gnx_frames_check_inter reports for cell JSON arg0 named arg1
++// (sprites block arg2, intermissions arg3 ({frames} or 0 each), frames of the phase each leads into arg4,
++// arg5 = 1 underground, base_body arg6, next phase of each arg7, arg8 = 1 independent places), joined with
++// " | " ("" = none), taken off global.gnx_mod_errors again (as gnx_scn_frames_errs)
++function gnx_scn_inter_errs(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8)
++{
++    if (!variable_global_exists("gnx_mod_errors") || !is_array(global.gnx_mod_errors))
++        global.gnx_mod_errors = [];
++
++    var _n0 = array_length(global.gnx_mod_errors);
++    gnx_frames_check_inter(arg0, arg1, arg2, arg3, arg4, arg5 == 1, arg6, arg7, arg8 == 1);
 +    var _out = "";
 +
 +    for (var i = _n0; i < array_length(global.gnx_mod_errors); i++)
