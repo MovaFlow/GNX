@@ -6445,7 +6445,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8559 @@
+@@ -0,0 +1,8591 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -7661,57 +7661,78 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    if (variable_struct_exists(arg0, "human_spr"))
 +        _bad += gnx_frames_check_phase_tables(arg0.human_spr, arg1, arg2, arg3, _used);
 +    
-+    // underground: a phase without its own table is drawn with another one (start with idle, ej with
-+    // loop), so both phases must then have the same frame count
-+    if (arg4 && variable_struct_exists(arg0, "human_spr"))
-+    {
-+        var _fbp = [[0, 1, "start", "idle", "phase_0"], [3, 2, "ej", "loop", "phase_3"]];
-+        
-+        for (var f = 0; f < 2; f++)
-+        {
-+            var _fb = _fbp[f];
-+            
-+            // ... unless every strip of the table it falls back to is marked loop (then it loops in any length)
-+            if (!gnx_json_has_key(arg0.human_spr, _fb[4]) && arg3[_fb[0]] != arg3[_fb[1]] && !gnx_frames_tables_loop(arg0.human_spr, "phase_" + string(_fb[1]), arg2))
-+            {
-+                gnx_report_mod_error("Cell '" + string(arg1) + "': the " + _fb[2] + " has " + string(arg3[_fb[0]]) + " frames but no " + _fb[4] + " table, so it is drawn with the " + _fb[3] + " art (" + string(arg3[_fb[1]]) + " frames); add " + _fb[4] + ", give both the same count, or mark those strips \"loop\": true");
-+                _bad++;
-+            }
-+        }
-+    }
-+    
-+    // underground: tentacle overlay per phase (start 0, idle 1, loop 2, ej 3, birth 4). The milking
-+    // overlay is not checked: a milk strip with another frame count runs on the milk's own clock.
 +    if (arg4)
-+    {
-+        var _ovk = ["start", "idle", "loop", "ej", "birth"];
-+        // GNX-BYCLASS: the cell's tent_spr and every class_map entry's ([label, tent_spr, key])
-+        var _ovs = gnx_tent_sources(arg0);
-+        
-+        for (var o = 0; o < array_length(_ovs); o++)
-+        {
-+            var _ov = _ovs[o][1];
-+            
-+            for (var k = 0; k < 5; k++)
-+            {
-+                if (variable_struct_exists(_ov, _ovk[k]))
-+                    _bad += gnx_frames_check_refs(variable_struct_get(_ov, _ovk[k]), arg3[k], arg1, _ovs[o][0] + "." + _ovk[k], arg2, false);
-+            }
-+        }
-+    }
++        _bad += gnx_frames_check_ug_fallback(arg0, arg1, arg2, arg3) + gnx_frames_check_tent(arg0, arg1, arg2, arg3);
 +    
 +    // monsters: one set per type and placement; start = phase 0, loop = 2, ej = 3 (drawn with loop frames)
 +    var _max_mon = (variable_struct_exists(arg0.physical, "max_mon_num")) ? gnx_json_num(arg0.physical.max_mon_num, 0) : 0;
 +    
-+    if (_max_mon <= 0)
++    if (_max_mon > 0)
 +    {
-+        gnx_frames_report_bad(arg1, _bad);
-+        exit;
++        _bad += gnx_frames_check_mon_sets(arg0, arg1, arg2, arg3);
++        // GNX-ART: monster_art strips, as the sets above
++        _bad += gnx_frames_check_art_strips(arg0, arg1, arg2, arg3);
++        _bad += gnx_frames_check_vanilla_mon(arg0, arg1, arg3, _max_mon);
 +    }
 +    
++    gnx_frames_report_bad(arg1, _bad);
++}
++
++// gnx_frames_check_strips, underground: a phase without its own table is drawn with another one (start with
++// idle, ej with loop), so both phases must then have the same frame count, unless every strip of the table it
++// falls back to is marked loop (then it loops in any length). Returns the problems
++function gnx_frames_check_ug_fallback(arg0, arg1, arg2, arg3)
++{
++    if (!variable_struct_exists(arg0, "human_spr"))
++        return 0;
++    
++    var _bad = 0;
++    var _fbp = [[0, 1, "start", "idle", "phase_0"], [3, 2, "ej", "loop", "phase_3"]];
++    
++    for (var f = 0; f < 2; f++)
++    {
++        var _fb = _fbp[f];
++        
++        if (!gnx_json_has_key(arg0.human_spr, _fb[4]) && arg3[_fb[0]] != arg3[_fb[1]] && !gnx_frames_tables_loop(arg0.human_spr, "phase_" + string(_fb[1]), arg2))
++        {
++            gnx_report_mod_error("Cell '" + string(arg1) + "': the " + _fb[2] + " has " + string(arg3[_fb[0]]) + " frames but no " + _fb[4] + " table, so it is drawn with the " + _fb[3] + " art (" + string(arg3[_fb[1]]) + " frames); add " + _fb[4] + ", give both the same count, or mark those strips \"loop\": true");
++            _bad++;
++        }
++    }
++    
++    return _bad;
++}
++
++// gnx_frames_check_strips, underground: the tentacle overlay per phase (start 0, idle 1, loop 2, ej 3, birth 4)
++// of the cell's tent_spr and every class_map entry's (GNX-BYCLASS, gnx_tent_sources). The milking overlay is
++// not checked: a milk strip with another frame count runs on the milk's own clock. Returns the problems
++function gnx_frames_check_tent(arg0, arg1, arg2, arg3)
++{
++    var _bad = 0;
++    var _ovk = ["start", "idle", "loop", "ej", "birth"];
++    // [label, tent_spr, key]
++    var _ovs = gnx_tent_sources(arg0);
++    
++    for (var o = 0; o < array_length(_ovs); o++)
++    {
++        var _ov = _ovs[o][1];
++        
++        for (var k = 0; k < 5; k++)
++        {
++            if (variable_struct_exists(_ov, _ovk[k]))
++                _bad += gnx_frames_check_refs(variable_struct_get(_ov, _ovk[k]), arg3[k], arg1, _ovs[o][0] + "." + _ovk[k], arg2, false);
++        }
++    }
++    
++    return _bad;
++}
++
++// gnx_frames_check_strips, monsters: the start, loop and ej strips of every set (mon_spr, mon_spr_hob,
++// mon_spr_ogr, GNX-TYPES mon_spr_<custom type>) and of each set's placements _p0 to _p2. Returns the problems
++function gnx_frames_check_mon_sets(arg0, arg1, arg2, arg3)
++{
 +    var _sets = ["mon_spr", "mon_spr_hob", "mon_spr_ogr"];
 +
-+    // GNX-TYPES: and each custom type's own set, mon_spr_<name>
 +    for (var _gt = 4; _gt < gnx_mon_type_count(); _gt++)
 +        array_push(_sets, "mon_spr_" + gnx_mon_type_name(_gt));
 +
@@ -7725,6 +7746,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +            array_push(_all, _sets[s] + "_p" + string(p));
 +    }
 +    
++    var _bad = 0;
 +    var _ph = ["start", "loop", "ej"];
 +    var _phn = [0, 2, 3];
 +    
@@ -7742,10 +7764,17 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        }
 +    }
 +    
-+    // GNX-ART: monster_art strips, as the sets above
-+    _bad += gnx_frames_check_art_strips(arg0, arg1, arg2, arg3);
-+    
-+    // a monster type without its own start or loop strips is drawn from the vanilla sheets (2 / 5 frames)
++    return _bad;
++}
++
++// gnx_frames_check_strips, monsters: a type of the cell's mon_types (default the four game types) without its
++// own start or loop strips is drawn from the vanilla sheets (2 / 5 frames), so those phases need those counts
++// unless monster_art covers them at every place (arg3 = max_mon_num). Returns the problems
++function gnx_frames_check_vanilla_mon(arg0, arg1, arg2, arg3)
++{
++    var _bad = 0;
++    var _ph = ["start", "loop"];
++    var _phn = [0, 2];
 +    var _types = variable_struct_exists(arg0, "mon_types") ? arg0.mon_types : [0, 1, 2, 3];
 +
 +    for (var m = 0; m < array_length(_types); m++)
@@ -7756,26 +7785,17 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        if (_t < 0 || _t >= gnx_mon_type_count() || _t != floor(_t))
 +            continue;
 +
-+        // as in scr_set_mon_spr_data: a custom type's own set, else the set of its "like": hobgoblin and ogre
-+        // sets, else the goblin set (mon_spr); the vanilla frame counts below are the like's
 +        var _lk = gnx_mon_like(_t);
-+        var _key = (_lk == 1) ? "mon_spr_hob" : ((_lk == 3) ? "mon_spr_ogr" : "mon_spr");
-+
-+        if (_t >= 4 && variable_struct_exists(arg0, "mon_spr_" + gnx_mon_type_name(_t)))
-+            _key = "mon_spr_" + gnx_mon_type_name(_t);
-+
-+        if (!variable_struct_exists(arg0, _key))
-+            _key = "mon_spr";
-+        
++        var _key = gnx_frames_mon_set_key(arg0, _t, _lk);
 +        var _set = variable_struct_exists(arg0, _key) ? variable_struct_get(arg0, _key) : undefined;
 +        
 +        for (var p = 0; p < 2; p++)
 +        {
-+            var _need = arg3[_phn[p]];
++            var _need = arg2[_phn[p]];
 +            var _vanilla = (p == 0) ? 2 : 5;
 +            
 +            // GNX-ART: a phase that monster_art has a block for, at every place, has strips (anal scenes without anal art play these)
-+            if (_need != _vanilla && (!is_struct(_set) || !variable_struct_exists(_set, _ph[p])) && !gnx_art_json_covers(arg0, _lk, _ph[p], _max_mon))
++            if (_need != _vanilla && (!is_struct(_set) || !variable_struct_exists(_set, _ph[p])) && !gnx_art_json_covers(arg0, _lk, _ph[p], arg3))
 +            {
 +                gnx_report_mod_error("Cell '" + string(arg1) + "': the " + _ph[p] + " has " + string(_need) + " frames but " + gnx_mon_type_name(_t) + "s have no " + _ph[p] + " strips in mon_spr (the vanilla ones have " + string(_vanilla) + ")");
 +                _bad++;
@@ -7783,7 +7803,19 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        }
 +    }
 +    
-+    gnx_frames_report_bad(arg1, _bad);
++    return _bad;
++}
++
++// the monster set key cell JSON arg0 draws type arg1 (like arg2) with, as in scr_set_mon_spr_data: a custom
++// type's own set, else the set of its "like" (hobgoblin and ogre sets), else the goblin set (mon_spr)
++function gnx_frames_mon_set_key(arg0, arg1, arg2)
++{
++    var _key = (arg2 == 1) ? "mon_spr_hob" : ((arg2 == 3) ? "mon_spr_ogr" : "mon_spr");
++
++    if (arg1 >= 4 && variable_struct_exists(arg0, "mon_spr_" + gnx_mon_type_name(arg1)))
++        _key = "mon_spr_" + gnx_mon_type_name(arg1);
++
++    return variable_struct_exists(arg0, _key) ? _key : "mon_spr";
 +}
 +
 +
@@ -27424,7 +27456,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14364 @@
+@@ -0,0 +1,14383 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -32203,6 +32235,25 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    return _out;
 +}
 +
++
++// scenario frames_check_strips: the mod errors gnx_frames_check_strips reports for cell JSON arg0 named arg1
++// (sprites block arg2, phase frame counts arg3, arg4 = 1 underground, base_body arg5), joined with " | "
++// ("" = none). They are taken off global.gnx_mod_errors again, so the run's own mod errors are unchanged.
++function gnx_scn_frames_errs(arg0, arg1, arg2, arg3, arg4, arg5)
++{
++    if (!variable_global_exists("gnx_mod_errors") || !is_array(global.gnx_mod_errors))
++        global.gnx_mod_errors = [];
++
++    var _n0 = array_length(global.gnx_mod_errors);
++    gnx_frames_check_strips(arg0, arg1, arg2, arg3, arg4 == 1, arg5);
++    var _out = "";
++
++    for (var i = _n0; i < array_length(global.gnx_mod_errors); i++)
++        _out += ((i > _n0) ? " | " : "") + global.gnx_mod_errors[i];
++
++    array_resize(global.gnx_mod_errors, _n0);
++    return _out;
++}
 +
 +// GNX-EVENT, for {"until_fn"}: where a floating pop-up (gnx_text_pop_up_create) with text arg0 started: "cell" at the
 +// anchor of the first cell of h_type arg1 (x + image_xscale / 2, y - 50: a source / slot target), "elsewhere" (a
