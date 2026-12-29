@@ -11,10 +11,10 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 73 | 2434 |
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 287 | 8653 |
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 207 | 7871 |
-| `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 110 | 3195 |
+| `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 109 | 3182 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 39 | 1341 |
 | `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 679 | 14567 |
-| `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 80 | 2134 |
+| `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 79 | 2122 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3700 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2484 |
@@ -1839,7 +1839,6 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_tower_lure_reserved` | `s_gnx_items.gml` |
 | `gnx_tower_lure_save_names` | `s_gnx_items.gml` |
 | `gnx_tower_lure_spend` | `s_gnx_items.gml` |
-| `gnx_tower_lure_types` | `s_gnx_items.gml` |
 | `gnx_tower_lure_unmark` | `s_gnx_items.gml` |
 | `gnx_tower_lures` | `s_gnx_items.gml` |
 | `gnx_tower_special_classes` | `s_gnx_items.gml` |
@@ -2192,6 +2191,5 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `scr_gnx_watchdog` | `s_gnx_util.gml` |
 | `scr_gnx_window_quit_to_menu_enter` | `s_gnx_mods.gml` |
 | `scr_gnx_write_mods_off` | `s_gnx_mods.gml` |
-| `sprref_atlas` | `s_gnx_draw.gml` |
 | `sprref_atlas_multi` | `s_gnx_draw.gml` |
 | `sprref_legacy` | `s_gnx_draw.gml` |
