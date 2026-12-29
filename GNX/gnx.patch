@@ -27517,7 +27517,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14445 @@
+@@ -0,0 +1,14566 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -32376,6 +32376,127 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +
 +    array_resize(global.gnx_mod_errors, _n0);
 +    return _out;
++}
++
++// scenario prop_fx_runtime: puts the props "mod.id" of list arg0 in rows arg1 (7 top, 8 mid, 9 bot) of the first
++// passage of floor 0, as the passage's prop menu does; returns how many prop instances the passage then holds
++function gnx_scn_prop_fx_place(arg0, arg1)
++{
++    var _sl = gnx_scn_first_passage();
++
++    if (_sl == -1)
++        return -1;
++
++    for (var i = 0; i < array_length(arg0); i++)
++    {
++        var _e = gnx_scn_prop_find(arg0[i]);
++
++        if (_e == undefined)
++            continue;
++
++        scr_clear_prop_pos(_sl, arg1[i]);
++        scr_create_prop(_sl, _e.prop_id, arg1[i], -1);
++    }
++
++    var _n = 0;
++
++    for (var k = 0; k < array_length(_sl.slot_data.prop); k++)
++    {
++        var _pd = _sl.slot_data.prop[k];
++
++        if (is_struct(_pd) && variable_struct_exists(_pd, "prop_id") && instance_exists(_pd.prop_id))
++            _n++;
++    }
++
++    return _n;
++}
++
++// the prop instance of registered prop "mod.id" arg0 on the first passage of floor 0 (noone = none)
++function gnx_scn_prop_fx_inst(arg0)
++{
++    var _sl = gnx_scn_first_passage();
++    var _e = gnx_scn_prop_find(arg0);
++
++    if (_sl == -1 || _e == undefined)
++        return noone;
++
++    for (var k = 0; k < array_length(_sl.slot_data.prop); k++)
++    {
++        var _pd = _sl.slot_data.prop[k];
++
++        if (is_struct(_pd) && variable_struct_exists(_pd, "prop_id") && instance_exists(_pd.prop_id) && _pd.prop_id.prop_data.prop_type == _e.prop_id)
++            return _pd.prop_id;
++    }
++
++    return noone;
++}
++
++// scenario prop_fx_runtime: the slot next to the first passage of floor 0 on side arg1 (1 right, -1 left, by x as
++// gnx_cell_event finds it) tells its props that event arg0 happened (gnx_cell_event); 1 = done, 0 = no slot there
++function gnx_scn_prop_fx_event(arg0, arg1)
++{
++    var _sl = gnx_scn_first_passage();
++
++    if (_sl == -1)
++        return 0;
++
++    var _list = global.slot_list[0];
++    var _i = ds_list_find_index(_list, _sl);
++
++    for (var d = -1; d <= 1; d += 2)
++    {
++        var _j = _i + d;
++
++        if (_j < 0 || _j >= ds_list_size(_list))
++            continue;
++
++        var _c = ds_list_find_value(_list, _j);
++
++        if (((_c.x > _sl.x) ? 1 : -1) == arg1)
++        {
++            gnx_cell_event(_c, arg0);
++            return 1;
++        }
++    }
++
++    return 0;
++}
++
++// scenario prop_fx_runtime: the event state of prop "mod.id" arg0: "t=<frame> play=<frames still to play> count=<counter>"
++function gnx_scn_prop_fx_state(arg0)
++{
++    var _p = gnx_scn_prop_fx_inst(arg0);
++
++    if (_p == noone)
++        return "missing";
++
++    return "t=" + string(floor(_p.gnx_prop_t)) + " play=" + string(round(_p.gnx_prop_play)) + " count=" + string(variable_instance_exists(_p, "gnx_prop_count") ? _p.gnx_prop_count : -1);
++}
++
++// scenario prop_fx_runtime: how many sprites prop "mod.id" arg0 draws in one frame with the mouse over its passage
++// (arg1 = 1) or not (0), through the draw spy: the hover adds the counter of a "show": "hover" counter and the link
++// to the cell it listens to
++function gnx_scn_prop_fx_draws(arg0, arg1)
++{
++    var _p = gnx_scn_prop_fx_inst(arg0);
++
++    if (_p == noone)
++        return -1;
++
++    var _n = 0;
++
++    with (_p)
++    {
++        var _hv = slot_id.hover;
++        slot_id.hover = (arg1 == 1);
++        global.gnx_draw_spy = [];
++        scr_draw_gnx_prop(true);
++        _n = array_length(global.gnx_draw_spy);
++        global.gnx_draw_spy = -1;
++        slot_id.hover = _hv;
++    }
++
++    return _n;
 +}
 +
 +// GNX-EVENT, for {"until_fn"}: where a floating pop-up (gnx_text_pop_up_create) with text arg0 started: "cell" at the
@@ -49669,7 +49790,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_nest.gml gml/gml_GlobalScript_s_gnx_nest
 diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_props.gml
 --- gml_138/gml_GlobalScript_s_gnx_props.gml
 +++ gml/gml_GlobalScript_s_gnx_props.gml
-@@ -0,0 +1,2479 @@
+@@ -0,0 +1,2483 @@
 +// GNX: props.json: registration, effects, reactions, counters, menu groups
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -51704,6 +51825,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_props.gml gml/gml_GlobalScript_s_gnx_pro
 +        var _y2 = _c.y - 1;
 +        // a faint yellow fill (added light) and a clearer outline, like the vanilla hover yellow (65535)
 +        gpu_set_blendmode(bm_add);
++        // the harness's draw spy (gnx_draw_sprite_ext) counts the link too
++        if (is_array(global.gnx_draw_spy))
++            array_push(global.gnx_draw_spy, "link");
++        
 +        draw_set_alpha(0.08);
 +        draw_rectangle_colour(_x1, _y1, _x2, _y2, 65535, 65535, 65535, 65535, false);
 +        gpu_set_blendmode(bm_normal);

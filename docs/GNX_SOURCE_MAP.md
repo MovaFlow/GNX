@@ -13,11 +13,11 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 207 | 7871 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 110 | 3195 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 39 | 1341 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 674 | 14446 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 679 | 14567 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 80 | 2134 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3700 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
-| `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2480 |
+| `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 58 | 2484 |
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 102 | 2652 |
 | `s_gnx_raid.gml` | raid encounter pools, post-raid escape, no-capture encounters | 68 | 2199 |
 | `s_gnx_sound.gml` | sounds.json, voices, sfx, ambience | 30 | 966 |
@@ -1322,6 +1322,11 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_prop_counter` | `s_gnx_harness.gml` |
 | `gnx_scn_prop_find` | `s_gnx_harness.gml` |
 | `gnx_scn_prop_fx` | `s_gnx_harness.gml` |
+| `gnx_scn_prop_fx_draws` | `s_gnx_harness.gml` |
+| `gnx_scn_prop_fx_event` | `s_gnx_harness.gml` |
+| `gnx_scn_prop_fx_inst` | `s_gnx_harness.gml` |
+| `gnx_scn_prop_fx_place` | `s_gnx_harness.gml` |
+| `gnx_scn_prop_fx_state` | `s_gnx_harness.gml` |
 | `gnx_scn_prop_glow` | `s_gnx_harness.gml` |
 | `gnx_scn_prop_info` | `s_gnx_harness.gml` |
 | `gnx_scn_prop_react` | `s_gnx_harness.gml` |
