@@ -38,7 +38,7 @@ worked*.
 
 **Software:**
 
-- **GNX**  - install via the standalone installer (drop `GNX_v<version>.exe` next to `GoblinNest.exe` and run it) or via [G3M](https://github.com/y114git/G3M) (the mod manager). With G3M: add Goblin Nest as a custom game, add the GNX package as a mod, activate it, and launch from G3M.
+- **GNX**  - install via the standalone installer (drop `GNX_v<version>.exe` next to `GoblinNest.exe` and run it).
 - **Python 3.9+**  - required to run the modding tools. Download from
   [python.org](https://www.python.org/downloads/).
 - **Pillow**  - Python image library used by all tools:
@@ -485,6 +485,37 @@ Once the basics above work, GNX_MODDING.md covers the rest:
   for per-slot visual offsets, and `mon_spr_pN` keys for per-slot goblin
   sprite variants. See the DOUBLE PIT in `example_mod/cells.json`.
 
+- [§11.6 Several captives](GNX_MODDING.md#116-several-captives-physicalprisoners)  -
+  a cell with `physical.prisoners` holds two or three captives, each on her own
+  seat. Seats can share one monster (`place`, [§11.6.1](GNX_MODDING.md#1161-one-monster-for-several-captives-place))
+  or give one captive several monsters (`places`, [§11.6.2](GNX_MODDING.md#1162-several-monsters-on-one-captive-places)).
+
+- [§19 Props](GNX_MODDING.md#19-props-propsjson)  - decorative props for passages
+  and floors (`props.json`), including props that glow, animate or react to
+  cell events.
+
+- [§23 Intermissions](GNX_MODDING.md#23-intermissions) and [§22 Scene timing](GNX_MODDING.md#22-scene-timing-frame-counts-start-ej-and-loop-strips)  -
+  frame counts, start/ej/loop strips, and short extra phases between two
+  phases of a scene (a monster changing its grip before the ejaculation).
+
+- [§24 Underground cells](GNX_MODDING.md#24-underground-cells)  - pits below the
+  nest (`ug_breed`), in standard or XL size with `ug_size`.
+
+- [§25 Items and raid loot](GNX_MODDING.md#25-items-and-raid-loot-itemsjson)  - items
+  of your own (`items.json`), raid loot (also loot that drops on every raid,
+  `repeat`) and tower lures.
+
+- [§29 Cell triggers](GNX_MODDING.md#29-cell-triggers-reacting-to-events)  - run
+  actions when something happens in a cell (a monster enters, a phase starts,
+  a birth). [§29.8](GNX_MODDING.md#298-worker-cells-monsters-that-work-in-a-cell) adds
+  worker cells: monsters from the floor come in to work.
+
+- [§30 Guide pages](GNX_MODDING.md#30-guide-pages-guidejson)  - your own pages in
+  the in-game guide's MODS tab (`guide.json`).
+
+- [§20 Atlas packing](GNX_MODDING.md#20-atlas-packing)  - pack your sprites into
+  a few texture pages to save VRAM and sprite frames.
+
 - **Fixed-mode by_class/by_mon_type**  - `fixed` mode phases can nest
   `by_class` to show different human sprites per captive class, and further
   nest `by_mon_type` per monster species. See the RITUAL cell in
@@ -501,7 +532,7 @@ Once the basics above work, GNX_MODDING.md covers the rest:
 
 - **Tool system**  - mods can declare tool buttons, keybinds, and cheat
   menus in `tools.json`. Declare `"tools": "tools.json"` in your manifest.
-  Supports 38 action types (resources, spawning, unlocks, speed, state),
+  Supports 41 action types (resources, spawning, unlocks, speed, state),
   toggle buttons with save persistence, guard conditions, and key ranges.
   See [GNX_MODDING.md](GNX_MODDING.md) for the full reference.
 
