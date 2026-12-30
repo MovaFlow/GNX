@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7870 @@
+@@ -0,0 +1,7891 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -7436,74 +7436,95 @@
 +/// that check's messages. Returns the tables, or undefined after a mod error.
 +function gnx_seat_hs_parse(arg0, arg1, arg2, arg3, arg4, arg5)
 +{
-+    // ! = not: no object
-+    if (!is_struct(arg0))
-+    {
-+        gnx_report_mod_error(arg1 + " must be an object like { \"mode\": \"fixed\", \"phase_1\": {...}, \"phase_2\": {...} }");
-+        return undefined;
-+    }
++    var _mode = gnx_seat_hs_mode(arg0, arg1);
 +    
-+    // ? : its mode as text, else none
-+    var _mode = variable_struct_exists(arg0, "mode") ? string(arg0.mode) : "";
-+    
-+    // != && != : only the modes whose tables the mod draws (base+class draws the game's body, for one cell)
-+    if (_mode != "fixed" && _mode != "class_map")
-+    {
-+        gnx_report_mod_error(arg1 + ": mode must be \"fixed\" or \"class_map\" (it is \"" + _mode + "\")");
++    if (_mode == "")
 +        return undefined;
-+    }
 +    
 +    var _out = { mode: _mode, base_body: variable_struct_exists(arg0, "base_body") ? string(arg0.base_body) : "standard" };
 +    gnx_cell_resolve_human_spr(arg3, _out, arg0, arg2);
 +    
 +    if (_mode == "fixed")
-+    {
 +        gnx_seat_hs_extras(arg0, _out, arg2, arg3);
-+    }
 +    else
-+    {
-+        // variable_struct_get(.., "default"): default is a GML keyword, so it cannot be written as .default
-+        if (variable_struct_exists(arg0, "default") && is_struct(variable_struct_get(arg0, "default")) && variable_struct_exists(_out, "default"))
-+            gnx_seat_hs_extras(variable_struct_get(arg0, "default"), variable_struct_get(_out, "default"), arg2, arg3);
-+        
-+        if (variable_struct_exists(arg0, "classes") && is_struct(arg0.classes) && variable_struct_exists(_out, "classes"))
-+        {
-+            var _ck = variable_struct_get_names(arg0.classes);
-+            
-+            for (var k = 0; k < array_length(_ck); k++)
-+            {
-+                var _raw = variable_struct_get(arg0.classes, _ck[k]);
-+                
-+                if (!is_struct(_raw))
-+                    continue;
-+                
-+                // the key the entry was kept under: a class ref is its class number once that class is known
-+                var _rid = ds_map_find_value(global.gnx_class_name_to_id, _ck[k]);
-+                var _rk = (_rid != undefined) ? string(_rid) : _ck[k];
-+                
-+                if (variable_struct_exists(_out.classes, _rk))
-+                    gnx_seat_hs_extras(_raw, variable_struct_get(_out.classes, _rk), arg2, arg3);
-+            }
-+        }
-+    }
++        gnx_seat_hs_cmap_extras(arg0, _out, arg2, arg3);
 +    
-+    // || = or: fixed needs its idle and loop tables, as a cell's
-+    if (_mode == "fixed" && (!variable_struct_exists(_out, "phase_1") || !variable_struct_exists(_out, "phase_2")))
-+    {
-+        gnx_report_mod_error(arg1 + ": mode fixed needs phase_1 (idle) and phase_2 (loop)");
++    if (!gnx_seat_hs_complete(_out, arg1))
 +        return undefined;
-+    }
-+    
-+    // class_map needs a default entry or at least one class entry
-+    if (_mode == "class_map" && !variable_struct_exists(_out, "default") && (!variable_struct_exists(_out, "classes") || array_length(variable_struct_get_names(_out.classes)) == 0))
-+    {
-+        gnx_report_mod_error(arg1 + ": mode class_map needs \"default\" or \"classes\"");
-+        return undefined;
-+    }
 +    
 +    // the strips against the frames the cell plays (base_body "big": her start table, phase_0, is drawn too)
 +    gnx_frames_check_strips({ human_spr: arg0, physical: { max_mon_num: 0 } }, arg5, arg2, arg4, false, "big");
 +    return _out;
++}
++
++// gnx_seat_hs_parse: the mode of seat human_spr arg0 (arg1 = where it is): "fixed" or "class_map", "" after a mod
++// error (no object, or another mode: base+class draws the game's body, for one cell)
++function gnx_seat_hs_mode(arg0, arg1)
++{
++    // ! = not: no object
++    if (!is_struct(arg0))
++    {
++        gnx_report_mod_error(arg1 + " must be an object like { \"mode\": \"fixed\", \"phase_1\": {...}, \"phase_2\": {...} }");
++        return "";
++    }
++    
++    // ? : its mode as text, else none
++    var _mode = variable_struct_exists(arg0, "mode") ? string(arg0.mode) : "";
++    
++    if (_mode != "fixed" && _mode != "class_map")
++    {
++        gnx_report_mod_error(arg1 + ": mode must be \"fixed\" or \"class_map\" (it is \"" + _mode + "\")");
++        return "";
++    }
++    
++    return _mode;
++}
++
++// gnx_seat_hs_parse, class_map: the seat phases of the default entry and of every class entry of JSON block arg0 into
++// read block arg1 (gnx_seat_hs_extras), each class entry under the key it was kept with (its class number once known)
++function gnx_seat_hs_cmap_extras(arg0, arg1, arg2, arg3)
++{
++    // variable_struct_get(.., "default"): default is a GML keyword, so it cannot be written as .default
++    if (variable_struct_exists(arg0, "default") && is_struct(variable_struct_get(arg0, "default")) && variable_struct_exists(arg1, "default"))
++        gnx_seat_hs_extras(variable_struct_get(arg0, "default"), variable_struct_get(arg1, "default"), arg2, arg3);
++    
++    if (!variable_struct_exists(arg0, "classes") || !is_struct(arg0.classes) || !variable_struct_exists(arg1, "classes"))
++        exit;
++    
++    var _ck = variable_struct_get_names(arg0.classes);
++    
++    for (var k = 0; k < array_length(_ck); k++)
++    {
++        var _raw = variable_struct_get(arg0.classes, _ck[k]);
++        
++        if (!is_struct(_raw))
++            continue;
++        
++        var _rid = ds_map_find_value(global.gnx_class_name_to_id, _ck[k]);
++        var _rk = (_rid != undefined) ? string(_rid) : _ck[k];
++        
++        if (variable_struct_exists(arg1.classes, _rk))
++            gnx_seat_hs_extras(_raw, variable_struct_get(arg1.classes, _rk), arg2, arg3);
++    }
++}
++
++// gnx_seat_hs_parse: true when read seat human_spr arg0 has what its mode needs (fixed: phase_1 and phase_2, as a
++// cell's; class_map: a default entry or at least one class entry), else a mod error (arg1 = where it is) and false
++function gnx_seat_hs_complete(arg0, arg1)
++{
++    if (arg0.mode == "fixed" && (!variable_struct_exists(arg0, "phase_1") || !variable_struct_exists(arg0, "phase_2")))
++    {
++        gnx_report_mod_error(arg1 + ": mode fixed needs phase_1 (idle) and phase_2 (loop)");
++        return false;
++    }
++    
++    if (arg0.mode == "class_map" && !variable_struct_exists(arg0, "default") && (!variable_struct_exists(arg0, "classes") || array_length(variable_struct_get_names(arg0.classes)) == 0))
++    {
++        gnx_report_mod_error(arg1 + ": mode class_map needs \"default\" or \"classes\"");
++        return false;
++    }
++    
++    return true;
 +}
 +
 +

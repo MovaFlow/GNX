@@ -6445,7 +6445,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8674 @@
+@@ -0,0 +1,8639 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -12289,41 +12289,6 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +}
 +
 +
-+/// GNX-SEATS: runs in a cell with seats after it loaded: captive arg0[1], held from seat arg0[0] when the game
-+/// was saved, goes back to that seat (or a free one, else the prison)
-+function gnx_seat_load_held(arg0)
-+{
-+    if (!is_array(arg0) || array_length(arg0) < 2 || !is_struct(arg0[1]) || gnx_seat_count() <= 0)
-+        exit;
-+    
-+    gnx_seat_init();
-+    var _s = arg0[0];
-+    
-+    // ! = not: her seat is gone or taken; the first free one
-+    if (!is_numeric(_s) || _s < 0 || _s >= gnx_seat_count() || gnx_seat_unit(_s) != -1)
-+    {
-+        _s = -1;
-+        
-+        for (var s = 0; s < gnx_seat_count(); s++)
-+        {
-+            if (_s == -1 && gnx_seat_unit(s) == -1)
-+                _s = s;
-+        }
-+    }
-+    
-+    if (_s == -1)
-+    {
-+        gnx_seat_to_prison(arg0[1]);
-+        exit;
-+    }
-+    
-+    if (_s == slot_data.gnx_seat_at)
-+        unit_data = arg0[1];
-+    else
-+        slot_data.gnx_seat_u[_s] = arg0[1];
-+}
-+
-+
 +/// GNX-SEATS: the art phase a seat shows while the monster of its place is in place state arg0 (0 empty ...
 +/// 8 ej_end, as scr_slot_h_gnx_places); the loop becomes loop_solo in gnx_seats_scene
 +function gnx_seat_phase_of(arg0)
@@ -14182,7 +14147,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    else
 +        gnx_seats_migrate_fit(_m);
 +
-+    // the held captive has a place now (the load's own gnx_seat_load_held finds nothing more to do)
++    // the held captive has a place now; every load (a save or a travel arrival) runs this before its cells are made
 +    if (variable_struct_exists(_e, "gnx_seat_held"))
 +        variable_struct_remove(_e, "gnx_seat_held");
 +
@@ -15123,7 +15088,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7870 @@
+@@ -0,0 +1,7891 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -22559,74 +22524,95 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +/// that check's messages. Returns the tables, or undefined after a mod error.
 +function gnx_seat_hs_parse(arg0, arg1, arg2, arg3, arg4, arg5)
 +{
-+    // ! = not: no object
-+    if (!is_struct(arg0))
-+    {
-+        gnx_report_mod_error(arg1 + " must be an object like { \"mode\": \"fixed\", \"phase_1\": {...}, \"phase_2\": {...} }");
-+        return undefined;
-+    }
++    var _mode = gnx_seat_hs_mode(arg0, arg1);
 +    
-+    // ? : its mode as text, else none
-+    var _mode = variable_struct_exists(arg0, "mode") ? string(arg0.mode) : "";
-+    
-+    // != && != : only the modes whose tables the mod draws (base+class draws the game's body, for one cell)
-+    if (_mode != "fixed" && _mode != "class_map")
-+    {
-+        gnx_report_mod_error(arg1 + ": mode must be \"fixed\" or \"class_map\" (it is \"" + _mode + "\")");
++    if (_mode == "")
 +        return undefined;
-+    }
 +    
 +    var _out = { mode: _mode, base_body: variable_struct_exists(arg0, "base_body") ? string(arg0.base_body) : "standard" };
 +    gnx_cell_resolve_human_spr(arg3, _out, arg0, arg2);
 +    
 +    if (_mode == "fixed")
-+    {
 +        gnx_seat_hs_extras(arg0, _out, arg2, arg3);
-+    }
 +    else
-+    {
-+        // variable_struct_get(.., "default"): default is a GML keyword, so it cannot be written as .default
-+        if (variable_struct_exists(arg0, "default") && is_struct(variable_struct_get(arg0, "default")) && variable_struct_exists(_out, "default"))
-+            gnx_seat_hs_extras(variable_struct_get(arg0, "default"), variable_struct_get(_out, "default"), arg2, arg3);
-+        
-+        if (variable_struct_exists(arg0, "classes") && is_struct(arg0.classes) && variable_struct_exists(_out, "classes"))
-+        {
-+            var _ck = variable_struct_get_names(arg0.classes);
-+            
-+            for (var k = 0; k < array_length(_ck); k++)
-+            {
-+                var _raw = variable_struct_get(arg0.classes, _ck[k]);
-+                
-+                if (!is_struct(_raw))
-+                    continue;
-+                
-+                // the key the entry was kept under: a class ref is its class number once that class is known
-+                var _rid = ds_map_find_value(global.gnx_class_name_to_id, _ck[k]);
-+                var _rk = (_rid != undefined) ? string(_rid) : _ck[k];
-+                
-+                if (variable_struct_exists(_out.classes, _rk))
-+                    gnx_seat_hs_extras(_raw, variable_struct_get(_out.classes, _rk), arg2, arg3);
-+            }
-+        }
-+    }
++        gnx_seat_hs_cmap_extras(arg0, _out, arg2, arg3);
 +    
-+    // || = or: fixed needs its idle and loop tables, as a cell's
-+    if (_mode == "fixed" && (!variable_struct_exists(_out, "phase_1") || !variable_struct_exists(_out, "phase_2")))
-+    {
-+        gnx_report_mod_error(arg1 + ": mode fixed needs phase_1 (idle) and phase_2 (loop)");
++    if (!gnx_seat_hs_complete(_out, arg1))
 +        return undefined;
-+    }
-+    
-+    // class_map needs a default entry or at least one class entry
-+    if (_mode == "class_map" && !variable_struct_exists(_out, "default") && (!variable_struct_exists(_out, "classes") || array_length(variable_struct_get_names(_out.classes)) == 0))
-+    {
-+        gnx_report_mod_error(arg1 + ": mode class_map needs \"default\" or \"classes\"");
-+        return undefined;
-+    }
 +    
 +    // the strips against the frames the cell plays (base_body "big": her start table, phase_0, is drawn too)
 +    gnx_frames_check_strips({ human_spr: arg0, physical: { max_mon_num: 0 } }, arg5, arg2, arg4, false, "big");
 +    return _out;
++}
++
++// gnx_seat_hs_parse: the mode of seat human_spr arg0 (arg1 = where it is): "fixed" or "class_map", "" after a mod
++// error (no object, or another mode: base+class draws the game's body, for one cell)
++function gnx_seat_hs_mode(arg0, arg1)
++{
++    // ! = not: no object
++    if (!is_struct(arg0))
++    {
++        gnx_report_mod_error(arg1 + " must be an object like { \"mode\": \"fixed\", \"phase_1\": {...}, \"phase_2\": {...} }");
++        return "";
++    }
++    
++    // ? : its mode as text, else none
++    var _mode = variable_struct_exists(arg0, "mode") ? string(arg0.mode) : "";
++    
++    if (_mode != "fixed" && _mode != "class_map")
++    {
++        gnx_report_mod_error(arg1 + ": mode must be \"fixed\" or \"class_map\" (it is \"" + _mode + "\")");
++        return "";
++    }
++    
++    return _mode;
++}
++
++// gnx_seat_hs_parse, class_map: the seat phases of the default entry and of every class entry of JSON block arg0 into
++// read block arg1 (gnx_seat_hs_extras), each class entry under the key it was kept with (its class number once known)
++function gnx_seat_hs_cmap_extras(arg0, arg1, arg2, arg3)
++{
++    // variable_struct_get(.., "default"): default is a GML keyword, so it cannot be written as .default
++    if (variable_struct_exists(arg0, "default") && is_struct(variable_struct_get(arg0, "default")) && variable_struct_exists(arg1, "default"))
++        gnx_seat_hs_extras(variable_struct_get(arg0, "default"), variable_struct_get(arg1, "default"), arg2, arg3);
++    
++    if (!variable_struct_exists(arg0, "classes") || !is_struct(arg0.classes) || !variable_struct_exists(arg1, "classes"))
++        exit;
++    
++    var _ck = variable_struct_get_names(arg0.classes);
++    
++    for (var k = 0; k < array_length(_ck); k++)
++    {
++        var _raw = variable_struct_get(arg0.classes, _ck[k]);
++        
++        if (!is_struct(_raw))
++            continue;
++        
++        var _rid = ds_map_find_value(global.gnx_class_name_to_id, _ck[k]);
++        var _rk = (_rid != undefined) ? string(_rid) : _ck[k];
++        
++        if (variable_struct_exists(arg1.classes, _rk))
++            gnx_seat_hs_extras(_raw, variable_struct_get(arg1.classes, _rk), arg2, arg3);
++    }
++}
++
++// gnx_seat_hs_parse: true when read seat human_spr arg0 has what its mode needs (fixed: phase_1 and phase_2, as a
++// cell's; class_map: a default entry or at least one class entry), else a mod error (arg1 = where it is) and false
++function gnx_seat_hs_complete(arg0, arg1)
++{
++    if (arg0.mode == "fixed" && (!variable_struct_exists(arg0, "phase_1") || !variable_struct_exists(arg0, "phase_2")))
++    {
++        gnx_report_mod_error(arg1 + ": mode fixed needs phase_1 (idle) and phase_2 (loop)");
++        return false;
++    }
++    
++    if (arg0.mode == "class_map" && !variable_struct_exists(arg0, "default") && (!variable_struct_exists(arg0, "classes") || array_length(variable_struct_get_names(arg0.classes)) == 0))
++    {
++        gnx_report_mod_error(arg1 + ": mode class_map needs \"default\" or \"classes\"");
++        return false;
++    }
++    
++    return true;
 +}
 +
 +
@@ -27526,7 +27512,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14731 @@
+@@ -0,0 +1,14770 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -32649,6 +32635,45 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +        return "none";
 +
 +    return _r.key + ":" + (variable_struct_exists(_r.tb, "id") ? string(_r.tb.id) : "?");
++}
++
++// the struct keys of a parsed human_spr block arg0, sorted: a table (has spr_array) by its name, any other struct as
++// name{its keys}; values that are no struct are left out
++function gnx_scn_hs_keys(arg0)
++{
++    var _n = variable_struct_get_names(arg0);
++    array_sort(_n, true);
++    var _out = "";
++
++    for (var i = 0; i < array_length(_n); i++)
++    {
++        var _v = variable_struct_get(arg0, _n[i]);
++
++        if (!is_struct(_v))
++            continue;
++
++        _out += ((_out != "") ? " " : "") + (variable_struct_exists(_v, "spr_array") ? _n[i] : (_n[i] + "{" + gnx_scn_hs_keys(_v) + "}"));
++    }
++
++    return _out;
++}
++
++// scenario seat_hs_parse: gnx_seat_hs_parse(arg0) as "mode=<m> body=<b> <keys>" ("undefined" after a mod error),
++// then each mod error it reported, joined with " | " (taken off global.gnx_mod_errors again)
++function gnx_scn_seat_hs(arg0)
++{
++    if (!variable_global_exists("gnx_mod_errors") || !is_array(global.gnx_mod_errors))
++        global.gnx_mod_errors = [];
++
++    var _n0 = array_length(global.gnx_mod_errors);
++    var _r = gnx_seat_hs_parse(arg0, "SEAT", {}, "", [2, 2, 5, 5, 2], "SEAT CELL' seat '1");
++    var _out = is_struct(_r) ? ("mode=" + _r.mode + " body=" + _r.base_body + " " + gnx_scn_hs_keys(_r)) : "undefined";
++
++    for (var i = _n0; i < array_length(global.gnx_mod_errors); i++)
++        _out += " | " + global.gnx_mod_errors[i];
++
++    array_resize(global.gnx_mod_errors, _n0);
++    return _out;
 +}
 +
 +// GNX-EVENT, for {"until_fn"}: where a floating pop-up (gnx_text_pop_up_create) with text arg0 started: "cell" at the
@@ -79976,7 +80001,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                  if (_data.slot_data.slot_type == UnknownEnum.Value_2 && _data.slot_data.base_type == UnknownEnum.Value_5)
                      spr_base = spr_tent_back_full;
                  
-@@ -408,30 +680,154 @@
+@@ -408,30 +680,153 @@
                      global.slot_x[slot_data.slot_floor] += _diff;
                  }
                  
@@ -80087,9 +80112,8 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
 +                }
                  slot_data = _data.slot_data;
 +
-+                // GNX-SEATS (1.5.3.5): a captive held from one of its seats when the game was saved goes back to it
-+                if (variable_struct_exists(_data, "gnx_seat_held"))
-+                    gnx_seat_load_held(_data.gnx_seat_held);
++                // GNX-SEATS (1.5.3.5): a captive held from one of its seats when the game was saved is back in it already
++                // (gnx_seats_migrate_cell in scr_patch_update_pre)
 +
 +                // GNX-SEATS: the seats' monster overlays are set again by their monsters (sprite numbers of this boot)
 +                gnx_seat_load_fix();
@@ -80142,7 +80166,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
              }
          }
          
-@@ -467,37 +863,63 @@
+@@ -467,37 +862,63 @@
                  var _old_slot_id = mon_data.slot_id;
                  mon_data = _data.mon_data;
                  mon_data.slot_id = _old_slot_id;
@@ -80219,7 +80243,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
                              break;
                          
                          case UnknownEnum.Value_8:
-@@ -554,20 +976,94 @@
+@@ -554,20 +975,94 @@
                      case UnknownEnum.Value_10:
                          sprite_index = spr_patrol;
                          spr_unit = scr_set_patrol_spr_data(_old_slot_id.unit_data);
@@ -80315,7 +80339,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.unit_list);
          _num = array_length(_global.unit_list);
          
-@@ -585,7 +1081,22 @@
+@@ -585,7 +1080,22 @@
          
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row, _global.back_row[i]);
@@ -80339,7 +80363,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          ds_list_clear(global.new_button_list);
          _num = array_length(_global.new_button_list);
          
-@@ -606,11 +1117,21 @@
+@@ -606,11 +1116,21 @@
          
          ds_list_clear(global.quest_list);
          _num = array_length(_global.quest_list);
@@ -80362,7 +80386,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          }
          
          for (var i = 0; i < ds_list_size(global.quest_list); i++)
-@@ -634,7 +1155,12 @@
+@@ -634,7 +1154,12 @@
          _num = array_length(_global.noti_list);
          
          for (var i = 0; i < _num; i++)
@@ -80375,7 +80399,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
          
          ds_list_clear(global.new_guide_list);
          _num = array_length(_global.new_guide_list);
-@@ -654,8 +1180,485 @@
+@@ -654,8 +1179,485 @@
          for (var i = 0; i < _num; i++)
              ds_list_add(global.back_row_save, _global.back_row_save[i]);
          
@@ -80861,7 +80885,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      }
      
      return _load;
-@@ -663,6 +1666,7 @@
+@@ -663,6 +1665,7 @@
  
  function scr_delete_save(arg0)
  {
@@ -80869,7 +80893,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
      var _load_type;
      
      switch (arg0)
-@@ -682,33 +1686,25 @@
+@@ -682,33 +1685,25 @@
          case 3:
              _load_type = "save_file_3.json";
              break;
@@ -80914,7 +80938,7 @@ diff -uN gml_138/gml_GlobalScript_s_save_load.gml gml/gml_GlobalScript_s_save_lo
  }
  
  enum UnknownEnum
-@@ -733,3 +1729,120 @@
+@@ -733,3 +1728,120 @@
      Value_40 = 40,
      Value_52 = 52
  }
