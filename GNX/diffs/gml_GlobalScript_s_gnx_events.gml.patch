@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_events.gml
 +++ gml/gml_GlobalScript_s_gnx_events.gml
-@@ -0,0 +1,1340 @@
+@@ -0,0 +1,1342 @@
 +// GNX: event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify
 +// Emit an event with gnx_emit(name, source, payload)
 +// Listeners subscribed to that name run in order (priority, then subscription order).
@@ -184,53 +184,55 @@
 +
 +    for (var _ki = 1; _ki < array_length(_keys); _ki++)
 +    {
-+        var _key = _keys[_ki];
++        var _st = gnx_events_path_step(_cur, _keys[_ki], _inst);
 +
-+        if (_inst)
-+        {
-+            _inst = false;
-+
-+            if (is_string(_cur) || is_array(_cur) || is_undefined(_cur))
-+                return false;
-+
-+            _cur = gnx_events_source_var(_cur, _key);
-+
-+            if (is_undefined(_cur))
-+                return false;
-+        }
-+        else if (is_struct(_cur))
-+        {
-+            if (!variable_struct_exists(_cur, _key))
-+                return false;
-+
-+            _cur = variable_struct_get(_cur, _key);
-+        }
-+        else if (is_array(_cur))
-+        {
-+            var _ix = gnx_json_num(_key, -1);
-+
-+            if (_ix < 0 || _ix != floor(_ix) || _ix >= array_length(_cur))
-+                return false;
-+
-+            _cur = _cur[_ix];
-+        }
-+        else
-+        {
++        if (!_st[0])
 +            return false;
-+        }
++
++        _cur = _st[1];
++        _inst = false;
 +    }
 +
-+    // same kind only
-+    // maybe replace with atoi/sprintf if we want to support non conforming code...
-+    var _want = arg0.value;
++    return gnx_events_same_value(_cur, arg0.value);
++}
 +
-+    if (is_string(_cur) || is_string(_want))
-+        return is_string(_cur) && is_string(_want) && _cur == _want;
++// gnx_cond_event_equals: one step of a path from value arg0 by key arg1 (arg2 = arg0 is an instance, its first step
++// a variable of it): [true, the value there], or [false] for a gone instance, a missing field or a bad index
++function gnx_events_path_step(arg0, arg1, arg2)
++{
++    if (arg2)
++    {
++        if (is_string(arg0) || is_array(arg0) || is_undefined(arg0))
++            return [false];
 +
-+    if (is_numeric(_cur) && is_numeric(_want))
-+        return _cur == _want;
++        var _v = gnx_events_source_var(arg0, arg1);
++        return is_undefined(_v) ? [false] : [true, _v];
++    }
 +
-+    return false;
++    if (is_struct(arg0))
++        return variable_struct_exists(arg0, arg1) ? [true, variable_struct_get(arg0, arg1)] : [false];
++
++    if (is_array(arg0))
++    {
++        var _ix = gnx_json_num(arg1, -1);
++
++        if (_ix < 0 || _ix != floor(_ix) || _ix >= array_length(arg0))
++            return [false];
++
++        return [true, arg0[_ix]];
++    }
++
++    return [false];
++}
++
++// gnx_cond_event_equals: value arg0 found at the path equals the condition's value arg1, same kind only (text with
++// text, a number with a number)
++function gnx_events_same_value(arg0, arg1)
++{
++    if (is_string(arg0) || is_string(arg1))
++        return is_string(arg0) && is_string(arg1) && arg0 == arg1;
++
++    return is_numeric(arg0) && is_numeric(arg1) && arg0 == arg1;
 +}
 +
 +

@@ -12,8 +12,8 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 289 | 8640 |
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 210 | 7892 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 109 | 3182 |
-| `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 39 | 1341 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 692 | 14797 |
+| `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 41 | 1343 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 693 | 14822 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 79 | 2122 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3700 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
@@ -398,6 +398,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_events_mon` | `s_gnx_events.gml` |
 | `gnx_events_mon_anchor` | `s_gnx_events.gml` |
 | `gnx_events_path_root_ok` | `s_gnx_events.gml` |
+| `gnx_events_path_step` | `s_gnx_events.gml` |
 | `gnx_events_phase_names` | `s_gnx_events.gml` |
 | `gnx_events_quest_trigger_listener` | `s_gnx_events.gml` |
 | `gnx_events_quest_trigger_subscribe` | `s_gnx_events.gml` |
@@ -407,6 +408,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_events_resolve_event_equals` | `s_gnx_events.gml` |
 | `gnx_events_resolve_one_of` | `s_gnx_events.gml` |
 | `gnx_events_resolve_side_effect` | `s_gnx_events.gml` |
+| `gnx_events_same_value` | `s_gnx_events.gml` |
 | `gnx_events_se_mood` | `s_gnx_events.gml` |
 | `gnx_events_se_pop_up` | `s_gnx_events.gml` |
 | `gnx_events_source_var` | `s_gnx_events.gml` |
@@ -1098,6 +1100,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_end_day` | `s_gnx_harness.gml` |
 | `gnx_scn_entrances` | `s_gnx_harness.gml` |
 | `gnx_scn_entry_pixel` | `s_gnx_harness.gml` |
+| `gnx_scn_ev_eq` | `s_gnx_harness.gml` |
 | `gnx_scn_father_kept` | `s_gnx_harness.gml` |
 | `gnx_scn_file_exists` | `s_gnx_harness.gml` |
 | `gnx_scn_first_cell` | `s_gnx_harness.gml` |
