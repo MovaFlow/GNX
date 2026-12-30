@@ -15107,7 +15107,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_content.gml
 --- gml_138/gml_GlobalScript_s_gnx_content.gml
 +++ gml/gml_GlobalScript_s_gnx_content.gml
-@@ -0,0 +1,7891 @@
+@@ -0,0 +1,7831 @@
 +// GNX: content registries: class/cell loading and resolving, hashes, JSON readers, unlocks
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -18003,128 +18003,68 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 +// the optional physical.* fields copied onto the cell (part of scr_gnx_register_cell)
 +function gnx_cell_parse_physical_opts(_base_dir, _cell, _cp, _h, _phys, _sprites_dict)
 +{
-+    if (variable_struct_exists(_phys, "milk_step"))
-+        _cp.milk_step = _phys.milk_step;
-+    
-+    if (variable_struct_exists(_phys, "drink_num"))
-+        _cp.drink_num = _phys.drink_num;
-+    
-+    if (variable_struct_exists(_phys, "mon_index"))
-+        _cp.mon_index = _phys.mon_index;
-+    
++    // plain fields, copied as they are
++    var _plain = ["milk_step", "drink_num", "mon_index", "anim_struct_overrides", "visual", "sp_place_init", "set_timer", "mon_placements", "slot_range", "slot_h", "candle_index", "milk_num", "clone_wait", "bar_glow_rep", "extra_spawn_part", "dirt_fix_inc", "death_fix_inc", "del_item_type"];
++
++    for (var i = 0; i < array_length(_plain); i++)
++    {
++        if (variable_struct_exists(_phys, _plain[i]))
++            variable_struct_set(_cp, _plain[i], variable_struct_get(_phys, _plain[i]));
++    }
++
 +    if (variable_struct_exists(_phys, "blink_spr"))
 +        _cp.blink_spr = gnx_resolve_layer_sprite(_phys.blink_spr, _sprites_dict, _base_dir);
-+    
-+    if (variable_struct_exists(_phys, "anim_struct_overrides"))
-+        _cp.anim_struct_overrides = _phys.anim_struct_overrides;
-+    
-+    if (variable_struct_exists(_phys, "visual"))
-+        _cp.visual = _phys.visual;
 +    
 +    if (variable_struct_exists(_phys, "slot_front"))
 +        _cp.slot_front = gnx_resolve_layer_sprite(_phys.slot_front, _sprites_dict, _base_dir);
 +    
-+    if (variable_struct_exists(_phys, "sp_place_init"))
-+        _cp.sp_place_init = _phys.sp_place_init;
-+    
 +    if (variable_struct_exists(_phys, "mon_positions"))
 +        _cell.gnx_mon_positions = _phys.mon_positions;
-+    
-+    if (variable_struct_exists(_phys, "set_timer"))
-+        _cp.set_timer = _phys.set_timer;
-+    
-+    if (variable_struct_exists(_phys, "mon_placements"))
-+        _cp.mon_placements = _phys.mon_placements;
-+    
-+    if (variable_struct_exists(_phys, "slot_range"))
-+        _cp.slot_range = _phys.slot_range;
-+    
-+    if (variable_struct_exists(_phys, "slot_h"))
-+        _cp.slot_h = _phys.slot_h;
 +    
 +    if (variable_struct_exists(_phys, "scr_slot_step"))
 +        _cp.scr_slot_step = asset_get_index(_phys.scr_slot_step);
 +    
 +    if (variable_struct_exists(_phys, "scr_slot_base"))
 +        _cp.scr_slot_base = asset_get_index(_phys.scr_slot_base);
-+    
-+    if (variable_struct_exists(_phys, "candle_index"))
-+        _cp.candle_index = _phys.candle_index;
-+    
-+    if (variable_struct_exists(_phys, "milk_num"))
-+        _cp.milk_num = _phys.milk_num;
-+    
-+    if (variable_struct_exists(_phys, "clone_wait"))
-+        _cp.clone_wait = _phys.clone_wait;
-+    
-+    if (variable_struct_exists(_phys, "bar_glow_rep"))
-+        _cp.bar_glow_rep = _phys.bar_glow_rep;
-+    
-+    if (variable_struct_exists(_phys, "extra_spawn_part"))
-+        _cp.extra_spawn_part = _phys.extra_spawn_part;
-+    
-+    if (variable_struct_exists(_phys, "dirt_fix_inc"))
-+        _cp.dirt_fix_inc = _phys.dirt_fix_inc;
-+    
-+    if (variable_struct_exists(_phys, "death_fix_inc"))
-+        _cp.death_fix_inc = _phys.death_fix_inc;
-+    
-+    if (variable_struct_exists(_phys, "del_item_type"))
-+        _cp.del_item_type = _phys.del_item_type;
 +
 +    gnx_cell_parse_remove(_phys, _cp);  // F57
 +    gnx_cell_parse_join(_phys, _cp, string(_h));  // F58
 +    
 +    if (variable_struct_exists(_phys, "required_class"))
 +    {
-+        _cp.required_class = _phys.required_class;
-+        
-+        if (is_array(_cp.required_class))
++        var _rc = _phys.required_class;
++
++        if (is_array(_rc))
 +        {
-+            var _rc = _cp.required_class;
-+            var _rc_len = array_length(_rc);
 +            var _rc_out = [];
-+            var _ri = 0;
-+            
-+            repeat (_rc_len)
-+            {
-+                var _rv = _rc[_ri];
-+                // POPRAWKA: liczba = gotowe ID klasy, nie szukamy jej jako nazwy (falszywe ostrzezenie "not found")
-+                var _rm = is_numeric(_rv) ? _rv : ds_map_find_value(global.gnx_class_name_to_id, _rv);
-+                
-+                if (_rm != undefined)
-+                {
-+                    array_push(_rc_out, real(_rm));
-+                }
-+                else
-+                {
-+                    array_push(_rc_out, _rv);
-+                    var _wlog = gnx_log_open();
-+                    gnx_log_write(_wlog, "[GNX-WARN] cell h=" + string(_h) + " required_class ref '" + string(_rv) + "' not found. Check: folder name + class name must match exactly (case-sensitive).\n");
-+                    gnx_log_close(_wlog);
-+                }
-+                
-+                _ri++;
-+            }
-+            
++
++            for (var j = 0; j < array_length(_rc); j++)
++                array_push(_rc_out, gnx_cell_class_ref(_rc[j], _h));
++
 +            _cp.required_class = _rc_out;
 +        }
 +        else
 +        {
-+            var _rm = is_numeric(_cp.required_class) ? _cp.required_class : ds_map_find_value(global.gnx_class_name_to_id, _cp.required_class);
-+            
-+            if (_rm != undefined)
-+            {
-+                _cp.required_class = real(_rm);
-+            }
-+            else
-+            {
-+                var _wlog = gnx_log_open();
-+                gnx_log_write(_wlog, "[GNX-WARN] cell h=" + string(_h) + " required_class ref '" + string(_cp.required_class) + "' not found. Check: folder name + class name must match exactly (case-sensitive).\n");
-+                gnx_log_close(_wlog);
-+            }
++            _cp.required_class = gnx_cell_class_ref(_rc, _h);
 +        }
 +    }
++}
++
++
++// a required_class entry arg0 of cell arg1 as a class id: a number is one already, a name is looked up; an unknown name
++// is kept as it is, with a warning in the log
++function gnx_cell_class_ref(arg0, arg1)
++{
++    // POPRAWKA: liczba = gotowe ID klasy, nie szukamy jej jako nazwy (falszywe ostrzezenie "not found")
++    var _rm = is_numeric(arg0) ? arg0 : ds_map_find_value(global.gnx_class_name_to_id, arg0);
++
++    if (_rm != undefined)
++        return real(_rm);
++
++    var _wlog = gnx_log_open();
++    gnx_log_write(_wlog, "[GNX-WARN] cell h=" + string(arg1) + " required_class ref '" + string(arg0) + "' not found. Check: folder name + class name must match exactly (case-sensitive).\n");
++    gnx_log_close(_wlog);
++    return arg0;
 +}
 +
 +
@@ -27529,7 +27469,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14902 @@
+@@ -0,0 +1,14934 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -32675,6 +32615,38 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    return _out;
 +}
 +
++// scenario physical_opts: what gnx_cell_parse_physical_opts copies from physical JSON arg0 onto an empty registry
++// physical (gnx_scn_sorted_text) and an empty cell (cell{...}), warn=N for its required_class log warnings, then its
++// mod errors joined with " | " (taken off again)
++function gnx_scn_phys_opts(arg0)
++{
++    if (!variable_global_exists("gnx_mod_errors") || !is_array(global.gnx_mod_errors))
++        global.gnx_mod_errors = [];
++
++    var _n0 = array_length(global.gnx_mod_errors);
++    var _cp = {};
++    var _cell = {};
++    gnx_log_open();
++    var _l0 = string_length(global.gnx_log_buf);
++    gnx_cell_parse_physical_opts("", _cell, _cp, 7, arg0, {});
++    var _warn = string_count("required_class ref", string_delete(global.gnx_log_buf, 1, _l0));
++    var _ak = ["blink_spr", "slot_front", "scr_slot_step", "scr_slot_base"];
++
++    // an asset found by name shows as @name (asset numbers move between game builds)
++    for (var a = 0; a < array_length(_ak); a++)
++    {
++        if (variable_struct_exists(_cp, _ak[a]) && is_string(variable_struct_get(arg0, _ak[a])) && variable_struct_get(_cp, _ak[a]) != -1 && variable_struct_get(_cp, _ak[a]) == asset_get_index(variable_struct_get(arg0, _ak[a])))
++            variable_struct_set(_cp, _ak[a], "@" + variable_struct_get(arg0, _ak[a]));
++    }
++
++    var _out = gnx_scn_sorted_text(_cp) + " cell{" + gnx_scn_sorted_text(_cell) + "}" + ((_warn > 0) ? (" warn=" + string(_warn)) : "");
++
++    for (var i = _n0; i < array_length(global.gnx_mod_errors); i++)
++        _out += " | " + global.gnx_mod_errors[i];
++
++    array_resize(global.gnx_mod_errors, _n0);
++    return _out;
++}
 +// scenario loop_merge_hspr: gnx_loop_merge_hspr(arg0, arg1, "W", arg2 solo) as gnx_scn_sorted_text of the result
 +// ("undefined" after a mod error), then each mod error it reported, joined with " | " (taken off global.gnx_mod_errors)
 +function gnx_scn_loop_merge(arg0, arg1, arg2)

@@ -10,10 +10,10 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 |---|---|---|---|
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 73 | 2434 |
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 291 | 8659 |
-| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 210 | 7892 |
+| `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 211 | 7832 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 111 | 3178 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 41 | 1343 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 696 | 14903 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 697 | 14935 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 79 | 2122 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3701 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
@@ -189,6 +189,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cell_bonus_mul` | `s_gnx_content.gml` |
 | `gnx_cell_bonus_resolve` | `s_gnx_content.gml` |
 | `gnx_cell_built` | `s_gnx_quests.gml` |
+| `gnx_cell_class_ref` | `s_gnx_content.gml` |
 | `gnx_cell_core_state_events` | `s_gnx_content.gml` |
 | `gnx_cell_disabled` | `s_gnx_mods.gml` |
 | `gnx_cell_draw_mon_layer` | `s_gnx_draw.gml` |
@@ -1298,6 +1299,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_patrol_walk` | `s_gnx_harness.gml` |
 | `gnx_scn_patrollers` | `s_gnx_harness.gml` |
 | `gnx_scn_payout` | `s_gnx_harness.gml` |
+| `gnx_scn_phys_opts` | `s_gnx_harness.gml` |
 | `gnx_scn_pl_speed` | `s_gnx_harness.gml` |
 | `gnx_scn_place_body_h` | `s_gnx_harness.gml` |
 | `gnx_scn_place_in` | `s_gnx_harness.gml` |
