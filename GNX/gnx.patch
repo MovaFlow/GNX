@@ -27469,7 +27469,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14934 @@
+@@ -0,0 +1,14993 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -31939,6 +31939,65 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    }
 +
 +    return _n;
++}
++
++
++// scenario watchdog_cases: the log lines scr_gnx_watchdog writes (joined " / ", the monster's id as M, its cell's as S)
++// and its repairs, after a broken state arg0 is made on the first monster at work in a cell (mon_state 1 with art):
++// "clean" nothing, "art" no draw script, "art_idle" that while not at work (state 2), "orphan" visible with no cell,
++// "orphan_hidden" that while hidden, "htype" / "htype_neg" a bad spr_data.h_type,
++// "slot" its cell's anim_struct gone, "art_noanim" no draw script in a cell with no anim_struct, "detach" no draw
++// script, visible, and its cell's unit gone (last: the monster leaves).
++// Every state but detach is put back after the run.
++function gnx_scn_watchdog_case(arg0)
++{
++    var _m = noone;
++
++    with (obj_mon)
++    {
++        if (_m == noone && variable_instance_exists(id, "mon_data") && is_struct(mon_data) && mon_data.mon_state == 1 && mon_data.slot_id != -1 && instance_exists(mon_data.slot_id) && is_struct(mon_data.slot_id.unit_data) && mon_data.slot_id.slot_data.anim_struct != -1)
++            _m = id;
++    }
++
++    if (_m == noone)
++        return "no monster at work";
++
++    var _s = _m.mon_data.slot_id;
++    var _keep = undefined;
++
++    switch (arg0)
++    {
++        case "art": _m.scr_mon_draw = -1; break;
++        case "art_idle": _keep = _m.scr_mon_draw; _m.scr_mon_draw = -1; _m.mon_data.mon_state = 2; break;
++        case "orphan_hidden": _keep = _m.visible; _m.visible = false; _m.mon_data.slot_id = -1; break;
++        case "orphan": _keep = _m.visible; _m.visible = true; _m.mon_data.slot_id = -1; break;
++        case "htype": _keep = _m.mon_data.spr_data.h_type; _m.mon_data.spr_data.h_type = "x"; break;
++        case "htype_neg": _keep = _m.mon_data.spr_data.h_type; _m.mon_data.spr_data.h_type = -3; break;
++        case "slot": _keep = _s.slot_data.anim_struct; _s.slot_data.anim_struct = -1; break;
++        case "art_noanim": _keep = [_m.scr_mon_draw, _s.slot_data.anim_struct]; _m.scr_mon_draw = -1; _s.slot_data.anim_struct = -1; break;
++        case "detach": _keep = _s.unit_data; _m.scr_mon_draw = -1; _m.visible = true; _s.unit_data = -1; break;
++    }
++
++    gnx_log_open();
++    var _l0 = string_length(global.gnx_log_buf);
++    var _r0 = variable_global_exists("gnx_watchdog_repairs") ? global.gnx_watchdog_repairs : 0;
++    scr_gnx_watchdog();
++    var _out = string_replace_all(string_delete(global.gnx_log_buf, 1, _l0), chr(10), " / ");
++    _out = string_replace_all(string_replace_all(_out, string(_s), "S"), string(_m), "M");
++    _out += " repairs=" + string(global.gnx_watchdog_repairs - _r0);
++
++    switch (arg0)
++    {
++        case "art": _out += " drawn=" + string(_m.scr_mon_draw != -1); break;
++        case "art_idle": _m.scr_mon_draw = _keep; _m.mon_data.mon_state = 1; break;
++        case "orphan": case "orphan_hidden": _m.visible = _keep; _m.mon_data.slot_id = _s; break;
++        case "htype": case "htype_neg": _m.mon_data.spr_data.h_type = _keep; break;
++        case "slot": _s.slot_data.anim_struct = _keep; break;
++        case "art_noanim": _m.scr_mon_draw = _keep[0]; _s.slot_data.anim_struct = _keep[1]; break;
++        case "detach": _out += " in_cell=" + string(instance_exists(_m) && _m.mon_data.slot_id == _s); _s.unit_data = _keep; break;
++    }
++
++    return _out;
 +}
 +
 +
@@ -65822,7 +65881,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_travel.gml gml/gml_GlobalScript_s_gnx_tr
 diff -uN gml_138/gml_GlobalScript_s_gnx_util.gml gml/gml_GlobalScript_s_gnx_util.gml
 --- gml_138/gml_GlobalScript_s_gnx_util.gml
 +++ gml/gml_GlobalScript_s_gnx_util.gml
-@@ -0,0 +1,655 @@
+@@ -0,0 +1,637 @@
 +// GNX: logging and small shared helpers
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -66190,102 +66249,84 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_util.gml gml/gml_GlobalScript_s_gnx_util
 +
 +function scr_gnx_watchdog()
 +{
-+    var _f = -1;
 +    gnx_worker_release_loaded();  // F76: a worker loaded inside a cell is no scene monster to repair
 +    
 +    with (obj_mon)
 +    {
-+        if (!variable_struct_exists(self, "mon_data"))
-+            continue;
-+        
-+        if (!is_struct(mon_data))
-+            continue;
-+        
-+        if (!variable_instance_exists(id, "scr_mon_draw") || scr_mon_draw == -1)
-+        {
-+            if (mon_data.mon_state != 1)
-+                continue;
-+            
-+            if (mon_data.slot_id != -1 && instance_exists(mon_data.slot_id) && is_struct(mon_data.slot_id.unit_data) && variable_struct_exists(mon_data.slot_id, "slot_data") && mon_data.slot_id.slot_data.anim_struct != -1)
-+            {
-+                scr_set_mon_spr_data(mon_data.slot_id, -1);
-+                global.gnx_watchdog_repairs++;  // read by the harness
-+                
-+                if (_f == -1)
-+                    _f = gnx_log_open();
-+                
-+                gnx_log_write(_f, "[WATCHDOG] REPAIRED mon=" + string(id) + " slot=" + string(mon_data.slot_id) + " h=" + string(mon_data.slot_id.slot_data.h_type));
-+                gnx_log_writeln(_f);
-+            }
-+            else if (mon_data.slot_id != -1 && instance_exists(mon_data.slot_id) && !is_struct(mon_data.slot_id.unit_data))
-+            {
-+                if (_f == -1)
-+                    _f = gnx_log_open();
-+                
-+                gnx_log_write(_f, "[WATCHDOG] DETACH mon=" + string(id) + " slot=" + string(mon_data.slot_id) + " (no unit_data) state=" + string(mon_data.mon_state));
-+                gnx_log_writeln(_f);
-+                // POPRAWKA: usun z list celi i wyslij do drzwi (wczesniej zostawal niewidoczny potwor w stanie 1 bez celi)
-+                gnx_mon_release_from_slot();
-+                continue;
-+            }
-+        }
-+        
-+        if (visible && variable_struct_exists(mon_data, "slot_id"))
-+        {
-+            var _sid = mon_data.slot_id;
-+            
-+            if (_sid == -1 || !instance_exists(_sid))
-+            {
-+                if (_f == -1)
-+                    _f = gnx_log_open();
-+                
-+                gnx_log_write(_f, "[WATCHDOG] obj_mon id=" + string(id) + " visible but slot_id destroyed");
-+                gnx_log_writeln(_f);
-+            }
-+        }
-+        
-+        if (variable_struct_exists(mon_data, "spr_data") && is_struct(mon_data.spr_data) && variable_struct_exists(mon_data.spr_data, "h_type"))
-+        {
-+            var _ht = mon_data.spr_data.h_type;
-+            
-+            // POPRAWKA: is_numeric przepuszcza tez int64 (h_type celi z moda liczony przez gnx_hash_cell_id)
-+            if (!is_numeric(_ht) || _ht < 0)
-+            {
-+                if (_f == -1)
-+                    _f = gnx_log_open();
-+                
-+                gnx_log_write(_f, "[WATCHDOG] obj_mon id=" + string(id) + " spr_data.h_type invalid: " + string(_ht));
-+                gnx_log_writeln(_f);
-+            }
-+        }
++        if (variable_struct_exists(self, "mon_data") && is_struct(mon_data))
++            gnx_watchdog_mon();
 +    }
 +    
 +    with (obj_slot)
 +    {
-+        if (!variable_struct_exists(self, "slot_data"))
++        if (!variable_struct_exists(self, "slot_data") || !is_struct(slot_data) || !variable_struct_exists(slot_data, "h_type"))
 +            continue;
 +        
-+        if (!is_struct(slot_data))
-+            continue;
-+        
-+        if (!variable_struct_exists(slot_data, "h_type"))
-+            continue;
-+        
-+        if (is_struct(unit_data))
++        if (is_struct(unit_data) && !is_struct(slot_data.anim_struct))
++            gnx_watchdog_note("[WATCHDOG] obj_slot id=" + string(id) + " has unit but no anim_struct, h_type=" + string(slot_data.h_type));
++    }
++}
++
++
++// scr_gnx_watchdog: one line arg0 in the log
++function gnx_watchdog_note(arg0)
++{
++    var _f = gnx_log_open();
++    gnx_log_write(_f, arg0);
++    gnx_log_writeln(_f);
++    gnx_log_close(_f);
++}
++
++
++// scr_gnx_watchdog, in an obj_mon with a mon_data struct: its cell art, cell and spr_data.h_type checked. A monster
++// with no draw script that is not at work (mon_state 1) is left alone
++function gnx_watchdog_mon()
++{
++    if ((!variable_instance_exists(id, "scr_mon_draw") || scr_mon_draw == -1) && (mon_data.mon_state != 1 || gnx_watchdog_mon_art()))
++        return;
++    
++    if (visible && variable_struct_exists(mon_data, "slot_id") && (mon_data.slot_id == -1 || !instance_exists(mon_data.slot_id)))
++        gnx_watchdog_note("[WATCHDOG] obj_mon id=" + string(id) + " visible but slot_id destroyed");
++    
++    if (variable_struct_exists(mon_data, "spr_data") && is_struct(mon_data.spr_data) && variable_struct_exists(mon_data.spr_data, "h_type"))
++        gnx_watchdog_htype(mon_data.spr_data.h_type);
++}
++
++
++// gnx_watchdog_mon: a log line when the monster's spr_data.h_type arg0 is no cell type
++function gnx_watchdog_htype(arg0)
++{
++    // POPRAWKA: is_numeric przepuszcza tez int64 (h_type celi z moda liczony przez gnx_hash_cell_id)
++    if (!is_numeric(arg0) || arg0 < 0)
++        gnx_watchdog_note("[WATCHDOG] obj_mon id=" + string(id) + " spr_data.h_type invalid: " + string(arg0));
++}
++
++
++// gnx_watchdog_mon, for a monster at work (mon_state 1) with no draw script: art from its cell again, or out of a
++// cell that lost its unit (then true: nothing else to check)
++function gnx_watchdog_mon_art()
++{
++    var _s = mon_data.slot_id;
++    
++    if (_s == -1 || !instance_exists(_s))
++        return false;
++    
++    if (is_struct(_s.unit_data))
++    {
++        if (variable_struct_exists(_s, "slot_data") && _s.slot_data.anim_struct != -1)
 +        {
-+            if (!is_struct(slot_data.anim_struct))
-+            {
-+                if (_f == -1)
-+                    _f = gnx_log_open();
-+                
-+                gnx_log_write(_f, "[WATCHDOG] obj_slot id=" + string(id) + " has unit but no anim_struct, h_type=" + string(slot_data.h_type));
-+                gnx_log_writeln(_f);
-+            }
++            scr_set_mon_spr_data(_s, -1);
++            global.gnx_watchdog_repairs++;  // read by the harness
++            gnx_watchdog_note("[WATCHDOG] REPAIRED mon=" + string(id) + " slot=" + string(mon_data.slot_id) + " h=" + string(mon_data.slot_id.slot_data.h_type));
 +        }
++        
++        return false;
 +    }
 +    
-+    if (_f != -1)
-+        gnx_log_close(_f);
++    gnx_watchdog_note("[WATCHDOG] DETACH mon=" + string(id) + " slot=" + string(_s) + " (no unit_data) state=" + string(mon_data.mon_state));
++    // POPRAWKA: usun z list celi i wyslij do drzwi (wczesniej zostawal niewidoczny potwor w stanie 1 bez celi)
++    gnx_mon_release_from_slot();
++    return true;
 +}
 +
 +// ===== TEST EKONOMII (ECON PROBE) =====
