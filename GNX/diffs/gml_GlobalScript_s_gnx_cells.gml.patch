@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8652 @@
+@@ -0,0 +1,8674 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -6675,21 +6675,10 @@
 +/// the phase's table, its by_mon_type entry. Returns { tb: the table, key: its phase key } or undefined.
 +function gnx_seat_table(arg0, arg1, arg2, arg3)
 +{
-+    var _blk = arg0;
++    var _blk = gnx_seat_table_block(arg0, arg2);
 +    
-+    if (arg0.mode == "class_map")
-+    {
-+        // ? : her class's entry when there is one; variable_struct_get(.., "default"): default is a GML keyword
-+        var _e = (variable_struct_exists(arg0, "classes") && is_struct(arg0.classes)) ? variable_struct_get(arg0.classes, string(arg2.class)) : undefined;
-+        
-+        if (!is_struct(_e) && variable_struct_exists(arg0, "default"))
-+            _e = variable_struct_get(arg0, "default");
-+        
-+        if (!is_struct(_e))
-+            return undefined;
-+        
-+        _blk = gnx_cmap_pick(_e, arg2);
-+    }
++    if (_blk == undefined)
++        return undefined;
 +    
 +    var _keys = gnx_seat_phase_keys(arg1);
 +    
@@ -6700,41 +6689,74 @@
 +        if (!is_struct(_t))
 +            continue;
 +        
-+        // fixed: an entry for her class (by_class), and in it one for her monster (by_mon_type); != -1: a monster
-+        if (arg0.mode == "fixed" && variable_struct_exists(_t, "by_class") && is_struct(_t.by_class))
-+        {
-+            var _bc = variable_struct_get(_t.by_class, string(arg2.class));
-+            
-+            if (is_struct(_bc))
-+            {
-+                if (arg3 != -1 && variable_struct_exists(_bc, "by_mon_type") && is_struct(_bc.by_mon_type))
-+                {
-+                    var _bm = gnx_bmt_entry(_bc.by_mon_type, arg3);
-+                    
-+                    if (_bm != undefined && gnx_pair_usable(_bm))
-+                        return { tb: _bm, key: _keys[k] };
-+                }
-+                
-+                if (gnx_pair_usable(_bc))
-+                    return { tb: _bc, key: _keys[k] };
-+            }
-+        }
++        var _tb = (arg0.mode == "class_map") ? gnx_seat_table_cmap(_t, arg3) : gnx_seat_table_fixed(_t, arg2.class, arg3);
 +        
-+        // class_map: the phase's entry for her monster (by_mon_type)
-+        if (arg0.mode == "class_map" && arg3 != -1 && variable_struct_exists(_t, "by_mon_type") && is_struct(_t.by_mon_type))
-+        {
-+            var _bm2 = gnx_bmt_entry(_t.by_mon_type, arg3);
-+            
-+            if (_bm2 != undefined && gnx_pair_usable(_bm2))
-+                return { tb: _bm2, key: _keys[k] };
-+        }
-+        
-+        // || = or: a class_map table as it is; a fixed one only when a sprite of it loaded, else the next key
-+        if (arg0.mode == "class_map" || gnx_pair_usable(_t))
-+            return { tb: _t, key: _keys[k] };
++        // undefined: a fixed table whose sprites did not load, the next key
++        if (_tb != undefined)
++            return { tb: _tb, key: _keys[k] };
 +    }
 +    
 +    return undefined;
++}
++
++// gnx_seat_table: the block of phase tables in seat human_spr arg0 for captive arg1 (her unit data): the block
++// itself, or in a class_map one her class's entry (else default) and its leg entry for her leg pose (gnx_cmap_pick);
++// undefined when a class_map has no entry for her
++function gnx_seat_table_block(arg0, arg1)
++{
++    if (arg0.mode != "class_map")
++        return arg0;
++    
++    // ? : her class's entry when there is one; variable_struct_get(.., "default"): default is a GML keyword
++    var _e = (variable_struct_exists(arg0, "classes") && is_struct(arg0.classes)) ? variable_struct_get(arg0.classes, string(arg1.class)) : undefined;
++    
++    if (!is_struct(_e) && variable_struct_exists(arg0, "default"))
++        _e = variable_struct_get(arg0, "default");
++    
++    return is_struct(_e) ? gnx_cmap_pick(_e, arg1) : undefined;
++}
++
++// gnx_seat_table, fixed: phase table arg0 for a captive of class arg1 and monster type arg2 (-1 = none): its by_class
++// entry for her class, in that its by_mon_type entry for her monster, else the table; each only when its sprites
++// loaded (gnx_pair_usable). undefined when none of them did
++function gnx_seat_table_fixed(arg0, arg1, arg2)
++{
++    if (variable_struct_exists(arg0, "by_class") && is_struct(arg0.by_class))
++    {
++        var _bc = variable_struct_get(arg0.by_class, string(arg1));
++        
++        if (is_struct(_bc))
++        {
++            // != -1: a monster
++            if (arg2 != -1 && variable_struct_exists(_bc, "by_mon_type") && is_struct(_bc.by_mon_type))
++            {
++                var _bm = gnx_bmt_entry(_bc.by_mon_type, arg2);
++                
++                if (_bm != undefined && gnx_pair_usable(_bm))
++                    return _bm;
++            }
++            
++            if (gnx_pair_usable(_bc))
++                return _bc;
++        }
++    }
++    
++    return gnx_pair_usable(arg0) ? arg0 : undefined;
++}
++
++// gnx_seat_table, class_map: phase table arg0's by_mon_type entry for monster type arg1 (-1 = none) when its sprites
++// loaded, else the table as it is
++function gnx_seat_table_cmap(arg0, arg1)
++{
++    if (arg1 != -1 && variable_struct_exists(arg0, "by_mon_type") && is_struct(arg0.by_mon_type))
++    {
++        var _bm = gnx_bmt_entry(arg0.by_mon_type, arg1);
++        
++        if (_bm != undefined && gnx_pair_usable(_bm))
++            return _bm;
++    }
++    
++    return arg0;
 +}
 +
 +
