@@ -11,11 +11,11 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_art.gml` | monster art: the monster_art key (cell art sets, class and global swaps, world art) and the old sets' lookup helper | 73 | 2434 |
 | `s_gnx_cells.gml` | cell runtime: scene frames, intermissions, underground cells, monster places | 289 | 8640 |
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 210 | 7892 |
-| `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 109 | 3182 |
+| `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 111 | 3178 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 41 | 1343 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 693 | 14822 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 694 | 14871 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 79 | 2122 |
-| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3700 |
+| `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3701 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
 | `s_gnx_props.gml` | props.json: registration, effects, reactions, counters, menu groups | 62 | 2521 |
 | `s_gnx_quests.gml` | quests, triggers, dialogs, popups, rewards | 102 | 2652 |
@@ -295,6 +295,8 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_cli_has` | `s_gnx_util.gml` |
 | `gnx_cli_load` | `s_gnx_util.gml` |
 | `gnx_cli_value` | `s_gnx_util.gml` |
+| `gnx_clip_part` | `s_gnx_draw.gml` |
+| `gnx_clip_warn_once` | `s_gnx_draw.gml` |
 | `gnx_close_mod_confirm` | `s_gnx_mods.gml` |
 | `gnx_cmap_bc_get` | `s_gnx_cells.gml` |
 | `gnx_cmap_leg_key` | `s_gnx_cells.gml` |
@@ -1073,6 +1075,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_clear_notis` | `s_gnx_harness.gml` |
 | `gnx_scn_click` | `s_gnx_harness.gml` |
 | `gnx_scn_click_title` | `s_gnx_harness.gml` |
+| `gnx_scn_clip` | `s_gnx_harness.gml` |
 | `gnx_scn_close_cell_windows` | `s_gnx_harness.gml` |
 | `gnx_scn_close_textbox` | `s_gnx_harness.gml` |
 | `gnx_scn_cmap_has` | `s_gnx_harness.gml` |

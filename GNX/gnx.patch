@@ -22983,7 +22983,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_content.gml gml/gml_GlobalScript_s_gnx_c
 diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw.gml
 --- gml_138/gml_GlobalScript_s_gnx_draw.gml
 +++ gml/gml_GlobalScript_s_gnx_draw.gml
-@@ -0,0 +1,3181 @@
+@@ -0,0 +1,3177 @@
 +// GNX: draw wrappers (atlas-aware SprRefs), sprite helpers
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -23619,48 +23619,68 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +    // the clipping below works for upright sprites only (angle 0, y scale above 0)
 +    if (arg6 != 0 || arg5 <= 0)
 +    {
-+        // GNX-FIX: such a sprite is not drawn below the floor line; say so once per sprite instead of
-+        // leaving the part missing without a word
-+        if (!variable_global_exists("gnx_clip_warned") || !is_struct(global.gnx_clip_warned))
-+            global.gnx_clip_warned = {};
-+        
-+        // the key names the sprite: its id, or for an atlas sprite its first frame's place in the atlas
-+        var _ck = string(arg0);
-+        
-+        if (is_struct(arg0))
-+        {
-+            if (variable_struct_exists(arg0, "spr"))
-+                _ck = string(arg0.spr);
-+            else if (variable_struct_exists(arg0, "frames") && is_array(arg0.frames) && array_length(arg0.frames) > 0 && is_struct(arg0.frames[0]))
-+                _ck = "atlas@" + string(arg0.frames[0].atlas) + ":" + string(arg0.frames[0].x) + "," + string(arg0.frames[0].y);
-+            else
-+                _ck = "atlas";
-+        }
-+        
-+        if (!variable_struct_exists(global.gnx_clip_warned, _ck))
-+        {
-+            variable_struct_set(global.gnx_clip_warned, _ck, true);
-+            var _cl = gnx_log_open();
-+            gnx_log_write(_cl, "[GNX-UG] a sprite of an underground cell is rotated or flipped upside down (angle " + string(arg6) + ", y scale " + string(arg5) + "): its part below the floor line is not drawn\n");
-+            gnx_log_close(_cl);
-+        }
-+        
++        gnx_clip_warn_once(arg0, arg5, arg6);
 +        exit;
 +    }
 +
-+    var _src = arg0;
-+    var _sub = arg1;
-+    var _sx = 0;
-+    var _sy = 0;
-+    var _w, _h, _xo, _yo;
++    var _p = gnx_clip_part(arg0, arg1);
 +
++    if (_p == undefined)
++        exit;
++
++    var _top = arg3 - (_p.yo * arg5);
++    var _cut = max(0, ceil((global.gnx_clip_top - _top) / arg5));
++
++    // >= : the whole sprite lies above the clip line
++    if (_cut >= _p.h)
++        exit;
++
++    // the harness's clip spy (scenario draw_clip) records the part it draws
++    if (is_array(global.gnx_clip_spy))
++        array_push(global.gnx_clip_spy, [_p.src, _p.sub, _p.sx, _p.sy + _cut, _p.w, _p.h - _cut, arg2 - (_p.xo * arg4), _top + (_cut * arg5)]);
++    
++    draw_sprite_part_ext(_p.src, _p.sub, _p.sx, _p.sy + _cut, _p.w, _p.h - _cut, arg2 - (_p.xo * arg4), _top + (_cut * arg5), arg4, arg5, arg7, arg8);
++}
++
++// gnx_draw_sprite_clip: GNX-FIX: a rotated or upside-down sprite (arg0, y scale arg1, angle arg2) is not drawn below
++// the floor line; say so once per sprite instead of leaving the part missing without a word
++function gnx_clip_warn_once(arg0, arg1, arg2)
++{
++    if (!variable_global_exists("gnx_clip_warned") || !is_struct(global.gnx_clip_warned))
++        global.gnx_clip_warned = {};
++    
++    // the key names the sprite: its id, or for an atlas sprite its first frame's place in the atlas
++    var _ck = string(arg0);
++    
++    if (is_struct(arg0))
++    {
++        if (variable_struct_exists(arg0, "spr"))
++            _ck = string(arg0.spr);
++        else if (variable_struct_exists(arg0, "frames") && is_array(arg0.frames) && array_length(arg0.frames) > 0 && is_struct(arg0.frames[0]))
++            _ck = "atlas@" + string(arg0.frames[0].atlas) + ":" + string(arg0.frames[0].x) + "," + string(arg0.frames[0].y);
++        else
++            _ck = "atlas";
++    }
++    
++    if (variable_struct_exists(global.gnx_clip_warned, _ck))
++        exit;
++    
++    variable_struct_set(global.gnx_clip_warned, _ck, true);
++    var _cl = gnx_log_open();
++    gnx_log_write(_cl, "[GNX-UG] a sprite of an underground cell is rotated or flipped upside down (angle " + string(arg2) + ", y scale " + string(arg1) + "): its part below the floor line is not drawn\n");
++    gnx_log_close(_cl);
++}
++
++// gnx_draw_sprite_clip: what frame arg1 of sprite arg0 is drawn from: { src, sub, sx, sy, w, h, xo, yo } (an atlas
++// frame is a rectangle inside one big atlas sprite); undefined when there is nothing to draw
++function gnx_clip_part(arg0, arg1)
++{
 +    if (is_sprref(arg0) && arg0.kind != "legacy")
 +    {
-+        // atlas frame: a rectangle (_f.x, _f.y, _f.w, _f.h) inside one big atlas sprite
 +        var _n = array_length(arg0.frames);
 +
 +        if (_n == 0)
-+            exit;
++            return undefined;
 +
 +        var _i = floor(arg1) % _n;
 +
@@ -23670,43 +23690,19 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_draw.gml gml/gml_GlobalScript_s_gnx_draw
 +        var _f = arg0.frames[_i];
 +
 +        if (_f.w <= 0 || _f.h <= 0)
-+            exit;
++            return undefined;
 +
-+        _src = variable_struct_exists(arg0, "multi") ? arg0.atlas_sprites[_f.atlas] : arg0.atlas;
-+        _sub = 0;
-+        _sx = _f.x;
-+        _sy = _f.y;
-+        _w = _f.w;
-+        _h = _f.h;
-+        _xo = arg0.xo - _f.ox;
-+        _yo = arg0.yo - _f.oy;
-+    }
-+    else
-+    {
-+        if (is_sprref(arg0))
-+            _src = arg0.spr;
-+
-+        // ! = not, || = or: skip anything that is not an existing sprite
-+        if ((!is_real(_src) && !is_handle(_src)) || !sprite_exists(_src))
-+            exit;
-+
-+        _w = sprite_get_width(_src);
-+        _h = sprite_get_height(_src);
-+        _xo = sprite_get_xoffset(_src);
-+        _yo = sprite_get_yoffset(_src);
++        var _src = variable_struct_exists(arg0, "multi") ? arg0.atlas_sprites[_f.atlas] : arg0.atlas;
++        return sprite_exists(_src) ? { src: _src, sub: 0, sx: _f.x, sy: _f.y, w: _f.w, h: _f.h, xo: arg0.xo - _f.ox, yo: arg0.yo - _f.oy } : undefined;
 +    }
 +
-+    if (!sprite_exists(_src))
-+        exit;
++    var _s = is_sprref(arg0) ? arg0.spr : arg0;
 +
-+    var _top = arg3 - (_yo * arg5);
-+    var _cut = max(0, ceil((global.gnx_clip_top - _top) / arg5));
++    // ! = not, || = or: skip anything that is not an existing sprite
++    if ((!is_real(_s) && !is_handle(_s)) || !sprite_exists(_s))
++        return undefined;
 +
-+    // >= : the whole sprite lies above the clip line
-+    if (_cut >= _h)
-+        exit;
-+
-+    draw_sprite_part_ext(_src, _sub, _sx, _sy + _cut, _w, _h - _cut, arg2 - (_xo * arg4), _top + (_cut * arg5), arg4, arg5, arg7, arg8);
++    return { src: _s, sub: arg1, sx: 0, sy: 0, w: sprite_get_width(_s), h: sprite_get_height(_s), xo: sprite_get_xoffset(_s), yo: sprite_get_yoffset(_s) };
 +}
 +
 +
@@ -27514,7 +27510,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14821 @@
+@@ -0,0 +1,14870 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -32727,6 +32723,55 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +        _c.gnx_path = gnx_events_split_path(arg0);
 +
 +    return gnx_cond_event_equals(_c, _ctx) ? 1 : 0;
++}
++
++// scenario draw_clip: what gnx_draw_sprite_clip draws with the clip line at y arg7 for sprite arg0 (a game sprite's
++// name, or an atlas ref {kind, frames, atlas or atlas_sprites as game sprite names, xo, yo, multi?}), frame arg1, at
++// arg2 / arg3 with scale arg4 / arg5 and angle arg6: "<sprite> sub sx sy w h x y", "none" when nothing is drawn,
++// plus " warned" when it logged the rotated / upside-down note for that sprite
++function gnx_scn_clip(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
++{
++    var _s = arg0;
++
++    if (is_string(arg0))
++        _s = asset_get_index(arg0);
++    else if (is_struct(arg0))
++    {
++        _s = arg0;
++
++        if (variable_struct_exists(_s, "atlas") && is_string(_s.atlas))
++            _s.atlas = asset_get_index(_s.atlas);
++
++        if (variable_struct_exists(_s, "spr") && is_string(_s.spr))
++            _s.spr = asset_get_index(_s.spr);
++
++        if (variable_struct_exists(_s, "atlas_sprites"))
++        {
++            for (var i = 0; i < array_length(_s.atlas_sprites); i++)
++                _s.atlas_sprites[i] = asset_get_index(_s.atlas_sprites[i]);
++        }
++    }
++
++    global.gnx_clip_warned = {};
++    var _ct = variable_global_exists("gnx_clip_top") ? global.gnx_clip_top : 0;
++    global.gnx_clip_top = arg7;
++    global.gnx_clip_spy = [];
++    gnx_draw_sprite_clip(_s, arg1, arg2, arg3, arg4, arg5, arg6, 16777215, 1);
++    var _sp = global.gnx_clip_spy;
++    global.gnx_clip_spy = -1;
++    global.gnx_clip_top = _ct;
++    var _out = "none";
++
++    if (array_length(_sp) > 0)
++    {
++        var _a = _sp[0];
++        _out = sprite_get_name(_a[0]);
++
++        for (var i = 1; i < 8; i++)
++            _out += " " + string(_a[i]);
++    }
++
++    return _out + ((array_length(variable_struct_get_names(global.gnx_clip_warned)) > 0) ? " warned" : "");
 +}
 +
 +// GNX-EVENT, for {"until_fn"}: where a floating pop-up (gnx_text_pop_up_create) with text arg0 started: "cell" at the
@@ -44464,7 +44509,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_items.gml gml/gml_GlobalScript_s_gnx_ite
 diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods.gml
 --- gml_138/gml_GlobalScript_s_gnx_mods.gml
 +++ gml/gml_GlobalScript_s_gnx_mods.gml
-@@ -0,0 +1,3699 @@
+@@ -0,0 +1,3700 @@
 +// GNX: mod loading, per-mod state, mod menu, save mod records
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -46458,7 +46503,8 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_mods.gml gml/gml_GlobalScript_s_gnx_mods
 +
 +    global.gnx_vmouse = -1;    // scenario stand-in mouse {x, y, down, pressed} (gnx_mx/gnx_my/gnx_mb)
 +    global.gnx_ui_rects = -1;  // an array while a scenario's layout_check records what GNX UI draws
-+    global.gnx_draw_spy = -1;  // an array while a scenario probe records the sprites gnx_draw_sprite_ext draws
++    global.gnx_draw_spy = -1;
++    global.gnx_clip_spy = -1;  // an array while scenario draw_clip records what gnx_draw_sprite_clip draws  // an array while a scenario probe records the sprites gnx_draw_sprite_ext draws
 +    // GNX-UG: extra px of each floor's band (empty = all 0, as vanilla), whether any cell with
 +    // physical.underground is registered, the band sprite, and the clip line used below the floor
 +    global.gnx_floor_extra = [];
