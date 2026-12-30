@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_props.gml
 +++ gml/gml_GlobalScript_s_gnx_props.gml
-@@ -0,0 +1,2483 @@
+@@ -0,0 +1,2520 @@
 +// GNX: props.json: registration, effects, reactions, counters, menu groups
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -318,22 +318,12 @@
 +
 +function scr_gnx_register_prop(arg0, arg1, arg2, arg3)
 +{
-+    var _id_str = gnx_opt(arg0, "id", "");
++    var _full_id = gnx_prop_full_id(arg0, arg1);
 +    
-+    if (!is_string(_id_str) || _id_str == "")
-+    {
-+        gnx_report_mod_error("Mod '" + arg1 + "': a prop has no \"id\" (or it is not text); skipped");
++    if (_full_id == "")
 +        exit;
-+    }
 +    
-+    var _full_id = arg1 + "." + _id_str;
-+    
-+    if (variable_global_exists("gnx_prop_name_to_id") && is_struct(global.gnx_prop_name_to_id) && variable_struct_exists(global.gnx_prop_name_to_id, _full_id))
-+    {
-+        gnx_report_mod_error("Prop '" + _full_id + "': this id is used twice in the mod; the second one is skipped");
-+        exit;
-+    }
-+    
++    var _id_str = arg0.id;
 +    var _pn = gnx_prop_number(_full_id);
 +
 +    if (_pn[0] == -1)
@@ -343,18 +333,11 @@
 +    var _hash_id = _pn[1];
 +    var _spr = gnx_prop_sprite(arg0, arg2, arg3, _full_id);
 +    var _position = gnx_prop_position(arg0, _full_id);
-+    
-+    var _y_default = (_position == "top") ? -30 : ((_position == "mid") ? -10 : 0);
 +    // GNX-PROP: "anchor": "center" puts the prop's x at the middle of the passage, as vanilla props are;
 +    // "left" (the default, as before) at its left edge
 +    var _anchor = gnx_prop_anchor(arg0, _full_id);
-+    
-+    // GNX-PROP: animation: a sprite with 2 or more frames loops through all of them, at "speed" frames per
-+    // second (0-60) or 8 when the key is left out ("speed": 0 keeps frame 0 only); a 1-frame sprite stays
-+    // still. random_frame = each placed prop starts on a random frame, so neighbours are not in step.
-+    // ? : picks the first value when the condition holds, else the second
 +    var _spr_frames = (_spr != -1) ? gnx_sprite_get_number(_spr) : 1;
-+    var _speed = variable_struct_exists(arg0, "speed") ? gnx_json_num_in(arg0.speed, 8, 0, 60, "prop " + _full_id, "speed") : ((_spr_frames >= 2) ? 8 : 0);
++    var _speed = gnx_prop_speed(arg0, _full_id, _spr_frames);
 +    // GNX-FIX: JSON true arrives as 1, so it is read with gnx_json_bool (is_bool alone never saw it)
 +    var _rand_frame = variable_struct_exists(arg0, "random_frame") && gnx_json_bool(arg0.random_frame, false, "prop " + _full_id, "random_frame");
 +    // GNX-PROP: reactions to the cell next to the prop's passage (gnx_react_parse); undefined = none
@@ -364,15 +347,8 @@
 +    if (is_struct(_react) && _react.frames && variable_struct_exists(arg0, "speed") && _speed > 0)
 +        gnx_report_mod_error("Prop '" + _full_id + "': speed does not loop a prop whose frames move on events (react); react.speed sets how fast \"play\" runs");
 +    
-+    // GNX-FIX (audit 25): the button text must be text; anything else is a mod error and the id is shown
-+    var _disp = gnx_opt(arg0, "display_name_key", _id_str);
-+    
-+    if (!is_string(_disp))
-+    {
-+        gnx_report_mod_error("Prop '" + _full_id + "': display_name_key must be text, not " + string(_disp) + "; the id is shown");
-+        _disp = _id_str;
-+    }
-+    
++    var _disp = gnx_prop_display(arg0, _id_str, _full_id);
++    var _pf = gnx_prop_place_fields(arg0, _full_id, _position);
 +    var _entry = 
 +    {
 +        prop_id: _prop_id,
@@ -380,12 +356,11 @@
 +        code_text: gnx_opt(arg0, "code_text", "?"),
 +        sprite: _spr,
 +        position: _position,
-+        // GNX-FIX: numbers and true / false checked (text or a list used to reach the placement maths)
-+        price: variable_struct_exists(arg0, "price") ? floor(gnx_json_num_in(arg0.price, -1, -1, 99999999, "prop " + _full_id, "price")) : -1,
-+        y_offset: variable_struct_exists(arg0, "y_offset") ? floor(gnx_json_num_in(arg0.y_offset, _y_default, -200, 200, "prop " + _full_id, "y_offset")) : _y_default,
-+        x_random_range: variable_struct_exists(arg0, "x_random_range") ? floor(gnx_json_num_in(arg0.x_random_range, 0, 0, 64, "prop " + _full_id, "x_random_range")) : 0,
-+        xscale_random: variable_struct_exists(arg0, "xscale_random") && gnx_json_bool(arg0.xscale_random, false, "prop " + _full_id, "xscale_random"),
-+        locked: variable_struct_exists(arg0, "locked") && gnx_json_bool(arg0.locked, false, "prop " + _full_id, "locked"),
++        price: _pf.price,
++        y_offset: _pf.y_offset,
++        x_random_range: _pf.x_random_range,
++        xscale_random: _pf.xscale_random,
++        locked: _pf.locked,
 +        mod_id: arg1,
 +        // GNX-PROPCAT: the group the prop is listed under in the edit menu ("" = its mod's name)
 +        category: gnx_prop_cat_key(arg0, _full_id),
@@ -409,6 +384,68 @@
 +    // GNX-PROP: the name shown in the game too, so the log tells which prop is which
 +    gnx_log_write(_log, "[GNX] prop '" + _full_id + "' -> id=" + string(_prop_id) + " pos=" + _position + " name=\"" + string(_entry.display_name_key) + "\"\n");
 +    gnx_log_close(_log);
++}
++
++// scr_gnx_register_prop: "<mod arg1>.<id>" of props.json entry arg0; "" after a mod error (no id, not text, or the
++// id used twice in the mod)
++function gnx_prop_full_id(arg0, arg1)
++{
++    var _id_str = gnx_opt(arg0, "id", "");
++    
++    if (!is_string(_id_str) || _id_str == "")
++    {
++        gnx_report_mod_error("Mod '" + arg1 + "': a prop has no \"id\" (or it is not text); skipped");
++        return "";
++    }
++    
++    var _full_id = arg1 + "." + _id_str;
++    
++    if (variable_global_exists("gnx_prop_name_to_id") && is_struct(global.gnx_prop_name_to_id) && variable_struct_exists(global.gnx_prop_name_to_id, _full_id))
++    {
++        gnx_report_mod_error("Prop '" + _full_id + "': this id is used twice in the mod; the second one is skipped");
++        return "";
++    }
++    
++    return _full_id;
++}
++
++// scr_gnx_register_prop: the animation speed of entry arg0 (prop arg1, a sprite of arg2 frames): a sprite with 2 or
++// more frames loops through all of them, at "speed" frames per second (0-60) or 8 when the key is left out
++// ("speed": 0 keeps frame 0 only); a 1-frame sprite stays still
++function gnx_prop_speed(arg0, arg1, arg2)
++{
++    return variable_struct_exists(arg0, "speed") ? gnx_json_num_in(arg0.speed, 8, 0, 60, "prop " + arg1, "speed") : ((arg2 >= 2) ? 8 : 0);
++}
++
++// scr_gnx_register_prop: the button text of entry arg0 (id arg1, prop arg2): display_name_key, else the id
++function gnx_prop_display(arg0, arg1, arg2)
++{
++    // GNX-FIX (audit 25): the button text must be text; anything else is a mod error and the id is shown
++    var _disp = gnx_opt(arg0, "display_name_key", arg1);
++    
++    if (!is_string(_disp))
++    {
++        gnx_report_mod_error("Prop '" + arg2 + "': display_name_key must be text, not " + string(_disp) + "; the id is shown");
++        _disp = arg1;
++    }
++    
++    return _disp;
++}
++
++// scr_gnx_register_prop: the placement fields of entry arg0 (prop arg1 in row arg2): { price, y_offset (default by
++// row: top -30, mid -10, bot 0), x_random_range, xscale_random, locked }. GNX-FIX: numbers and true / false checked
++// (text or a list used to reach the placement maths)
++function gnx_prop_place_fields(arg0, arg1, arg2)
++{
++    var _who = "prop " + arg1;
++    var _y_default = (arg2 == "top") ? -30 : ((arg2 == "mid") ? -10 : 0);
++    var _o = {};
++    _o.price = variable_struct_exists(arg0, "price") ? floor(gnx_json_num_in(arg0.price, -1, -1, 99999999, _who, "price")) : -1;
++    _o.y_offset = variable_struct_exists(arg0, "y_offset") ? floor(gnx_json_num_in(arg0.y_offset, _y_default, -200, 200, _who, "y_offset")) : _y_default;
++    _o.x_random_range = variable_struct_exists(arg0, "x_random_range") ? floor(gnx_json_num_in(arg0.x_random_range, 0, 0, 64, _who, "x_random_range")) : 0;
++    _o.xscale_random = variable_struct_exists(arg0, "xscale_random") && gnx_json_bool(arg0.xscale_random, false, _who, "xscale_random");
++    _o.locked = variable_struct_exists(arg0, "locked") && gnx_json_bool(arg0.locked, false, _who, "locked");
++    return _o;
 +}
 +
 +// scr_gnx_register_prop: [the prop's number, its hashed number]; [-1, -1] when no number is free
