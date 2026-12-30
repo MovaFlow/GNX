@@ -13,7 +13,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `s_gnx_content.gml` | content registries: class/cell loading and resolving, hashes, JSON readers, unlocks | 207 | 7871 |
 | `s_gnx_draw.gml` | draw wrappers (atlas-aware SprRefs), sprite helpers | 109 | 3182 |
 | `s_gnx_events.gml` | event bus (gnx_emit, listeners) and cell triggers: loading, dispatch, targets, modify | 39 | 1341 |
-| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 686 | 14673 |
+| `s_gnx_harness.gml` | scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players | 688 | 14715 |
 | `s_gnx_items.gml` | mod items (items.json): registry, raid loot, inventory counts for quests | 79 | 2122 |
 | `s_gnx_mods.gml` | mod loading, per-mod state, mod menu, save mod records | 92 | 3700 |
 | `s_gnx_nest.gml` | nest features: floor edit and copy, save slots, prison sort, mod birth list | 78 | 1860 |
@@ -1146,6 +1146,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_have_past_table` | `s_gnx_harness.gml` |
 | `gnx_scn_head_spy` | `s_gnx_harness.gml` |
 | `gnx_scn_hold_pending` | `s_gnx_harness.gml` |
+| `gnx_scn_hold_type` | `s_gnx_harness.gml` |
 | `gnx_scn_home_offered` | `s_gnx_harness.gml` |
 | `gnx_scn_home_pick` | `s_gnx_harness.gml` |
 | `gnx_scn_inter_errs` | `s_gnx_harness.gml` |
@@ -1463,6 +1464,7 @@ Until October 2026 almost all of GNX lived in one file, `gml_GlobalScript_s_init
 | `gnx_scn_st_mon_scan` | `s_gnx_harness.gml` |
 | `gnx_scn_st_mon_spr_probe` | `s_gnx_harness.gml` |
 | `gnx_scn_st_mouse_drag` | `s_gnx_harness.gml` |
+| `gnx_scn_st_mouse_release` | `s_gnx_harness.gml` |
 | `gnx_scn_st_occupy` | `s_gnx_harness.gml` |
 | `gnx_scn_st_ogre_spd_probe` | `s_gnx_harness.gml` |
 | `gnx_scn_st_open_build_menu` | `s_gnx_harness.gml` |

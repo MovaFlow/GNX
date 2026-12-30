@@ -1,6 +1,6 @@
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14672 @@
+@@ -0,0 +1,14714 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -5088,6 +5088,26 @@
 +    return room_get_name(room);
 +}
 +
++// scenario f1_seat_held_save: the drag type of what the mouse holds (obj_control.hold_id; 2 = a captive's head from
++// a cell), -1 when it holds nothing
++function gnx_scn_hold_type()
++{
++    var _h = obj_control.hold_id;
++    gnx_scn_log("hold_type: hold_id=" + string(_h) + " vmouse=" + string(global.gnx_vmouse));
++
++    if (_h != -1 && instance_exists(_h))
++    {
++        var _c = _h.source_id;
++        var _n = -1;
++
++        with (_c)
++            _n = gnx_seat_count();
++
++        gnx_scn_log("hold_type: head gnx_seat=" + (variable_instance_exists(_h, "gnx_seat") ? string(_h.gnx_seat) : "none") + " cell=" + string(_c) + " seats=" + string(_n) + " unit_data struct=" + string(instance_exists(_c) && is_struct(_c.unit_data)) + " seat_at=" + (instance_exists(_c) && variable_struct_exists(_c.slot_data, "gnx_seat_at") ? string(_c.slot_data.gnx_seat_at) : "?"));
++    }
++    return (_h != -1 && instance_exists(_h)) ? _h.drag_type : -1;
++}
++
 +// GNX-EVENT, for {"until_fn"}: where a floating pop-up (gnx_text_pop_up_create) with text arg0 started: "cell" at the
 +// anchor of the first cell of h_type arg1 (x + image_xscale / 2, y - 50: a source / slot target), "elsewhere" (a
 +// monster target), "none" when there is none now. Start position: the pop-up floats up
@@ -7419,7 +7439,12 @@
 +            exit;
 +        }
 +
-+        global.gnx_vmouse = -1;
++        // "release": false (mouse_drag): the button stays down at the last point until {"mouse_release": true}
++        if (variable_struct_exists(_s, "vm_hold") && _s.vm_hold && is_struct(global.gnx_vmouse))
++            global.gnx_vmouse.pressed = false;
++        else
++            global.gnx_vmouse = -1;
++
 +        _s.vm_queue = -1;
 +    }
 +
@@ -7569,6 +7594,7 @@
 +            ["open_selector", "gnx_scn_st_open_selector"],
 +            ["mouse_drag", "gnx_scn_st_mouse_drag"],
 +            ["mouse_click", "gnx_scn_st_mouse_drag"],
++            ["mouse_release", "gnx_scn_st_mouse_release"],
 +            ["layout_check", "gnx_scn_st_layout_check"],
 +            ["press_travel_button", "gnx_scn_st_press_travel_button"],
 +            ["await_travel", "gnx_scn_st_await_travel"],
@@ -9346,12 +9372,28 @@
 +    for (var _f = 1; _f <= _nf; _f++)
 +        array_push(_q, { x: lerp(_p0[0], _p1[0], _f / _nf), y: lerp(_p0[1], _p1[1], _f / _nf), down: true });
 +
-+    array_push(_q, { x: _p1[0], y: _p1[1], down: false });
++    // "release": false: no release frame, the captive stays held (a save while she is held, gnx_seat_save_held)
++    _s.vm_hold = _drag && variable_struct_exists(_st.mouse_drag, "release") && !_st.mouse_drag.release;
++
++    if (!_s.vm_hold)
++        array_push(_q, { x: _p1[0], y: _p1[1], down: false });
++
 +    _s.vm_queue = _q;
 +    gnx_scn_log((_drag ? "mouse_drag " : "mouse_click ") + string(_p0) + " -> " + string(_p1));
 +    return true;
 +}
 +
++
++function gnx_scn_st_mouse_release(_s, _st)
++{
++    // {"mouse_release": true}: lets go of a button held by {"mouse_drag": {..., "release": false}} (one release frame)
++    _s.vm_hold = false;
++    var _x = is_struct(global.gnx_vmouse) ? global.gnx_vmouse.x : 0;
++    var _y = is_struct(global.gnx_vmouse) ? global.gnx_vmouse.y : 0;
++    _s.vm_queue = [{ x: _x, y: _y, down: false }];
++    gnx_scn_log("mouse_release");
++    return true;
++}
 +
 +function gnx_scn_st_layout_check(_s, _st)
 +{
