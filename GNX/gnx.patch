@@ -6445,7 +6445,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_art.gml gml/gml_GlobalScript_s_gnx_art.g
 diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cells.gml
 --- gml_138/gml_GlobalScript_s_gnx_cells.gml
 +++ gml/gml_GlobalScript_s_gnx_cells.gml
-@@ -0,0 +1,8639 @@
+@@ -0,0 +1,8658 @@
 +// GNX: cell runtime: scene frames, intermissions, underground cells, monster places
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -10807,14 +10807,14 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        if (gnx_art_is_comment(_n))
 +            continue;
 +
-+        if (_n == "phase_2" || _n == "phase_3" || (_solo && _n == "phase_loop_solo"))
++        if (gnx_loop_is_phase(_n, _solo))
 +        {
 +            variable_struct_set(_out, _n, variable_struct_get(arg1, _n));
 +        }
 +        else if (_n == "default")
 +        {
 +            // "default" is a GML keyword: read and written by name only
-+            var _d = gnx_loop_merge_phases(variable_struct_exists(arg0, "default") ? variable_struct_get(arg0, "default") : {}, variable_struct_get(arg1, "default"), arg2 + ".default", _solo);
++            var _d = gnx_loop_merge_phases(gnx_opt(arg0, "default", {}), variable_struct_get(arg1, "default"), arg2 + ".default", _solo);
 +
 +            if (_d == undefined)
 +                return undefined;
@@ -10823,22 +10823,10 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +        }
 +        else if (_n == "classes" && is_struct(arg1.classes))
 +        {
-+            var _oc = (variable_struct_exists(arg0, "classes") && is_struct(arg0.classes)) ? gnx_struct_copy(arg0.classes) : {};
-+            var _ck = variable_struct_get_names(arg1.classes);
++            var _oc = gnx_loop_merge_classes(arg0, arg1.classes, arg2, _solo);
 +
-+            for (var j = 0; j < array_length(_ck); j++)
-+            {
-+                if (gnx_art_is_comment(_ck[j]))
-+                    continue;
-+
-+                var _be = variable_struct_exists(_oc, _ck[j]) ? variable_struct_get(_oc, _ck[j]) : {};
-+                var _ce = gnx_loop_merge_phases(_be, variable_struct_get(arg1.classes, _ck[j]), arg2 + ".classes." + _ck[j], _solo);
-+
-+                if (_ce == undefined)
-+                    return undefined;
-+
-+                variable_struct_set(_oc, _ck[j], _ce);
-+            }
++            if (_oc == undefined)
++                return undefined;
 +
 +            _out.classes = _oc;
 +        }
@@ -10850,6 +10838,37 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_cells.gml gml/gml_GlobalScript_s_gnx_cel
 +    }
 +
 +    return _out;
++}
++
++
++/// F37: true when key arg0 is a phase a human_spr takes: phase_2, phase_3, and phase_loop_solo when arg1 (a seat's)
++function gnx_loop_is_phase(arg0, arg1)
++{
++    return arg0 == "phase_2" || arg0 == "phase_3" || (arg1 && arg0 == "phase_loop_solo");
++}
++
++
++/// F37: the classes of a cell's human_spr (arg0) with a variant's classes (arg1) over them, entry by entry, or undefined
++/// after a mod error; argument 3: a seat's (also takes phase_loop_solo)
++function gnx_loop_merge_classes(arg0, arg1, arg2, arg3)
++{
++    var _oc = (variable_struct_exists(arg0, "classes") && is_struct(arg0.classes)) ? gnx_struct_copy(arg0.classes) : {};
++    var _ck = variable_struct_get_names(arg1);
++
++    for (var j = 0; j < array_length(_ck); j++)
++    {
++        if (gnx_art_is_comment(_ck[j]))
++            continue;
++
++        var _ce = gnx_loop_merge_phases(gnx_opt(_oc, _ck[j], {}), variable_struct_get(arg1, _ck[j]), arg2 + ".classes." + _ck[j], arg3);
++
++        if (_ce == undefined)
++            return undefined;
++
++        variable_struct_set(_oc, _ck[j], _ce);
++    }
++
++    return _oc;
 +}
 +
 +
@@ -27510,7 +27529,7 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_events.gml gml/gml_GlobalScript_s_gnx_ev
 diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_harness.gml
 --- gml_138/gml_GlobalScript_s_gnx_harness.gml
 +++ gml/gml_GlobalScript_s_gnx_harness.gml
-@@ -0,0 +1,14870 @@
+@@ -0,0 +1,14902 @@
 +// GNX: scenario runner of tools/gnx_test.py (steps, asserts, probes); never used by players
 +// (moved out of s_initials.gml; the functions are global, callable from any script)
 +
@@ -32656,6 +32675,38 @@ diff -uN gml_138/gml_GlobalScript_s_gnx_harness.gml gml/gml_GlobalScript_s_gnx_h
 +    return _out;
 +}
 +
++// scenario loop_merge_hspr: gnx_loop_merge_hspr(arg0, arg1, "W", arg2 solo) as gnx_scn_sorted_text of the result
++// ("undefined" after a mod error), then each mod error it reported, joined with " | " (taken off global.gnx_mod_errors)
++function gnx_scn_loop_merge(arg0, arg1, arg2)
++{
++    if (!variable_global_exists("gnx_mod_errors") || !is_array(global.gnx_mod_errors))
++        global.gnx_mod_errors = [];
++
++    var _n0 = array_length(global.gnx_mod_errors);
++    var _r = (arg2 == 2) ? gnx_loop_merge_hspr(arg0, arg1, "W") : gnx_loop_merge_hspr(arg0, arg1, "W", arg2 == 1);
++    var _out = is_struct(_r) ? gnx_scn_sorted_text(_r) : "undefined";
++
++    for (var i = _n0; i < array_length(global.gnx_mod_errors); i++)
++        _out += " | " + global.gnx_mod_errors[i];
++
++    array_resize(global.gnx_mod_errors, _n0);
++    return _out;
++}
++// arg0 as text with its keys sorted: name=value, a struct as name{...}
++function gnx_scn_sorted_text(arg0)
++{
++    var _n = variable_struct_get_names(arg0);
++    array_sort(_n, true);
++    var _out = "";
++
++    for (var i = 0; i < array_length(_n); i++)
++    {
++        var _v = variable_struct_get(arg0, _n[i]);
++        _out += ((_out != "") ? " " : "") + _n[i] + (is_struct(_v) ? ("{" + gnx_scn_sorted_text(_v) + "}") : ("=" + string(_v)));
++    }
++
++    return _out;
++}
 +// scenario seat_hs_parse: gnx_seat_hs_parse(arg0) as "mode=<m> body=<b> <keys>" ("undefined" after a mod error),
 +// then each mod error it reported, joined with " | " (taken off global.gnx_mod_errors again)
 +function gnx_scn_seat_hs(arg0)
